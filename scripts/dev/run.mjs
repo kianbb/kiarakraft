@@ -1,7 +1,14 @@
 import { spawn } from 'node:child_process';
+import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { root, safeEnvironment, readLocalConfig } from './environment.mjs';
+import {
+  root,
+  localDir,
+  safeEnvironment,
+  readLocalConfig,
+} from './environment.mjs';
+import { browserTarget, verifyBrowserApplication } from './browser-target.mjs';
 import { connectLocal, verifyIdentity } from './database.mjs';
 
 export async function run(command, args, env, options = {}) {
@@ -96,6 +103,11 @@ async function main() {
       }
       await run(
         process.execPath,
+        ['--import', 'tsx', 'test/order-result-links.test.tsx'],
+        env
+      );
+      await run(
+        process.execPath,
         ['--test', 'test/service-worker.test.mjs'],
         env
       );
@@ -117,12 +129,40 @@ async function main() {
           await client.end();
         }
       }
+      if (mode === 'start') env.KK_LOCAL_PRODUCTION_BUILD = '1';
       await nodeTool(
         'next/dist/bin/next',
         [mode, '--hostname', '127.0.0.1', '--port', env.PORT],
         env
       );
       break;
+    case 'e2e':
+    case 'e2e-screens': {
+      const { origin } = browserTarget();
+      await verifyBrowserApplication(origin, env.KK_DATABASE_KIND);
+      const browserEnv = {
+        ...env,
+        PLAYWRIGHT_BROWSERS_PATH: path.join(localDir, 'ms-playwright'),
+        KK_E2E_SCREENS: '',
+      };
+      if (mode === 'e2e-screens') {
+        const { mkdir } = await import('node:fs/promises');
+        const directory = path.join(localDir, 'screens');
+        await mkdir(directory, { recursive: true });
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        browserEnv.KK_E2E_SCREENS = await mkdtemp(
+          path.join(directory, timestamp + '-')
+        );
+      }
+      try {
+        await nodeTool('@playwright/test/cli.js', ['test'], browserEnv);
+      } finally {
+        if (browserEnv.KK_E2E_SCREENS) {
+          console.log(`Audit screenshots: ${browserEnv.KK_E2E_SCREENS}`);
+        }
+      }
+      break;
+    }
     case 'i18n':
       await run(
         process.execPath,

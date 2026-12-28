@@ -27,6 +27,7 @@ export default function CheckoutPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
   const t = useTranslations('checkout');
+  const common = useTranslations('common');
 
   // State
   const [cartItems, setCartItems] = useState<CartItemWithProduct[]>([]);
@@ -264,7 +265,7 @@ export default function CheckoutPage() {
   return (
     <div className="min-h-screen py-8">
       <div className="container mx-auto px-4">
-        <h1 className="text-3xl font-bold mb-8">{t('checkout')}</h1>
+        <h1 className="text-3xl font-bold mb-8">{t('title')}</h1>
 
         {preflightIssues.length > 0 && (
           <div className="mb-8 rounded-md border border-red-300 bg-red-50 p-4 text-red-900">
@@ -307,7 +308,7 @@ export default function CheckoutPage() {
                       currentStep === step.number
                         ? 'bg-blue-600 text-white'
                         : step.completed
-                          ? 'bg-green-600 text-white'
+                          ? 'bg-green-700 text-white'
                           : 'bg-gray-200 text-gray-600'
                     }`}
                   >
@@ -362,7 +363,7 @@ export default function CheckoutPage() {
                     )
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label={t('paymentMethod')}>
                     <SelectValue placeholder={t('selectPaymentMethod')} />
                   </SelectTrigger>
                   <SelectContent>
@@ -413,7 +414,7 @@ export default function CheckoutPage() {
                 disabled={currentStep === 1}
               >
                 <ChevronLeft className="w-4 h-4 mr-1" />
-                {t('previous')}
+                {common('previous')}
               </Button>
 
               {currentStep < 3 ? (
@@ -421,7 +422,7 @@ export default function CheckoutPage() {
                   onClick={handleNextStep}
                   disabled={!canProceedToStep(currentStep + 1)}
                 >
-                  {t('next')}
+                  {common('next')}
                   <ChevronRight className="w-4 h-4 ml-1" />
                 </Button>
               ) : (

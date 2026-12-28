@@ -1,0 +1,98 @@
+import AxeBuilder from '@axe-core/playwright';
+import {
+  expect,
+  fillSeededCart,
+  locales,
+  messages,
+  openPage,
+  seededBowl,
+  test,
+} from './support.mjs';
+
+for (const locale of locales) {
+  const t = messages[locale];
+  const pages = [
+    { name: 'home', route: '', heading: t.home.hero.title },
+    { name: 'explore', route: '/explore', heading: t.explore.title },
+    {
+      name: 'product',
+      route: `/product/${seededBowl}`,
+      heading: locale === 'fa' ? 'کاسه سفالی نمونه' : 'Synthetic Ceramic Bowl',
+    },
+    { name: 'cart', route: '/cart', heading: t.cart.title },
+    { name: 'checkout', route: '/checkout', heading: t.checkout.title },
+    { name: 'login', route: '/auth/login', heading: t.auth.login },
+  ] as const;
+
+  for (const { name, route, heading } of pages) {
+    test(`${locale} ${name} has no serious or critical axe violations`, async ({
+      scenario,
+    }) => {
+      const page = await scenario.newPage();
+      if (name === 'cart' || name === 'checkout') {
+        await fillSeededCart(page, scenario, locale);
+      }
+      await openPage(page, locale, route);
+      await expect(
+        page
+          .getByRole('main')
+          .getByRole('heading', { name: heading, exact: true })
+      ).toBeVisible();
+      if (name === 'cart' || name === 'checkout') {
+        await expect(
+          page
+            .getByRole('navigation')
+            .getByRole('link', { name: new RegExp(t.navigation.cart) })
+            .getByText('1', { exact: true })
+        ).toBeVisible();
+      }
+      if (name === 'checkout') {
+        await expect(
+          page.getByText('Synthetic address; not deliverable')
+        ).toBeVisible();
+      }
+      const scan = async (state: string) => {
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        const blocking = violations.filter(
+          rule => rule.impact === 'serious' || rule.impact === 'critical'
+        );
+        const format = (rules: typeof violations) =>
+          rules.map(rule => ({
+            rule: rule.id,
+            impact: rule.impact,
+            targets: rule.nodes.map(node => ({
+              target: node.target,
+              summary: node.failureSummary,
+            })),
+          }));
+        console.log(
+          `axe ${locale} ${state}: ${blocking.length} serious/critical, ${violations.length} total`
+        );
+        expect(format(blocking), state).toEqual([]);
+      };
+      await scan(name);
+      if (name === 'checkout') {
+        await page
+          .getByRole('button', { name: t.common.next, exact: true })
+          .click();
+        await expect(
+          page.getByText(t.checkout.standardShipping, { exact: true })
+        ).toBeVisible();
+        await scan('checkout shipping');
+        await page
+          .getByText(t.checkout.standardShipping, { exact: true })
+          .click();
+        await page
+          .getByRole('button', { name: t.common.next, exact: true })
+          .click();
+        await expect(
+          page.getByRole('heading', {
+            name: t.checkout.paymentMethod,
+            exact: true,
+          })
+        ).toBeVisible();
+        await scan('checkout payment');
+      }
+    });
+  }
+}

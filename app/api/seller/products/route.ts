@@ -46,6 +46,18 @@ async function processProductEnhancementAndAssessment({
   userId: string;
   skipEnhancement?: boolean;
 }) {
+  if (process.env.KK_ISOLATED === '1') {
+    // A guarded app has no assessment provider or image CDN credentials.
+    await prisma.product.update({
+      where: { id: product.id },
+      data: {
+        eligibilityStatus: 'REVIEW',
+        eligibilityReasons: null,
+      },
+    });
+    return;
+  }
+
   const startTime = Date.now();
   console.log(`🚀 Starting background processing for product ${product.id}...`);
   console.log(`   User ID: ${userId}`);
@@ -606,18 +618,18 @@ async function processProductEnhancementAndAssessment({
       }
     }
 
-    // Keep product as PENDING for manual review
+    // Move completed assessments that need a person into the moderation queue.
     await prisma.product.update({
       where: { id: product.id },
       data: {
-        eligibilityStatus: 'PENDING',
+        eligibilityStatus: 'REVIEW',
         eligibilityConfidence: null,
         eligibilityReasons: errorReason,
       },
     });
 
     console.log(
-      `⚠️ Product ${product.id} kept as PENDING due to: ${errorReason}`
+      `⚠️ Product ${product.id} sent to manual review due to: ${errorReason}`
     );
   }
 }

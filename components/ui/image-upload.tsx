@@ -139,7 +139,7 @@ export function ImageUpload({
   const canUploadMore = images.length < maxImages;
 
   return (
-    <div className="space-y-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4">
       {/* Upload Area */}
       {canUploadMore && (
         <div
@@ -180,13 +180,13 @@ export function ImageUpload({
         multiple
         accept="image/jpeg,image/jpg,image/png,image/webp"
         onChange={e => e.target.files && handleFileSelect(e.target.files)}
-        className="hidden"
+        hidden
         disabled={disabled || uploading}
       />
 
       {/* Image Grid */}
       {images.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <div className="grid min-w-0 grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
           {images
             .sort((a, b) => a.sortOrder - b.sortOrder)
             .map((image, index) => (
@@ -196,19 +196,17 @@ export function ImageUpload({
                 onDragStart={() => handleDragStart(index)}
                 onDragEnd={handleDragEnd}
                 onDragOver={e => handleDragOverItem(e, index)}
-                className={`relative group cursor-move border rounded-lg overflow-hidden ${
+                className={`group relative aspect-square w-full min-w-0 cursor-move overflow-hidden rounded-lg border ${
                   draggedIndex === index ? 'opacity-50' : ''
                 }`}
               >
-                <div className="aspect-square relative">
-                  <Image
-                    src={image.url}
-                    alt={image.alt || `Product image ${index + 1}`}
-                    fill
-                    className="object-cover"
-                    sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                  />
-                </div>
+                <Image
+                  src={image.url}
+                  alt={image.alt || `Product image ${index + 1}`}
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                />
 
                 {/* Drag Handle */}
                 <div className="absolute top-2 left-2 bg-black/50 rounded p-1 opacity-0 group-hover:opacity-100 transition-opacity">

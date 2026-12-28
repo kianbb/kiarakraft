@@ -30,8 +30,4 @@ export default defineConfig([
     // visible while auditing the application's existing hydration effects.
     rules: { 'react-hooks/set-state-in-effect': 'warn' },
   },
-  {
-    files: ['playwright.config.js', 'e2e/**/*.js'],
-    rules: { '@typescript-eslint/no-require-imports': 'off' },
-  },
 ]);

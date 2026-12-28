@@ -210,6 +210,7 @@ export function AddressSelector({
                       e.stopPropagation();
                       handleEdit(address);
                     }}
+                    aria-label={t('editAddress')}
                   >
                     <Edit className="h-4 w-4" />
                   </Button>
@@ -220,6 +221,7 @@ export function AddressSelector({
                       e.stopPropagation();
                       handleDelete(address.id);
                     }}
+                    aria-label={t('deleteAddress')}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

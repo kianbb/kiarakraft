@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { XCircle, ArrowLeft, RefreshCw } from 'lucide-react';
@@ -10,6 +10,7 @@ import { XCircle, ArrowLeft, RefreshCw } from 'lucide-react';
 function OrderFailedContent() {
   const searchParams = useSearchParams();
   const t = useTranslations('order');
+  const locale = useLocale();
 
   const orderId = searchParams.get('orderId');
   const reason = searchParams.get('reason');
@@ -54,27 +55,27 @@ function OrderFailedContent() {
 
           <div className="space-y-3">
             {orderId && reason !== 'payment_not_found' && (
-              <Link href={`/order/${orderId}`}>
-                <Button size="lg" className="w-full">
+              <Button asChild size="lg" className="w-full">
+                <Link href={`/${locale}/order/${encodeURIComponent(orderId)}`}>
                   {t('viewOrder')}
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             )}
             {reason !== 'manual' && (
-              <Link href="/checkout">
-                <Button variant="outline" size="lg" className="w-full">
+              <Button asChild variant="outline" size="lg" className="w-full">
+                <Link href={`/${locale}/checkout`}>
                   <RefreshCw className="h-4 w-4 mr-2" />
                   {t('retryPayment')}
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             )}
 
-            <Link href="/explore">
-              <Button variant="ghost" size="lg" className="w-full">
+            <Button asChild variant="ghost" size="lg" className="w-full">
+              <Link href={`/${locale}/explore`}>
                 <ArrowLeft className="h-4 w-4 mr-2" />
                 {t('backToShopping')}
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
 
           {reason === 'manual' && (

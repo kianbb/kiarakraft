@@ -156,9 +156,9 @@ export default function CartPage() {
             <p className="text-muted-foreground mb-6">
               {t('emptyDescription')}
             </p>
-            <Link href={`/${locale}/explore`}>
-              <Button size="lg">{t('startShopping')}</Button>
-            </Link>
+            <Button asChild size="lg">
+              <Link href={`/${locale}/explore`}>{t('startShopping')}</Link>
+            </Button>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -191,6 +191,7 @@ export default function CartPage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-label={t('remove') + ' — ' + item.product.title}
                         onClick={() => removeItem(item.id)}
                         disabled={updating === item.id}
                         className="text-destructive hover:text-destructive"
@@ -246,11 +247,11 @@ export default function CartPage() {
                   </div>
                 </div>
 
-                <Link href={`/${locale}/checkout`}>
-                  <Button size="lg" className="w-full">
+                <Button asChild size="lg" className="w-full">
+                  <Link href={`/${locale}/checkout`}>
                     {t('proceedToCheckout')}
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
               </div>
             </div>
           </div>

@@ -121,6 +121,7 @@
     "paymentReview": "بررسی و پرداخت",
     "addAddress": "افزودن آدرس",
     "addNewAddress": "افزودن آدرس جدید",
+    "deleteAddress": "حذف آدرس",
     "editAddress": "ویرایش آدرس",
     "updateAddress": "به‌روزرسانی آدرس",
     "confirmDeleteAddress": "آیا از حذف این آدرس مطمئن هستید؟",
@@ -288,6 +289,7 @@
     "cancel": "انصراف"
   },
   "explore": {
+    "clearSearch": "پاک‌کردن جستجو",
     "title": "کاوش محصولات",
     "subtitle": "محصولات دستساز ایرانی را جستجو و کشف کنید",
     "description": "محصولات دستساز ایرانی را جستجو و کشف کنید",
@@ -690,6 +692,11 @@
     "paymentsDesc": "پیگیری و مدیریت تراکنش‌های پرداخت",
     "shippingTitle": "حمل و نقل",
     "shippingDesc": "مدیریت اطلاعات ارسال و پیگیری",
+    "orderActions": "اقدامات",
+    "confirmOfflinePayment": "پرداخت آفلاین تأیید و تعداد اقلام از موجودی کم شود؟",
+    "productModeration": "بررسی محصولات",
+    "productModerationDesc": "محصولات دست‌ساز در انتظار تأیید دستی را بررسی کنید.",
+    "noProductsForModeration": "هیچ محصولی در انتظار تأیید دستی نیست.",
     "reviewsTitle": "نظرات",
     "reviewsDesc": "مدیریت نظرات و امتیازات محصولات",
     "returnsTitle": "مرجوعات",

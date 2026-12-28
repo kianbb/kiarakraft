@@ -188,24 +188,21 @@ export default function Navbar() {
             </div>
 
             {/* Cart */}
-            <Link
-              href={`/${locale}/cart`}
-              prefetch={false}
-              className="relative"
-              aria-label={`${t('cart')} (${cartCount} items)`}
-            >
-              <Button variant="ghost" size="icon">
+            <Button asChild variant="ghost" size="icon">
+              <Link
+                href={`/${locale}/cart`}
+                prefetch={false}
+                className="relative"
+              >
+                <span className="sr-only">{t('cart')}</span>
                 <ShoppingCart className="w-5 h-5" aria-hidden="true" />
                 {cartCount > 0 && (
-                  <span
-                    className="absolute -top-1 -right-1 bg-primary text-primary-foreground text-[10px] rounded-full min-w-[1.25rem] h-5 px-1 flex items-center justify-center"
-                    aria-label={`${cartCount} items in cart`}
-                  >
+                  <span className="absolute -top-1 -right-1 bg-primary text-primary-foreground text-[10px] rounded-full min-w-[1.25rem] h-5 px-1 flex items-center justify-center">
                     {cartCount}
                   </span>
                 )}
-              </Button>
-            </Link>
+              </Link>
+            </Button>
 
             {/* User Menu */}
             {session ? (
@@ -276,14 +273,16 @@ export default function Navbar() {
               </div>
             ) : (
               <div className="hidden sm:flex items-center gap-2">
-                <Link href={`/${locale}/auth/login`} prefetch={false}>
-                  <Button variant="ghost" size="sm">
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={`/${locale}/auth/login`} prefetch={false}>
                     {t('login')}
-                  </Button>
-                </Link>
-                <Link href={`/${locale}/auth/register`} prefetch={false}>
-                  <Button size="sm">{t('register')}</Button>
-                </Link>
+                  </Link>
+                </Button>
+                <Button asChild size="sm">
+                  <Link href={`/${locale}/auth/register`} prefetch={false}>
+                    {t('register')}
+                  </Link>
+                </Button>
               </div>
             )}
 
@@ -325,6 +324,7 @@ export default function Navbar() {
                   </button>
                   <Input
                     type="search"
+                    aria-label={t('search')}
                     placeholder={t('search') || 'Search...'}
                     className="pl-10 pr-4"
                     value={searchText}

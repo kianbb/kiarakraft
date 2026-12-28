@@ -2,19 +2,19 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 
 type Props = { orderId: string };
 
 export default function MarkPaidButton({ orderId }: Props) {
   const router = useRouter();
+  const t = useTranslations('admin');
   const [loading, setLoading] = useState(false);
 
   const onClick = async () => {
     if (loading) return;
-    const ok = window.confirm(
-      'Mark this offline payment as PAID? This will decrement stock.'
-    );
+    const ok = window.confirm(t('confirmOfflinePayment'));
     if (!ok) return;
     setLoading(true);
     try {
@@ -25,14 +25,13 @@ export default function MarkPaidButton({ orderId }: Props) {
         body: JSON.stringify({ orderId }),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.error || 'Failed to mark payment as PAID');
+        alert(t('updateFailed'));
         return;
       }
       router.refresh();
     } catch (e) {
       console.error(e);
-      alert('Network error');
+      alert(t('updateFailed'));
     } finally {
       setLoading(false);
     }
@@ -40,7 +39,7 @@ export default function MarkPaidButton({ orderId }: Props) {
 
   return (
     <Button size="sm" variant="default" onClick={onClick} disabled={loading}>
-      {loading ? 'Marking…' : 'Mark as PAID'}
+      {loading ? t('updating') : t('markAsPaid')}
     </Button>
   );
 }

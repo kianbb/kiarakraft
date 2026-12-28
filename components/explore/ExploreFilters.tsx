@@ -172,6 +172,9 @@ export function ExploreFilters({
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
           <Input
             type="text"
+            aria-label={
+              precomputed?.searchPlaceholder ?? t('searchPlaceholder')
+            }
             placeholder={
               precomputed?.searchPlaceholder ?? t('searchPlaceholder')
             }
@@ -182,6 +185,7 @@ export function ExploreFilters({
           {searchTerm && (
             <Button
               type="button"
+              aria-label={t('clearSearch')}
               variant="ghost"
               size="sm"
               className="absolute right-2 top-1/2 transform -translate-y-1/2 h-6 w-6 p-0"
@@ -200,7 +204,11 @@ export function ExploreFilters({
       <div className="flex flex-col sm:flex-row gap-4">
         <div className="flex-1">
           <Select value={selectedCategory} onValueChange={handleCategoryChange}>
-            <SelectTrigger>
+            <SelectTrigger
+              aria-label={
+                precomputed?.selectCategory ?? t('filters.selectCategory')
+              }
+            >
               <SelectValue
                 placeholder={
                   precomputed?.selectCategory ?? t('filters.selectCategory')
@@ -230,7 +238,7 @@ export function ExploreFilters({
 
         <div className="flex-1">
           <Select value={sortBy} onValueChange={handleSortChange}>
-            <SelectTrigger>
+            <SelectTrigger aria-label={t('filters.sortBy')}>
               <SelectValue placeholder={t('filters.sortBy')} />
             </SelectTrigger>
             <SelectContent>

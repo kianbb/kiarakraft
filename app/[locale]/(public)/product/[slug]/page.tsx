@@ -6,13 +6,12 @@ import { db } from '@/lib/db';
 import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import { translateProductFields } from '@/lib/translator';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProductRating } from '@/components/products/ProductRating';
 import { AddToCartButton } from '@/components/products/AddToCartButton';
 import { PriceWithFx } from '@/components/ui/price-with-fx';
 import { ProductJsonLd, BreadcrumbJsonLd } from '@/components/seo/JsonLd';
-import { ArrowLeft, Share2, Store, MapPin } from 'lucide-react';
+import { ArrowLeft, Store, MapPin } from 'lucide-react';
 import { WishlistButton } from '@/components/wishlist/WishlistButton';
 import { ProductViewTracker } from '@/components/analytics/ProductViewTracker';
 import type { Metadata } from 'next';
@@ -307,7 +306,7 @@ export default async function Page({ params }: { params: Params }) {
           return items;
         })()}
       />
-      <main>
+      <div>
         {/* render gallery + details */}
         <div className="min-h-screen py-8">
           <div className="container mx-auto px-4">
@@ -480,10 +479,6 @@ export default async function Page({ params }: { params: Params }) {
                           className="w-full h-12 border border-input bg-background hover:bg-accent hover:text-accent-foreground"
                         />
                       </div>
-
-                      <Button variant="outline" size="lg">
-                        <Share2 className="h-4 w-4" />
-                      </Button>
                     </div>
                   </div>
                 )}
@@ -491,7 +486,7 @@ export default async function Page({ params }: { params: Params }) {
             </div>
           </div>
         </div>
-      </main>
+      </div>
     </>
   );
 }

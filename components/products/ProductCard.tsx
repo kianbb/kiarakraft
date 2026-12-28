@@ -77,10 +77,7 @@ export const ProductCard = React.memo(function ProductCard({
 
   // Removed old favorites logic - now using WishlistButton component
 
-  const handleAddToCart = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-
+  const handleAddToCart = async () => {
     if (!session) {
       router.push(`/${locale}/auth/login`);
       return;
@@ -132,166 +129,159 @@ export const ProductCard = React.memo(function ProductCard({
   // Removed handleToggleFavorite - now handled by WishlistButton
 
   return (
-    <Link
-      href={productUrl}
-      prefetch={true} // Enable prefetch for better navigation performance
-      className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-lg"
+    <article
+      className={cn(
+        'group relative bg-card border border-border rounded-lg overflow-hidden shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-1',
+        compact ? 'max-w-sm' : 'max-w-sm',
+        className
+      )}
+      aria-labelledby={`product-title-${product.id}`}
     >
-      <article
-        className={cn(
-          'group bg-card border border-border rounded-lg overflow-hidden shadow-sm hover:shadow-md transition-all duration-200 hover:-translate-y-1',
-          compact ? 'max-w-sm' : 'max-w-sm',
-          className
+      {/* Image Section */}
+      <div className="relative aspect-square overflow-hidden bg-muted">
+        <Image
+          src={mainImage}
+          alt={product.images[0]?.alt || product.title}
+          fill
+          className="object-cover group-hover:scale-105 transition-transform duration-200"
+          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+          priority={priority}
+          quality={priority ? 85 : 75} // Higher quality for priority images
+          placeholder="blur"
+          blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k="
+          onError={() => setImageError(true)}
+        />
+
+        {/* Wishlist Button */}
+        {showWishlistButton && (
+          <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <div className="rounded-full bg-background/80 backdrop-blur-sm">
+              <WishlistButton
+                productId={product.id}
+                initialIsInWishlist={false}
+                variant="minimal"
+                className="bg-transparent hover:bg-background/90"
+              />
+            </div>
+          </div>
         )}
-        aria-labelledby={`product-title-${product.id}`}
-      >
-        {/* Image Section */}
-        <div className="relative aspect-square overflow-hidden bg-muted">
-          <Image
-            src={mainImage}
-            alt={product.images[0]?.alt || product.title}
-            fill
-            className="object-cover group-hover:scale-105 transition-transform duration-200"
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            priority={priority}
-            quality={priority ? 85 : 75} // Higher quality for priority images
-            placeholder="blur"
-            blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k="
-            onError={() => setImageError(true)}
+
+        {/* Stock Status */}
+        {isOutOfStock && (
+          <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+            <span className="text-white font-medium bg-destructive px-3 py-1 rounded-full text-sm">
+              {isHydrated ? t('outOfStock') : ''}
+            </span>
+          </div>
+        )}
+
+        {/* Low Stock Warning */}
+        {!isOutOfStock && product.stock <= 3 && (
+          <div className="absolute top-2 left-2">
+            <span className="bg-orange-800 text-white text-xs px-2 py-1 rounded-full">
+              {isHydrated
+                ? `${product.stock} ${t('leftInStock')}`
+                : `${product.stock}`}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Content Section */}
+      <div className="p-4">
+        {/* Seller Info */}
+        <div className="flex items-center gap-2 mb-1">
+          {product.seller.handle ? (
+            <Link
+              href={`/${locale}/shop/${product.seller.handle}`}
+              className="relative z-10 text-xs text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+            >
+              {(() => {
+                // For English: if displayName is Persian, use handle as fallback
+                if (locale === 'en' && isPersian(product.seller.displayName)) {
+                  return product.seller.handle
+                    ? product.seller.handle
+                        .split('-')
+                        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+                        .join(' ')
+                    : product.seller.shopName;
+                }
+                // Otherwise use displayName (Persian) or shopName (business name)
+                return product.seller.shopName || product.seller.displayName;
+              })()}
+            </Link>
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              {(() => {
+                // For English: if displayName is Persian, use handle as fallback
+                if (locale === 'en' && isPersian(product.seller.displayName)) {
+                  return product.seller.handle
+                    ? product.seller.handle
+                        .split('-')
+                        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+                        .join(' ')
+                    : product.seller.shopName;
+                }
+                // Otherwise use displayName (Persian) or shopName (business name)
+                return product.seller.shopName || product.seller.displayName;
+              })()}
+            </span>
+          )}
+          <VerifiedBadge
+            verified={product.seller.verified || false}
+            size="sm"
+            variant="compact"
           />
-
-          {/* Wishlist Button */}
-          {showWishlistButton && (
-            <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-              <div className="rounded-full bg-background/80 backdrop-blur-sm">
-                <WishlistButton
-                  productId={product.id}
-                  initialIsInWishlist={false}
-                  variant="minimal"
-                  className="bg-transparent hover:bg-background/90"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Stock Status */}
-          {isOutOfStock && (
-            <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-              <span className="text-white font-medium bg-destructive px-3 py-1 rounded-full text-sm">
-                {isHydrated ? t('outOfStock') : ''}
-              </span>
-            </div>
-          )}
-
-          {/* Low Stock Warning */}
-          {!isOutOfStock && product.stock <= 3 && (
-            <div className="absolute top-2 left-2">
-              <span className="bg-orange-500 text-white text-xs px-2 py-1 rounded-full">
-                {isHydrated
-                  ? `${product.stock} ${t('leftInStock')}`
-                  : `${product.stock}`}
-              </span>
-            </div>
-          )}
         </div>
 
-        {/* Content Section */}
-        <div className="p-4">
-          {/* Seller Info */}
-          <div className="flex items-center gap-2 mb-1">
-            {product.seller.handle ? (
-              <Link
-                href={`/${locale}/shop/${product.seller.handle}`}
-                className="text-xs text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                onClick={e => e.stopPropagation()}
-              >
-                {(() => {
-                  // For English: if displayName is Persian, use handle as fallback
-                  if (
-                    locale === 'en' &&
-                    isPersian(product.seller.displayName)
-                  ) {
-                    return product.seller.handle
-                      ? product.seller.handle
-                          .split('-')
-                          .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-                          .join(' ')
-                      : product.seller.shopName;
-                  }
-                  // Otherwise use displayName (Persian) or shopName (business name)
-                  return product.seller.shopName || product.seller.displayName;
-                })()}
-              </Link>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                {(() => {
-                  // For English: if displayName is Persian, use handle as fallback
-                  if (
-                    locale === 'en' &&
-                    isPersian(product.seller.displayName)
-                  ) {
-                    return product.seller.handle
-                      ? product.seller.handle
-                          .split('-')
-                          .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-                          .join(' ')
-                      : product.seller.shopName;
-                  }
-                  // Otherwise use displayName (Persian) or shopName (business name)
-                  return product.seller.shopName || product.seller.displayName;
-                })()}
-              </span>
-            )}
-            <VerifiedBadge
-              verified={product.seller.verified || false}
-              size="sm"
-              variant="compact"
+        {/* Title */}
+        <h3
+          id={`product-title-${product.id}`}
+          className="font-semibold text-foreground line-clamp-2 group-hover:text-primary transition-colors"
+        >
+          <Link
+            href={productUrl}
+            prefetch
+            className="after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          >
+            {product.title}
+          </Link>
+        </h3>
+
+        {/* Description */}
+        {!compact && displayDescription && (
+          <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
+            {displayDescription}
+          </p>
+        )}
+
+        {product.rating && (
+          <ProductRating rating={product.rating} size="sm" className="mt-2" />
+        )}
+
+        {/* Price and Actions */}
+        <div className="flex items-center justify-between mt-4">
+          <div className="flex flex-col">
+            <Price
+              amount={product.priceToman}
+              className="text-lg font-bold text-foreground"
             />
           </div>
 
-          {/* Title */}
-          <h3
-            id={`product-title-${product.id}`}
-            className="font-semibold text-foreground line-clamp-2 group-hover:text-primary transition-colors"
+          <Button
+            size="sm"
+            onClick={handleAddToCart}
+            disabled={isOutOfStock || addingToCart}
+            className="relative z-10 min-w-[40px]"
+            aria-label={`Add ${product.title} to cart`}
           >
-            {product.title}
-          </h3>
-
-          {/* Description */}
-          {!compact && displayDescription && (
-            <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
-              {displayDescription}
-            </p>
-          )}
-
-          {product.rating && (
-            <ProductRating rating={product.rating} size="sm" className="mt-2" />
-          )}
-
-          {/* Price and Actions */}
-          <div className="flex items-center justify-between mt-4">
-            <div className="flex flex-col">
-              <Price
-                amount={product.priceToman}
-                className="text-lg font-bold text-foreground"
-              />
-            </div>
-
-            <Button
-              size="sm"
-              onClick={handleAddToCart}
-              disabled={isOutOfStock || addingToCart}
-              className="min-w-[40px]"
-              aria-label={`Add ${product.title} to cart`}
-            >
-              <ShoppingCart
-                className={cn('w-4 h-4', addingToCart && 'animate-pulse')}
-                aria-hidden="true"
-              />
-            </Button>
-          </div>
+            <ShoppingCart
+              className={cn('w-4 h-4', addingToCart && 'animate-pulse')}
+              aria-hidden="true"
+            />
+          </Button>
         </div>
-      </article>
-    </Link>
+      </div>
+    </article>
   );
 });

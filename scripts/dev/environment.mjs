@@ -80,6 +80,7 @@ export function safeEnvironment({
   source = process.env,
   config = readLocalConfig(),
 } = {}) {
+  /** @type {Record<string, string>} */
   const env = {};
   for (const key of [
     'PATH',

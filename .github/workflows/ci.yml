@@ -99,6 +99,87 @@ jobs:
           npm run test:application
           npm run test:password-security
 
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      HUSKY: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      KK_LOCAL_DB_PORT: '55432'
+      KK_TEST_DATABASE_URL: postgresql://user:pass@127.0.0.1:55432/kiarakraft_test
+      KK_APP_PORT: '3000'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: kiarakraft_test
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: pass
+        options: >-
+          --health-cmd "pg_isready -U user -d kiarakraft_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 55432:5432
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts
+
+      - name: Generate Prisma client without contacting a database
+        run: node scripts/dev/run.mjs generate
+
+      - name: Prepare isolated test database and synthetic fixtures
+        run: npm run db:test:prepare
+
+      - name: Install Chromium and system dependencies
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.local/ms-playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Build with local-only service configuration
+        run: npm run build:local
+
+      - name: Run browser end-to-end tests against the local build
+        env:
+          NEXT_URL: http://127.0.0.1:3000
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/dev/run.mjs start > "$RUNNER_TEMP/kiarakraft-e2e-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+
+          ready=false
+          for attempt in {1..60}; do
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              echo "::error::The isolated local application exited before becoming ready."
+              exit 1
+            fi
+            if curl --fail --silent --max-time 2 --output /dev/null "$NEXT_URL/api/health"; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            echo "::error::The isolated local application did not become ready within 60 attempts."
+            exit 1
+          fi
+          npm run test:e2e
+
   codeql:
     runs-on: ubuntu-latest
     timeout-minutes: 15

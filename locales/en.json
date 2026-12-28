@@ -121,6 +121,7 @@
     "paymentReview": "Payment & Review",
     "addAddress": "Add Address",
     "addNewAddress": "Add New Address",
+    "deleteAddress": "Delete address",
     "editAddress": "Edit Address",
     "updateAddress": "Update Address",
     "confirmDeleteAddress": "Are you sure you want to delete this address?",
@@ -288,6 +289,7 @@
     "cancel": "Cancel"
   },
   "explore": {
+    "clearSearch": "Clear search",
     "title": "Explore Products",
     "subtitle": "Discover and search Iranian handmade products",
     "description": "Discover and search Iranian handmade products",
@@ -690,6 +692,11 @@
     "paymentsDesc": "Track and manage payment transactions",
     "shippingTitle": "Shipping",
     "shippingDesc": "Manage shipping and tracking information",
+    "orderActions": "Actions",
+    "confirmOfflinePayment": "Confirm this offline payment and deduct the items from stock?",
+    "productModeration": "Product moderation",
+    "productModerationDesc": "Review handmade listings awaiting manual approval.",
+    "noProductsForModeration": "No products are awaiting manual approval.",
     "reviewsTitle": "Reviews",
     "reviewsDesc": "Moderate product reviews and ratings",
     "returnsTitle": "Returns",

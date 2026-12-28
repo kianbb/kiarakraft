@@ -175,7 +175,7 @@ export default function SellerProductsPage() {
         {filteredProducts.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredProducts.map((product: ProductWithRelations) => (
-              <div
+              <article
                 key={product.id}
                 className="bg-white rounded-lg border overflow-hidden"
               >
@@ -273,7 +273,7 @@ export default function SellerProductsPage() {
                     </Button>
                   </div>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         ) : (

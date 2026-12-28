@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -70,13 +70,16 @@ interface ShippingResponse {
 export default function AdminShippingPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const t = useTranslations('admin');
 
   const [shippingData, setShippingData] = useState<ShippingResponse | null>(
     null
   );
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(
+    () => searchParams.get('order') ?? ''
+  );
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -321,7 +324,7 @@ export default function AdminShippingPage() {
                 {/* Order Info */}
                 <div className="lg:col-span-3">
                   <div className="font-semibold text-sm text-gray-600">
-                    Order #{shipping.order.id.slice(-8)}
+                    {t('orderId')} <bdi>{shipping.order.id.slice(-8)}</bdi>
                   </div>
                   <div className="font-medium">
                     {shipping.order.address.fullName}

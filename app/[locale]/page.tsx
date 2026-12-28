@@ -212,7 +212,7 @@ export default async function Home({
         ]}
       />
 
-      <main role="main">
+      <div>
         {/* Hero Section */}
         <section
           className="relative bg-gradient-to-br from-background to-muted/30 py-20 overflow-hidden"
@@ -245,11 +245,11 @@ export default async function Home({
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto mb-8">
               {t('hero.description')}
             </p>
-            <Link href={`/${locale}/explore`} prefetch={false}>
-              <Button size="lg" className="px-8 py-3 text-lg">
+            <Button asChild size="lg" className="px-8 py-3 text-lg">
+              <Link href={`/${locale}/explore`} prefetch={false}>
                 {t('hero.cta')}
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </section>
 
@@ -306,21 +306,23 @@ export default async function Home({
                   {t('noFeaturedProducts') ||
                     'No featured products available at the moment.'}
                 </p>
-                <Link href={`/${locale}/explore`} prefetch={false}>
-                  <Button variant="outline">{t('viewAllProducts')}</Button>
-                </Link>
+                <Button asChild variant="outline">
+                  <Link href={`/${locale}/explore`} prefetch={false}>
+                    {t('viewAllProducts')}
+                  </Link>
+                </Button>
               </div>
             )}
             <div className="text-center mt-12">
-              <Link href={`/${locale}/explore`} prefetch={false}>
-                <Button variant="outline" size="lg">
+              <Button asChild variant="outline" size="lg">
+                <Link href={`/${locale}/explore`} prefetch={false}>
                   {t('viewAllProducts')}
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
           </div>
         </section>
-      </main>
+      </div>
     </div>
   );
 }
