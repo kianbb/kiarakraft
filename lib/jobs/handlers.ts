@@ -1,0 +1,63 @@
+import { prisma } from '@/lib/prisma';
+import type { NotificationData } from '@/lib/notifications';
+import { assessProduct, enhanceProduct, translateProduct } from './products';
+import { JobProviderFailure, type JobHandlers } from './registry';
+
+export const handlers: JobHandlers = {
+  PRODUCT_TRANSLATION: translateProduct,
+  PRODUCT_ENHANCEMENT: enhanceProduct,
+  PRODUCT_ASSESSMENT: assessProduct,
+  async NOTIFICATION(payload, { signal, jobId }) {
+    let notification: NotificationData;
+
+    if (payload.event === 'review_approved') {
+      const review = await prisma.review.findUnique({
+        where: { id: payload.reviewId },
+        select: {
+          userId: true,
+          title: true,
+          status: true,
+          product: { select: { title: true } },
+        },
+      });
+      if (!review) return { note: 'source removed' };
+      if (review.status !== 'APPROVED') return { note: 'superseded' };
+      notification = {
+        userId: review.userId,
+        type: payload.event,
+        data: {
+          productTitle: review.product.title,
+          reviewTitle: review.title || 'Your review',
+          locale: 'fa',
+        },
+      };
+    } else {
+      const order = await prisma.order.findUnique({
+        where: { id: payload.orderId },
+        select: { userId: true, shipping: { select: { trackingNo: true } } },
+      });
+      if (!order) return { note: 'source removed' };
+      notification = {
+        userId: order.userId,
+        type: payload.event,
+        data: {
+          orderId: payload.orderId,
+          trackingNumber:
+            payload.event !== 'order_paid'
+              ? (order.shipping?.trackingNo ?? undefined)
+              : undefined,
+          locale: 'fa',
+        },
+      };
+    }
+
+    const { sendNotification } = await import('@/lib/notifications');
+    const [result] = await sendNotification(notification, [payload.channel], {
+      signal,
+      idempotencyKey: `notification/${jobId}`,
+    });
+    if (result.skipped) return { note: 'channel unavailable' };
+    if (!result.success) throw new JobProviderFailure('notification');
+    return {};
+  },
+};

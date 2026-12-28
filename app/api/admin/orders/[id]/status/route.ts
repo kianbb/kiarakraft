@@ -9,7 +9,6 @@ import {
   type AdminAction,
 } from '@/lib/orderStatus';
 import * as Sentry from '@sentry/nextjs';
-import { sendFulfillmentNotification } from '@/lib/notifications';
 import { FulfillmentConflict, updateOrderFulfillment } from '@/lib/fulfillment';
 
 // Admin can set status to SHIPPED, DELIVERED, or CANCELED, with guards
@@ -64,13 +63,6 @@ export const PATCH = withRateLimit(
         nextStatus,
         'ADMIN'
       );
-      if (updated.notification) {
-        sendFulfillmentNotification(
-          updated.order,
-          updated.notification,
-          updated.shipment?.trackingNo
-        );
-      }
 
       return NextResponse.json({
         ...updated.order,

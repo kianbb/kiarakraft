@@ -3,6 +3,7 @@ import {
   reorderProductImages,
 } from '@/lib/product-image-order';
 import { NextRequest, NextResponse } from 'next/server';
+import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
@@ -67,26 +68,31 @@ const limitedUpload = withRateLimit(
       const images: Buffer[] = [];
       for (const file of files) images.push(await readProductImage(file));
 
-      const existingCount = await prisma.listingImage.count({
-        where: { productId },
-      });
-      let nextSort = existingCount;
-
-      const results: Array<{ id: string; url: string; sortOrder: number }> = [];
-
+      const urls: string[] = [];
       for (const buffer of images) {
         const uploaded = await uploadImageToCloudinary(buffer, {
           folder: `kiarakraft/products/${productId}`,
         });
-        const created = await prisma.listingImage.create({
-          data: { productId, url: uploaded.secure_url, sortOrder: nextSort++ },
-        });
-        results.push({
-          id: created.id,
-          url: created.url,
-          sortOrder: created.sortOrder,
-        });
+        urls.push(uploaded.secure_url);
       }
+      const results = await withImageRevision(
+        prisma,
+        productId,
+        product.sellerId,
+        async tx => {
+          let nextSort = await tx.listingImage.count({ where: { productId } });
+          const created = [];
+          for (const url of urls) {
+            created.push(
+              await tx.listingImage.create({
+                data: { productId, url, sortOrder: nextSort++ },
+                select: { id: true, url: true, sortOrder: true },
+              })
+            );
+          }
+          return created;
+        }
+      );
 
       return NextResponse.json({ success: true, images: results });
     } catch (error) {
@@ -154,7 +160,12 @@ export const PATCH = withRateLimit(
       }
 
       const body = await request.json();
-      await reorderProductImages(prisma, productId, body?.order);
+      await reorderProductImages(
+        prisma,
+        productId,
+        body?.order,
+        product.sellerId
+      );
 
       return NextResponse.json({ success: true });
     } catch (error) {

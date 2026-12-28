@@ -51,6 +51,8 @@ function harness(mode: 'create' | 'update') {
     productReads: 0,
     categoryReads: 0,
     jobs: 0,
+    scheduled: 0,
+    committed: false,
     providers: 0,
   };
   const product = {
@@ -62,6 +64,22 @@ function harness(mode: 'create' | 'update') {
     images: [],
   };
   const prisma = {
+    async $transaction(operation: (tx: unknown) => Promise<unknown>) {
+      const result = await operation(this);
+      state.committed = true;
+      return result;
+    },
+    productEnhancementSuggestion: { deleteMany: async () => ({ count: 0 }) },
+    productTranslation: {
+      deleteMany: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(JSON.parse(JSON.stringify(where)), {
+          productId: product.id,
+          locale: 'en',
+          OR: [{ sourceHash: null }, { sourceHash: { not: 'synthetic' } }],
+        });
+        return { count: 1 };
+      },
+    },
     user: {
       findUnique: async () => ({
         id: 'synthetic-user',
@@ -79,7 +97,7 @@ function harness(mode: 'create' | 'update') {
         state.writes.push(data);
         return { ...product, ...data };
       },
-      findUnique: async () => {
+      findUniqueOrThrow: async () => {
         state.productReads++;
         return product;
       },
@@ -88,10 +106,6 @@ function harness(mode: 'create' | 'update') {
         return product;
       },
       update: async ({ data }: { data: Record<string, unknown> }) => {
-        // Keep scheduled background processing paused at its first fake write;
-        // provider behavior is deliberately outside this input-boundary test.
-        if (Object.keys(data).length === 1 && 'eligibilityReasons' in data)
-          return new Promise(() => {});
         state.writes.push(data);
         return {
           ...product,
@@ -151,8 +165,16 @@ function harness(mode: 'create' | 'update') {
     '@/lib/progress-messages': {
       getBilingualProgress: () => 'Synthetic processing status',
     },
-    '@vercel/functions': {
-      waitUntil: (_promise: Promise<unknown>) => {
+    '@/lib/jobs/schedule': {
+      scheduleJobs() {
+        assert.ok(state.committed);
+        state.scheduled++;
+      },
+    },
+    '@/lib/jobs/product-enqueue': {
+      productSourceHash: () => 'synthetic',
+      enqueueProductJobs: async (tx: unknown) => {
+        assert.equal(tx, prisma);
         state.jobs++;
       },
     },
@@ -226,6 +248,7 @@ async function rejected(
     0,
     'invalid input must be rejected before category lookup'
   );
+  assert.equal(test.state.scheduled, 0);
   assert.equal(test.state.jobs, 0, 'invalid input must not schedule AI work');
   assert.equal(test.state.providers, 0);
 }
@@ -309,6 +332,7 @@ async function run() {
       assert.equal(response.status, 200);
       assert.equal(test.state.writes[0].priceToman, value);
       assert.equal(test.state.writes[0].stock, value);
+      assert.equal(test.state.scheduled, 1);
       assert.equal(
         test.state.jobs,
         1,

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import '../scripts/dev/guard-test.mjs';
 import { withCSRF } from '../lib/csrf';
+import { enqueueFulfillmentNotification } from '../lib/jobs/notification-enqueue';
 import * as fulfillment from '../lib/fulfillment';
 import * as jsonInput from '../lib/json-input';
 import * as orderStatus from '../lib/orderStatus';
@@ -103,7 +104,31 @@ async function run() {
       prisma.orderShipping.findUniqueOrThrow({ where: { id } });
 
     let role = 'ADMIN';
-    const notifications: [string, string, string | null | undefined][] = [];
+    async function notifications() {
+      const jobs = await prisma.job.findMany({
+        where: {
+          type: 'NOTIFICATION',
+          OR: orders.map(id => ({
+            payload: { path: ['orderId'], equals: id },
+          })),
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+      const events = jobs.map(
+        job =>
+          job.payload as { orderId: string; event: string; channel: string }
+      );
+      const emails = events.filter(e => e.channel === 'email');
+      const pushes = events.filter(e => e.channel === 'push');
+      assert.deepEqual(
+        pushes.map(e => [e.orderId, e.event]),
+        emails.map(e => [e.orderId, e.event])
+      );
+      return emails.map(e => [
+        e.orderId,
+        e.event === 'order_shipped' ? 'SHIPPED' : 'DELIVERED',
+      ]);
+    }
     const dependencies = {
       'next/server': { NextResponse },
       '@/lib/auth': {
@@ -115,16 +140,8 @@ async function run() {
       '@/lib/json-input': jsonInput,
       '@/lib/fulfillment': fulfillment,
       '@/lib/orderStatus': orderStatus,
-      '@/lib/notifications': {
-        sendFulfillmentNotification: (
-          order: { id: string; userId: string },
-          status: string,
-          trackingNo?: string | null
-        ) => {
-          assert.equal(order.userId, user.id);
-          notifications.push([order.id, status, trackingNo]);
-        },
-      },
+      '@/lib/jobs/schedule': { scheduleJobs() {} },
+      '@/lib/jobs/notification-enqueue': { enqueueFulfillmentNotification },
       '@/lib/rateLimit': {
         adminRateLimit: {},
         sellerRateLimit: {},
@@ -207,7 +224,7 @@ async function run() {
     assert.equal((await edit(pending.shipping, 'PROCESSING')).status, 401);
     role = 'ADMIN';
     assert.equal((await getOrder(pending.id)).status, 'PENDING');
-    assert.equal(notifications.length, 0);
+    assert.equal((await notifications()).length, 0);
 
     const order = await createOrder('PAID');
     assert.equal((await edit(order.shipping, 'DELIVERED')).status, 409);
@@ -224,7 +241,7 @@ async function run() {
       (await getOrder(order.id)).updatedAt.getTime(),
       order.updatedAt.getTime()
     );
-    assert.equal(notifications.length, 0);
+    assert.equal((await notifications()).length, 0);
 
     assert.equal((await edit(shipment, 'SHIPPED')).status, 200);
     shipment = await getShipping(shipment.id);
@@ -258,9 +275,9 @@ async function run() {
     assert.equal(deliveryEvent?.timestamp, deliveredAt);
     assert.equal(deliveryEvent?.kind, 'transition');
     assert.deepEqual(delivered.payment, order.payment);
-    assert.deepEqual(notifications, [
-      [order.id, 'SHIPPED', shipment.trackingNo],
-      [order.id, 'DELIVERED', shipment.trackingNo],
+    assert.deepEqual(await notifications(), [
+      [order.id, 'SHIPPED'],
+      [order.id, 'DELIVERED'],
     ]);
 
     role = 'BUYER';
@@ -335,7 +352,7 @@ async function run() {
       afterTracking.updatedAt.getTime()
     );
     assert.deepEqual(delivered.payment, order.payment);
-    assert.equal(notifications.length, 2);
+    assert.equal((await notifications()).length, 2);
 
     const crossRoute = await createOrder('PAID');
     const race = await Promise.all([
@@ -348,7 +365,7 @@ async function run() {
     assert.equal(shipped.status, 'SHIPPED');
     assert.equal(shipped.shipping?.status, 'SHIPPED');
     assert.equal(
-      notifications.filter(([id]) => id === crossRoute.id).length,
+      (await notifications()).filter(([id]) => id === crossRoute.id).length,
       1
     );
     role = 'SELLER';
@@ -364,7 +381,7 @@ async function run() {
     assert.equal(sellerDelivered.status, 'DELIVERED');
     assert.equal(sellerDelivered.shipping?.status, 'DELIVERED');
     assert.deepEqual(
-      notifications
+      (await notifications())
         .filter(([id]) => id === crossRoute.id)
         .map(([, status]) => status),
       ['SHIPPED', 'DELIVERED']
@@ -378,7 +395,7 @@ async function run() {
       400
     );
     assert.equal(
-      notifications.filter(([id]) => id === crossRoute.id).length,
+      (await notifications()).filter(([id]) => id === crossRoute.id).length,
       2
     );
     role = 'ADMIN';
@@ -425,7 +442,8 @@ async function run() {
       ],
     });
     assert.equal(
-      notifications.filter(([id]) => id === legacyDelivered.id).length,
+      (await notifications()).filter(([id]) => id === legacyDelivered.id)
+        .length,
       0
     );
     await assertDeliveryNeedsSupport();
@@ -472,7 +490,7 @@ async function run() {
     );
     assert.deepEqual(await getShipping(unknown.id), unknown);
     assert.equal(
-      notifications.filter(([id]) => id === legacyHistory.id).length,
+      (await notifications()).filter(([id]) => id === legacyHistory.id).length,
       0
     );
 
@@ -488,6 +506,12 @@ async function run() {
       '✓ PostgreSQL fulfillment, tracking, authorization, rollback and buyer-return regressions passed'
     );
   } finally {
+    await prisma.job.deleteMany({
+      where: {
+        type: 'NOTIFICATION',
+        OR: orders.map(id => ({ payload: { path: ['orderId'], equals: id } })),
+      },
+    });
     const where = { orderId: { in: orders } };
     await prisma.returnRequest.deleteMany({ where });
     await prisma.orderShipping.deleteMany({ where });

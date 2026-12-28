@@ -16,6 +16,11 @@ async function run() {
     async $transaction(callback: (tx: unknown) => Promise<void>) {
       const pending = rows.map(row => ({ ...row }));
       await callback({
+        product: { update: async () => ({ revision: 1 }) },
+        productEnhancementSuggestion: {
+          deleteMany: async () => ({ count: 0 }),
+        },
+        job: { findMany: async () => [] },
         listingImage: {
           async findMany({
             where,
@@ -53,10 +58,15 @@ async function run() {
     },
   } as unknown as Pick<PrismaClient, '$transaction'>;
   await assert.rejects(
-    reorderProductImages(database, 'owned-product', [
-      { id: 'own-a', sortOrder: 1 },
-      { id: 'other-image', sortOrder: 0 },
-    ]),
+    reorderProductImages(
+      database,
+      'owned-product',
+      [
+        { id: 'own-a', sortOrder: 1 },
+        { id: 'other-image', sortOrder: 0 },
+      ],
+      'seller'
+    ),
     (error: unknown) => error instanceof ImageOrderError && error.status === 404
   );
   assert.equal(writes, 0, 'mixed ownership must reject before any mutation');
@@ -75,15 +85,20 @@ async function run() {
     ],
   ]) {
     await assert.rejects(
-      reorderProductImages(database, 'owned-product', invalid),
+      reorderProductImages(database, 'owned-product', invalid, 'seller'),
       (error: unknown) =>
         error instanceof ImageOrderError && error.status === 400
     );
   }
-  await reorderProductImages(database, 'owned-product', [
-    { id: 'own-a', sortOrder: 1 },
-    { id: 'own-b', sortOrder: 0 },
-  ]);
+  await reorderProductImages(
+    database,
+    'owned-product',
+    [
+      { id: 'own-a', sortOrder: 1 },
+      { id: 'own-b', sortOrder: 0 },
+    ],
+    'seller'
+  );
   assert.deepEqual(
     rows.map(row => row.sortOrder),
     [1, 0, 0]

@@ -1,5 +1,8 @@
 import crypto from 'crypto';
-import { translateText as translateAzureText } from './azure-translator';
+import {
+  translateText as translateAzureText,
+  translateTexts,
+} from './azure-translator';
 
 type Provider = 'azure' | 'deepl' | 'openai' | 'mock';
 
@@ -71,5 +74,23 @@ export async function translateProductFields(
     translateText(src.title, { from, to }),
     translateText(src.description, { from, to }),
   ]);
+  return { title, description };
+}
+
+// Jobs must distinguish disabled translation from a transient provider failure.
+// The strict Azure adapter propagates failures and observes the worker deadline.
+export async function translateProductForJob(
+  src: { title: string; description: string },
+  signal: AbortSignal
+) {
+  if (PROVIDER === 'mock') return translateProductFields(src, 'fa', 'en');
+  if (PROVIDER !== 'azure' || !process.env.AZURE_TRANSLATOR_KEY) return null;
+  const [title, description] = await translateTexts(
+    [src.title, src.description],
+    'en',
+    'fa',
+    undefined,
+    signal
+  );
   return { title, description };
 }

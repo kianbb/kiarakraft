@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import * as crypto from 'node:crypto';
+import * as policy from '../lib/jobs/policy';
+import * as registry from '../lib/jobs/registry';
+import { NextResponse } from 'next/server';
+import { JobType } from '@prisma/client';
+import { retryDelaySeconds } from '../lib/jobs/policy';
+import {
+  dispatch,
+  InvalidJobPayload,
+  parsePayload,
+  payloadSchemas,
+  type JobHandlers,
+} from '../lib/jobs/registry';
+import { loadRoute } from './helpers/load-route';
+
+async function run() {
+  assert.deepEqual(
+    [1, 2, 3, 4, 7, 8, 10].map(retryDelaySeconds),
+    [30, 60, 120, 240, 1920, 3600, 3600]
+  );
+  assert.deepEqual(
+    Object.keys(payloadSchemas).sort(),
+    Object.values(JobType).sort()
+  );
+  const signal = new AbortController().signal;
+  const calls: string[] = [];
+  const handlers: JobHandlers = {
+    async PRODUCT_TRANSLATION({ productId }, context) {
+      assert.equal(context.jobId, 'job');
+      assert.equal(context.signal, signal);
+      assert.equal(context.sourceRevision, 3);
+      calls.push(productId);
+      return {};
+    },
+    async PRODUCT_ENHANCEMENT({ useAI }) {
+      calls.push(String(useAI));
+      return {};
+    },
+    async PRODUCT_ASSESSMENT() {
+      calls.push('assessment');
+      return {};
+    },
+    async NOTIFICATION({ event }) {
+      calls.push(event);
+      return {};
+    },
+  };
+  const product = { productId: 'sample' };
+  for (const type of Object.values(JobType)) {
+    const payload =
+      type === 'NOTIFICATION'
+        ? { event: 'order_shipped', channel: 'push', orderId: 'order-1' }
+        : type === 'PRODUCT_ENHANCEMENT'
+          ? { ...product, useAI: false }
+          : product;
+    await dispatch(
+      handlers,
+      {
+        id: 'job',
+        type,
+        payload,
+        sourceRevision: type === 'NOTIFICATION' ? null : 3,
+      },
+      signal
+    );
+  }
+  assert.deepEqual(calls, ['sample', 'false', 'assessment', 'order_shipped']);
+  for (const bad of [
+    null,
+    {},
+    { productId: '' },
+    { ...product, useAI: 'yes' },
+    { ...product, useAI: true, title: 'private' },
+  ]) {
+    assert.throws(
+      () => parsePayload('PRODUCT_ENHANCEMENT', bad),
+      InvalidJobPayload
+    );
+  }
+  for (const sourceRevision of [null, -1, 0.5]) {
+    assert.throws(
+      () =>
+        dispatch(
+          handlers,
+          {
+            id: 'job',
+            type: 'PRODUCT_TRANSLATION',
+            payload: product,
+            sourceRevision,
+          },
+          signal
+        ),
+      InvalidJobPayload
+    );
+  }
+  assert.throws(
+    () =>
+      parsePayload('NOTIFICATION', {
+        event: 'review_approved',
+        channel: 'email',
+        orderId: 'wrong',
+      }),
+    InvalidJobPayload
+  );
+  assert.throws(
+    () =>
+      parsePayload('NOTIFICATION', {
+        event: 'order_paid',
+        channel: 'sms',
+        orderId: 'order-1',
+      }),
+    InvalidJobPayload
+  );
+  assert.throws(
+    () => parsePayload('constructor' as JobType, {}),
+    InvalidJobPayload
+  );
+  assert.equal(calls.length, 4);
+
+  const env: Record<string, string> = {};
+  let runs = 0;
+  let sweeps = 0;
+  let comparisons = 0;
+  const { runJobsRequest, sweepJobsRequest } = loadRoute<
+    typeof import('../lib/jobs/http')
+  >(
+    'lib/jobs/http.ts',
+    {
+      'node:crypto': {
+        ...crypto,
+        timingSafeEqual(a: Buffer, b: Buffer) {
+          comparisons++;
+          assert.equal(a.length, 32);
+          assert.equal(b.length, 32);
+          return crypto.timingSafeEqual(a, b);
+        },
+      },
+      './policy': policy,
+      'next/server': { NextResponse },
+      '@/lib/deployment-policy': {
+        isStagingDeployment: () => env.KK_DEPLOYMENT_MODE === 'staging',
+      },
+      './runner': {
+        deleteExpiredJobs: async () => {
+          sweeps++;
+          return 3;
+        },
+        runJobs: async ({ limit }: { limit: number }) => {
+          runs++;
+          assert.equal(limit, runs === 1 ? 4 : 25);
+          return { claimed: 2, succeeded: 1, failed: 1 };
+        },
+      },
+    },
+    { env }
+  );
+  const request = (authorization: string) =>
+    runJobsRequest(
+      new Request('http://127.0.0.1/api/jobs/run', {
+        method: 'POST',
+        headers: { authorization },
+      })
+    );
+  assert.equal((await request('Bearer undefined')).status, 401);
+  env.CRON_SECRET = 'synthetic';
+  for (const value of ['', 'Bearer wrong', 'synthetic'])
+    assert.equal((await request(value)).status, 401);
+  env.KK_DEPLOYMENT_MODE = 'staging';
+  assert.equal((await request('Bearer synthetic')).status, 503);
+  assert.equal(runs, 0);
+  delete env.KK_DEPLOYMENT_MODE;
+  assert.deepEqual(await (await request('Bearer synthetic')).json(), {
+    claimed: 2,
+    succeeded: 1,
+    failed: 1,
+  });
+  assert.equal(runs, 1);
+  assert.equal(comparisons, 4);
+  assert.equal(sweeps, 0);
+  const daily = (authorization: string) =>
+    sweepJobsRequest(
+      new Request('http://127.0.0.1/api/jobs/cron', {
+        headers: { authorization },
+      })
+    );
+  assert.equal((await daily('Bearer wrong')).status, 401);
+  assert.equal(sweeps, 0);
+  assert.deepEqual(await (await daily('Bearer synthetic')).json(), {
+    claimed: 2,
+    succeeded: 1,
+    failed: 1,
+    deleted: 3,
+  });
+  assert.equal(sweeps, 1);
+
+  const callbacks: Array<() => Promise<void>> = [];
+  let backgroundRuns = 0;
+  const { scheduleJobs } = loadRoute<typeof import('../lib/jobs/schedule')>(
+    'lib/jobs/schedule.ts',
+    {
+      'node:crypto': crypto,
+      'next/server': { after: (fn: () => Promise<void>) => callbacks.push(fn) },
+      '@/lib/deployment-policy': { isStagingDeployment: () => false },
+      './runner': {
+        runJobs: async ({ limit }: { limit: number }) => {
+          assert.equal(limit, 4);
+          backgroundRuns++;
+        },
+      },
+    }
+  );
+  scheduleJobs();
+  assert.equal(backgroundRuns, 0);
+  await callbacks[0]();
+  assert.equal(backgroundRuns, 1);
+
+  // One failed persistence operation must not hide the other outcomes.
+  const reports: unknown[] = [];
+  const logs: unknown[] = [];
+  const claimed = ['unrecorded', 'invalid', 'valid'].map(id => ({
+    id,
+    type: 'PRODUCT_ASSESSMENT',
+    sourceRevision: 0,
+    lockedBy: 'worker',
+    attempts: 1,
+    maxAttempts: 4,
+    payload: id === 'valid' ? product : { private: 'secret' },
+  }));
+  let queries = 0;
+  const runner = loadRoute<typeof import('../lib/jobs/runner')>(
+    'lib/jobs/runner.ts',
+    {
+      'node:crypto': crypto,
+      '@sentry/nextjs': {
+        captureMessage: (_message: string, context: unknown) =>
+          reports.push(context),
+      },
+      './registry': registry,
+      './handlers': { handlers },
+      './policy': policy,
+      '@/lib/prisma': {
+        prisma: {
+          $queryRaw: async () => (queries++ ? claimed : []),
+          $executeRaw: async (_sql: unknown, ...values: unknown[]) => {
+            if (values.includes('unrecorded'))
+              throw new Error('database write failed');
+            return 1;
+          },
+          $transaction: (fn: (tx: unknown) => unknown) =>
+            fn({ $executeRaw: async () => 1 }),
+        },
+      },
+    },
+    {
+      globals: {
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        process: {
+          stderr: { write: (line: string) => logs.push(JSON.parse(line)) },
+        },
+      },
+    }
+  );
+  const batch = await runner.runJobs({ limit: 3, workerId: 'test' });
+  assert.deepEqual(
+    { ...batch },
+    {
+      claimed: 3,
+      succeeded: 1,
+      failed: 1,
+      retried: 0,
+      leaseLost: 0,
+      recovered: 0,
+      unrecorded: 1,
+    }
+  );
+  const tags = { jobId: 'invalid', jobType: 'PRODUCT_ASSESSMENT' };
+  assert.deepEqual(logs, [{ event: 'job_failed', ...tags }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(reports)), [
+    { level: 'error', tags },
+  ]);
+
+  let role = 'SELLER';
+  const admin = loadRoute<typeof import('../app/api/admin/jobs/route')>(
+    'app/api/admin/jobs/route.ts',
+    {
+      'next/server': { NextResponse },
+      '@/lib/auth': { auth: async () => ({ user: { id: 'fixture', role } }) },
+      '@/lib/prisma': {
+        prisma: {
+          job: {
+            findMany: async (query: {
+              where: { status: string };
+              take: number;
+              select: object;
+            }) => {
+              assert.equal(role, 'ADMIN');
+              assert.equal(query.where.status, 'FAILED');
+              assert.equal(query.take, 50);
+              assert.deepEqual(Object.keys(query.select).sort(), [
+                'attempts',
+                'completedAt',
+                'createdAt',
+                'lastError',
+                'type',
+                'updatedAt',
+              ]);
+              return [];
+            },
+          },
+        },
+      },
+    }
+  );
+  assert.equal((await admin.GET()).status, 403);
+  role = 'ADMIN';
+  const response = await admin.GET();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+  console.log(
+    'Job backoff, registry, payload validation, authorization, scheduling, failure isolation, reporting and admin projection passed'
+  );
+}
+run().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -45,13 +45,17 @@ export interface NotificationResult {
   channel: NotificationChannel;
   messageId?: string;
   error?: string;
+  skipped?: boolean;
 }
+
+type DeliveryOptions = { signal?: AbortSignal; idempotencyKey?: string };
 
 /**
  * Send notification via email
  */
 async function sendEmailNotification(
-  notification: NotificationData
+  notification: NotificationData,
+  { signal, idempotencyKey }: DeliveryOptions
 ): Promise<NotificationResult> {
   try {
     assertProviderAllowed('email');
@@ -81,10 +85,13 @@ async function sendEmailNotification(
       user
     );
 
+    signal?.throwIfAborted();
     const result = await sendEmail({
       to: user.email,
       subject,
       html,
+      signal,
+      idempotencyKey,
     });
 
     if (!result.success) {
@@ -109,11 +116,13 @@ async function sendEmailNotification(
  * Send notification via web push
  */
 async function sendPushNotification(
-  notification: NotificationData
+  notification: NotificationData,
+  signal?: AbortSignal
 ): Promise<NotificationResult> {
   try {
     assertProviderAllowed('push');
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+      if (signal) return { success: false, channel: 'push', skipped: true };
       throw new Error('Web push not configured - VAPID keys missing');
     }
 
@@ -123,6 +132,7 @@ async function sendPushNotification(
     });
 
     if (subscriptions.length === 0) {
+      if (signal) return { success: false, channel: 'push', skipped: true };
       throw new Error('No push subscriptions found for user');
     }
 
@@ -142,6 +152,7 @@ async function sendPushNotification(
     // Send to all user's subscriptions
     const promises = subscriptions.map(async subscription => {
       try {
+        signal?.throwIfAborted();
         await webpush.sendNotification(
           {
             endpoint: subscription.endpoint,
@@ -150,20 +161,24 @@ async function sendPushNotification(
               auth: subscription.auth,
             },
           },
-          payload
+          payload,
+          signal ? { timeout: 15_000 } : undefined
         );
         return true;
       } catch (error) {
-        console.error(
-          `Push notification failed for subscription ${subscription.id}:`,
-          error
-        );
+        if (!signal) {
+          console.error(
+            `Push notification failed for subscription ${subscription.id}:`,
+            error
+          );
+        }
+        signal?.throwIfAborted();
 
         // Remove invalid subscription
         if (error && typeof error === 'object' && 'statusCode' in error) {
           const statusCode = (error as { statusCode: number }).statusCode;
           if (statusCode === 410 || statusCode === 404) {
-            await prisma.pushSubscription.delete({
+            await prisma.pushSubscription.deleteMany({
               where: { id: subscription.id },
             });
           }
@@ -508,21 +523,24 @@ function generatePushContent(notification: NotificationData): {
  */
 export async function sendNotification(
   notification: NotificationData,
-  channels: NotificationChannel[] = ['email', 'push']
+  channels: NotificationChannel[] = ['email', 'push'],
+  options: DeliveryOptions = {}
 ): Promise<NotificationResult[]> {
+  const { signal } = options;
   const results: NotificationResult[] = [];
 
   // Send via each channel
   for (const channel of channels) {
+    signal?.throwIfAborted();
     let result: NotificationResult;
 
     try {
       switch (channel) {
         case 'email':
-          result = await sendEmailNotification(notification);
+          result = await sendEmailNotification(notification, options);
           break;
         case 'push':
-          result = await sendPushNotification(notification);
+          result = await sendPushNotification(notification, signal);
           break;
         default:
           result = {
@@ -539,7 +557,9 @@ export async function sendNotification(
       };
     }
 
+    signal?.throwIfAborted();
     results.push(result);
+    if (result.skipped) continue;
 
     // Log notification attempt with filtered sensitive data
     await prisma.notificationLog.create({
@@ -551,34 +571,16 @@ export async function sendNotification(
         data: filterSensitiveData(
           notification.data as Record<string, unknown>
         ) as Prisma.InputJsonValue,
-        error: result.error || null,
+        error: result.success
+          ? null
+          : signal
+            ? 'Delivery failed'
+            : result.error || null,
       },
     });
   }
 
   return results;
-}
-
-export function sendFulfillmentNotification(
-  order: { id: string; userId: string },
-  status: 'SHIPPED' | 'DELIVERED',
-  trackingNo?: string | null
-) {
-  setImmediate(async () => {
-    try {
-      await sendNotification({
-        userId: order.userId,
-        type: status === 'SHIPPED' ? 'order_shipped' : 'order_delivered',
-        data: {
-          orderId: order.id,
-          trackingNumber: trackingNo || undefined,
-          locale: 'fa',
-        },
-      });
-    } catch {
-      console.error('Failed to send fulfillment notification');
-    }
-  });
 }
 
 /**

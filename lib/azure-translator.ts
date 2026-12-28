@@ -48,7 +48,8 @@ async function requestAzure(
   action: 'translate' | 'detect',
   texts: string[],
   targetLanguage?: string,
-  sourceLanguage?: string
+  sourceLanguage?: string,
+  signal?: AbortSignal
 ): Promise<unknown> {
   const key = process.env.AZURE_TRANSLATOR_KEY;
   if (!key) return null;
@@ -80,17 +81,20 @@ async function requestAzure(
 
   // Public catalog requests and background work share this explicit service
   // actor. It has no login account and cannot bypass the global/actor quotas.
+  signal?.throwIfAborted();
   await reserveAICall({
     userId: 'service:translation',
     kind: 'translation',
     purpose: `azure.${action}`,
   });
+  signal?.throwIfAborted();
+  const timeout = AbortSignal.timeout(15000);
   const response = await fetch(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(texts.map(text => ({ text }))),
     redirect: 'error',
-    signal: AbortSignal.timeout(15000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) return null;
   return response.json();
@@ -147,7 +151,8 @@ export async function translateTexts(
   texts: string[],
   targetLanguage: string,
   sourceLanguage?: string,
-  ipAddress?: string
+  ipAddress?: string,
+  jobSignal?: AbortSignal
 ): Promise<string[]> {
   if (
     !Array.isArray(texts) ||
@@ -167,12 +172,18 @@ export async function translateTexts(
       'translate',
       texts,
       targetLanguage,
-      sourceLanguage
+      sourceLanguage,
+      jobSignal
     );
-    return texts.map(
-      (text, index) => translationAt(result, index, targetLanguage) ?? text
-    );
-  } catch {
+    return texts.map((text, index) => {
+      const translation = translationAt(result, index, targetLanguage);
+      if (jobSignal && text.trim() && translation === undefined) {
+        throw new Error('Translation provider returned no result');
+      }
+      return translation ?? text;
+    });
+  } catch (error) {
+    if (jobSignal) throw error;
     return texts;
   }
 }

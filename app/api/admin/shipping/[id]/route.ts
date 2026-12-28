@@ -1,8 +1,9 @@
+import { scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
-import { sendFulfillmentNotification } from '@/lib/notifications';
+import { enqueueFulfillmentNotification } from '@/lib/jobs/notification-enqueue';
 import { withCSRF } from '@/lib/csrf';
 import { JsonInputError, readJsonInput } from '@/lib/json-input';
 import {
@@ -116,19 +117,17 @@ export const PUT = withCSRF(async function (
           },
         },
       });
-      return { shipping: updated, nextStatus };
+      const notify = nextStatus === 'SHIPPED' || nextStatus === 'DELIVERED';
+      if (notify) {
+        await enqueueFulfillmentNotification(tx, order.id, nextStatus);
+      }
+      return { updated, notify };
     });
+    if (result.notify) scheduleJobs();
 
-    if (result.nextStatus === 'SHIPPED' || result.nextStatus === 'DELIVERED') {
-      sendFulfillmentNotification(
-        result.shipping.order,
-        result.nextStatus,
-        result.shipping.trackingNo
-      );
-    }
     return NextResponse.json({
       message: 'Shipping status updated successfully',
-      shipping: result.shipping,
+      shipping: result.updated,
     });
   } catch (error) {
     if (error instanceof JsonInputError) {

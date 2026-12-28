@@ -1,0 +1,198 @@
+import type { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { AIBudgetError } from '@/lib/ai-budget';
+import { revalidateProduct } from '@/lib/cache';
+import { getBilingualProgress } from '@/lib/progress-messages';
+import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import { productSourceHash } from './product-enqueue';
+import {
+  JobProviderFailure,
+  type JobResult,
+  type JobHandlers,
+} from './registry';
+
+function currentProduct(id: string, revision: number) {
+  return prisma.product.findUnique({
+    where: { id, revision },
+    include: {
+      images: { orderBy: { sortOrder: 'asc' }, select: { url: true }, take: 1 },
+      category: { select: { slug: true } },
+      seller: { select: { userId: true } },
+    },
+  });
+}
+
+function withCurrentProduct(
+  product: { id: string; revision: number },
+  write: (tx: Prisma.TransactionClient) => Promise<void>,
+  result: JobResult = {}
+): JobResult {
+  return {
+    ...result,
+    async commit(tx) {
+      // Lock the source through both the result write and the job completion.
+      const [current] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Product" WHERE "id" = ${product.id}
+          AND "revision" = ${product.revision} FOR UPDATE
+      `;
+      if (!current) return 'superseded';
+      await write(tx);
+    },
+  };
+}
+
+// Enhancement and assessment can overlap. Progress only moves forward, and
+// never replaces a completed assessment or a manual review decision.
+async function advanceProgress(
+  id: string,
+  revision: number,
+  step: 'step2' | 'step3'
+) {
+  const previous = [getBilingualProgress('step1')];
+  if (step === 'step3') previous.push(getBilingualProgress('step2'));
+  await prisma.product.updateMany({
+    where: {
+      id,
+      revision,
+      eligibilityStatus: 'PENDING',
+      eligibilityReasons: { in: previous },
+    },
+    data: { eligibilityReasons: getBilingualProgress(step) },
+  });
+}
+
+function budgetDisabled(error: unknown) {
+  return error instanceof AIBudgetError && error.code === 'DISABLED';
+}
+
+export const translateProduct: JobHandlers['PRODUCT_TRANSLATION'] = async (
+  { productId },
+  { sourceRevision, signal }
+) => {
+  const product = await currentProduct(productId, sourceRevision);
+  if (!product) return { note: 'superseded' };
+  const { translateProductForJob } = await import('@/lib/translator');
+  let translated;
+  try {
+    translated = await translateProductForJob(product, signal);
+    if (!translated) return { note: 'translation disabled' };
+  } catch (error) {
+    if (budgetDisabled(error)) return { note: 'translation disabled' };
+    throw new JobProviderFailure('translation');
+  }
+  const { title, description } = translated;
+  const content = {
+    title,
+    description,
+    sourceHash: productSourceHash(product),
+  };
+  return withCurrentProduct(
+    product,
+    async tx => {
+      await tx.productTranslation.upsert({
+        where: { productId_locale: { productId, locale: 'en' } },
+        create: { productId, locale: 'en', ...content },
+        update: content,
+      });
+    },
+    { afterCommit: () => revalidateProduct(productId) }
+  );
+};
+
+export const enhanceProduct: JobHandlers['PRODUCT_ENHANCEMENT'] = async (
+  { productId, useAI },
+  { sourceRevision, signal }
+) => {
+  if (!PRODUCT_ENHANCEMENT_ENABLED || !useAI || !process.env.OPENAI_API_KEY)
+    return { note: 'enhancement disabled' };
+  const product = await currentProduct(productId, sourceRevision);
+  if (!product) return { note: 'superseded' };
+  await advanceProgress(productId, sourceRevision, 'step2');
+  let content: Prisma.InputJsonObject;
+  try {
+    // Text only. Never pass an image to the provider or persist image output.
+    const { enhanceProductBeforeApproval } =
+      await import('@/lib/product-enhancement-openai');
+    const result = await enhanceProductBeforeApproval({
+      id: productId,
+      title: product.title,
+      description: product.description,
+      categorySlug: product.category?.slug,
+      price: product.priceToman,
+      userId: product.seller.userId,
+      signal,
+    });
+    if (!result.enhanced) return {};
+    const { title, titleEn, description, descriptionEn, tags, tagsEn } = result;
+    content = { title, titleEn, description, descriptionEn, tags, tagsEn };
+  } catch (error) {
+    if (budgetDisabled(error)) return { note: 'enhancement disabled' };
+    throw new JobProviderFailure('enhancement');
+  }
+
+  return withCurrentProduct(product, async tx => {
+    const suggestion = { sourceRevision: product.revision, content };
+    await tx.productEnhancementSuggestion.upsert({
+      where: { productId },
+      create: { productId, ...suggestion },
+      update: suggestion,
+    });
+  });
+};
+
+const manualReview = 'AI assessment unavailable - manual review required';
+
+export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
+  { productId },
+  { sourceRevision, signal }
+) => {
+  const product = await currentProduct(productId, sourceRevision);
+  if (!product || product.eligibilityStatus !== 'PENDING')
+    return { note: 'superseded' };
+  await advanceProgress(productId, sourceRevision, 'step3');
+  let result: JobResult = {};
+  let data: Prisma.ProductUpdateManyMutationInput = {
+    eligibilityReasons: manualReview,
+  };
+  if (process.env.OPENAI_API_KEY) {
+    const { assessProductWithAI } = await import('@/lib/moderation-ai');
+    try {
+      const assessment = await assessProductWithAI({
+        title: product.title,
+        description: product.description,
+        imageUrl: product.images[0]?.url,
+        categorySlug: product.category?.slug,
+        price: product.priceToman,
+        userId: product.seller.userId,
+        signal,
+      });
+      const en = assessment.reasons?.join('; ') || '';
+      const fa = assessment.reasons_fa?.join('; ') || en;
+      data = {
+        eligibilityStatus: assessment.status,
+        eligibilityConfidence: assessment.confidence ?? null,
+        eligibilityReasons: JSON.stringify({
+          en: en.slice(0, 4500),
+          fa: fa.slice(0, 4500),
+        }),
+      };
+    } catch (error) {
+      result = budgetDisabled(error)
+        ? { note: 'assessment disabled' }
+        : { failure: 'assessment failed' };
+    }
+  } else {
+    result = { note: 'assessment disabled' };
+  }
+
+  return withCurrentProduct(
+    product,
+    async tx => {
+      await tx.product.updateMany({
+        where: { id: productId, eligibilityStatus: 'PENDING' },
+        data,
+      });
+    },
+    { ...result, afterCommit: () => revalidateProduct(productId) }
+  );
+};

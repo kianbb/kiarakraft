@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
@@ -55,7 +56,14 @@ export const DELETE = withRateLimit(
         return NextResponse.json({ error: 'Image not found' }, { status: 404 });
       }
 
-      await prisma.listingImage.delete({ where: { id: imageId } });
+      await withImageRevision(
+        prisma,
+        productId,
+        user.sellerProfile!.id,
+        async tx => {
+          await tx.listingImage.delete({ where: { id: imageId, productId } });
+        }
+      );
       // Best-effort delete from Cloudinary
       const cloudDeleted = await deleteImageFromCloudinary(image.url);
       return NextResponse.json({ success: true, cloudDeleted });
@@ -117,10 +125,17 @@ export const PATCH = withRateLimit(
       if (!image || image.productId !== productId)
         return NextResponse.json({ error: 'Image not found' }, { status: 404 });
 
-      await prisma.listingImage.update({
-        where: { id: imageId },
-        data: { alt: trimmed || null },
-      });
+      await withImageRevision(
+        prisma,
+        productId,
+        user.sellerProfile!.id,
+        async tx => {
+          await tx.listingImage.update({
+            where: { id: imageId, productId },
+            data: { alt: trimmed || null },
+          });
+        }
+      );
       return NextResponse.json({ success: true, alt: trimmed });
     } catch (error) {
       console.error('Update image alt error:', error);

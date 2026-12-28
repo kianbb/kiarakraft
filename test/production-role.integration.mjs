@@ -40,9 +40,11 @@ const grants = {
   'SELECT, INSERT, UPDATE, DELETE': [
     'Address',
     'CartItem',
+    'Job',
     'ListingImage',
     'PasswordResetToken',
     'Product',
+    'ProductEnhancementSuggestion',
     'ProductTranslation',
     'PushSubscription',
     'RateLimit',
@@ -50,6 +52,8 @@ const grants = {
   ],
 };
 const types = [
+  'JobType',
+  'JobStatus',
   'PaymentGateway',
   'PaymentStatus',
   'ReturnStatus',
@@ -89,7 +93,7 @@ async function checkGrants(runtime) {
       }
     }
   }
-  assert.equal(checked, 168);
+  assert.equal(checked, 182);
 }
 
 async function verifyFixtureCommerce(runtime, id) {
@@ -290,5 +294,5 @@ async function main() {
 
 await main();
 console.log(
-  'Restricted login, 168 effective grants, guarded Prisma, checkout-to-return SQL, denials and rollback passed.'
+  'Restricted login, 182 effective grants, guarded Prisma, checkout-to-return SQL, denials and rollback passed.'
 );

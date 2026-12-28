@@ -211,6 +211,18 @@ function entryPoints(
     },
     '@/lib/product-image-input': imageInput,
     '@/lib/product-image-order': {},
+    '@/lib/jobs/product-enqueue': {
+      withImageRevision: async (
+        db: { $transaction: (fn: unknown) => Promise<unknown> },
+        id: string,
+        seller: string,
+        write: unknown
+      ) => {
+        assert.equal(id, 'product-test');
+        assert.equal(seller, 'seller-test');
+        return db.$transaction(write);
+      },
+    },
     '@/lib/cloudinary': {
       UPLOAD_FOLDER: 'kiarakraft',
       uploadImageToCloudinary: upload,
@@ -234,6 +246,9 @@ function entryPoints(
     },
     '@/lib/prisma': {
       prisma: {
+        async $transaction(operation: (tx: unknown) => Promise<unknown>) {
+          return operation(this);
+        },
         user: {
           findUnique: async () => ({
             role: 'SELLER',
