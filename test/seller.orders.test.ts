@@ -116,6 +116,7 @@ function setup(
         }),
       },
     },
+    '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
       auth: async () => ({
         user: {

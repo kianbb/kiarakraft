@@ -142,6 +142,8 @@ function entryPoints(
     signedIn?: boolean;
     owned?: boolean;
     failProvider?: boolean;
+    failAt?: number;
+    rollback?: boolean;
     blockedRate?: boolean;
   } = {}
 ) {
@@ -151,6 +153,7 @@ function entryPoints(
     persist: 0,
     revalidate: 0,
     sent: [] as Buffer[],
+    deleted: [] as string[],
   };
   const session = {
     user: { email: 'synthetic@example.invalid', role: 'SELLER' },
@@ -166,8 +169,15 @@ function entryPoints(
   };
   async function upload(buffer: Buffer) {
     calls.sent.push(buffer);
-    if (options.failProvider) throw new Error('internal-provider-message');
-    return uploadResult;
+    if (options.failProvider || calls.sent.length === options.failAt)
+      throw new Error('internal-provider-message');
+    return {
+      ...uploadResult,
+      public_id:
+        calls.sent.length === 1
+          ? uploadResult.public_id
+          : 'asset-' + calls.sent.length,
+    };
   }
   const dependencies = {
     'next/server': {
@@ -188,6 +198,7 @@ function entryPoints(
           VERCEL_ENV: options.preview ? 'preview' : undefined,
         }),
     },
+    '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
       async auth() {
         calls.auth++;
@@ -226,6 +237,12 @@ function entryPoints(
     '@/lib/cloudinary': {
       UPLOAD_FOLDER: 'kiarakraft',
       uploadImageToCloudinary: upload,
+      deleteImageFromCloudinary: async (id: string) => {
+        calls.deleted.push(id);
+        if (options.rollback && id === 'image-test')
+          throw new Error('synthetic cleanup failure');
+        return true;
+      },
       cloudinary: {
         uploader: {
           upload_stream(
@@ -247,7 +264,9 @@ function entryPoints(
     '@/lib/prisma': {
       prisma: {
         async $transaction(operation: (tx: unknown) => Promise<unknown>) {
-          return operation(this);
+          const result = await operation(this);
+          if (options.rollback) throw new Error('synthetic rollback');
+          return result;
         },
         user: {
           findUnique: async () => ({
@@ -334,6 +353,7 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
       persist: 0,
       revalidate: 0,
       sent: [],
+      deleted: [],
     });
   }
 
@@ -407,6 +427,20 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.equal(entry.calls.persist, 3);
   assert.equal(entry.calls.revalidate, 2);
 
+  assert.deepEqual(entry.calls.deleted, []);
+  const partial = entryPoints({ failAt: 2 });
+  assert.equal(
+    (await partial.batch(request(multipart('files', [jpeg, jpeg])))).status,
+    500
+  );
+  assert.deepEqual(partial.calls.deleted, ['image-test']);
+  assert.equal(partial.calls.persist, 0);
+  const rolledBack = entryPoints({ rollback: true });
+  assert.equal(
+    (await rolledBack.batch(request(multipart('files', [jpeg, jpeg])))).status,
+    500
+  );
+  assert.deepEqual(rolledBack.calls.deleted, ['image-test', 'asset-2']);
   const failed = entryPoints({ failProvider: true });
   assert.equal(
     (await failed.edit(failed.editBody(jpeg))).error,

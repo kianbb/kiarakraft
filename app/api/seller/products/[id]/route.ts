@@ -1,4 +1,5 @@
-import { scheduleJobs } from '@/lib/jobs/schedule';
+import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
+import type { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -32,6 +33,7 @@ export async function GET(
     console.log('🔍 [API GET] Fetching product:', productId);
 
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       console.log('❌ [API GET] Unauthorized access attempt');
@@ -95,6 +97,21 @@ export async function PUT(
   return handler(request, context);
 }
 
+// All mutations lock the owned product before touching dependent rows.
+async function lockProduct(
+  tx: Prisma.TransactionClient,
+  id: string,
+  sellerId: string
+) {
+  const [product] = await tx.$queryRaw<
+    { title: string; description: string }[]
+  >`
+    SELECT "title", "description" FROM "Product"
+    WHERE "id" = ${id} AND "sellerId" = ${sellerId} FOR UPDATE
+  `;
+  return product;
+}
+
 async function handlePUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> | { id: string } }
@@ -106,6 +123,7 @@ async function handlePUT(
     console.log('🔍 [API PUT] Updating product:', productId);
 
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -144,21 +162,14 @@ async function handlePUT(
     }
 
     const sellerProfile = user.sellerProfile;
-    const product = await prisma.product.findFirst({
-      where: { id: productId, sellerId: sellerProfile.id },
-      select: { id: true },
-    });
-
-    if (!product) {
-      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
-    }
-
     const nextActive =
       typeof data.active === 'boolean' ? data.active : undefined;
     const allowActive = user.sellerProfile.verified ? nextActive : undefined;
 
     const getBilingualProgress = await getProgress();
     const updatedProduct = await prisma.$transaction(async tx => {
+      const previous = await lockProduct(tx, productId, sellerProfile.id);
+      if (!previous) return null;
       const updated = await tx.product.update({
         where: { id: productId, sellerId: sellerProfile.id },
         data: {
@@ -176,19 +187,32 @@ async function handlePUT(
       await tx.productEnhancementSuggestion.deleteMany({
         where: { productId },
       });
-      await tx.productTranslation.deleteMany({
-        where: {
-          productId,
-          locale: 'en',
-          OR: [
-            { sourceHash: null },
-            { sourceHash: { not: productSourceHash(updated) } },
-          ],
-        },
-      });
-      await enqueueProductJobs(tx, updated, useAI);
+      const textChanged =
+        previous.title !== updated.title ||
+        previous.description !== updated.description;
+      if (textChanged)
+        await tx.productTranslation.deleteMany({
+          where: {
+            productId,
+            locale: 'en',
+            OR: [
+              { sourceHash: null },
+              { sourceHash: { not: productSourceHash(updated) } },
+            ],
+          },
+        });
+      // A requeued translation would also overwrite preserved English copy.
+      const needsTranslation =
+        textChanged ||
+        !(await tx.productTranslation.findUnique({
+          where: { productId_locale: { productId, locale: 'en' } },
+          select: { id: true },
+        }));
+      await enqueueProductJobs(tx, updated, useAI, needsTranslation);
       return updated;
     });
+    if (!updatedProduct)
+      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     scheduleJobs();
 
     // Revalidate cache
@@ -243,6 +267,7 @@ async function handleDELETE(
     console.log('🔍 [API DELETE] Deleting product:', productId);
 
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -282,14 +307,19 @@ async function handleDELETE(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    await prisma.$transaction(async tx => {
+    const sellerId = user.sellerProfile.id;
+    const deleted = await prisma.$transaction(async tx => {
+      if (!(await lockProduct(tx, productId, sellerId))) return false;
       await tx.cartItem.deleteMany({ where: { productId } });
       await tx.wishlistItem.deleteMany({ where: { productId } });
       await tx.review.deleteMany({ where: { productId } });
       await tx.productTranslation.deleteMany({ where: { productId } });
       await tx.listingImage.deleteMany({ where: { productId } });
-      await tx.product.delete({ where: { id: productId } });
+      await tx.product.delete({ where: { id: productId, sellerId } });
+      return true;
     });
+    if (!deleted)
+      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
 
     try {
       const revalidateProduct = await getCache();

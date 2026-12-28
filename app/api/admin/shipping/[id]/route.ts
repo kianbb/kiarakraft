@@ -1,4 +1,4 @@
-import { scheduleJobs } from '@/lib/jobs/schedule';
+import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -33,6 +33,7 @@ export const PUT = withCSRF(async function (
 ) {
   try {
     const session = await auth();
+    if (session?.user?.role === 'ADMIN') scheduleDueJobs();
     if (!session?.user?.email || session.user.role !== 'ADMIN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -166,6 +167,7 @@ export async function GET(
   const params = await routeParams;
   try {
     const session = await auth();
+    if (session?.user?.role === 'ADMIN') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'ADMIN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

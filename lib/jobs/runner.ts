@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { captureMessage } from '@sentry/nextjs';
 import type { Job, Prisma } from '@prisma/client';
+import { getBilingualProgress } from '@/lib/progress-messages';
 import { prisma } from '@/lib/prisma';
 import { handlers as defaultHandlers } from './handlers';
 import {
@@ -8,9 +9,11 @@ import {
   JOB_TIMEOUT_MS,
   MAX_BATCH_SIZE,
   retryDelaySeconds,
+  MANUAL_REVIEW,
 } from './policy';
 import {
   dispatch,
+  payloadSchemas,
   InvalidJobPayload,
   JobProviderFailure,
   type JobHandlers,
@@ -19,30 +22,91 @@ import {
 
 type Attempt = Pick<
   Job,
-  'type' | 'id' | 'attempts' | 'maxAttempts' | 'lockedBy'
+  | 'payload'
+  | 'sourceRevision'
+  | 'type'
+  | 'id'
+  | 'attempts'
+  | 'maxAttempts'
+  | 'lockedBy'
 >;
 class LeaseLost extends Error {}
 class JobTimeout extends Error {}
 
 async function failAttempt(
-  db: Pick<Prisma.TransactionClient, '$executeRaw'>,
   job: Attempt,
   error: string,
-  { recovering = false, permanent = false } = {}
+  {
+    recovering = false,
+    permanent = false,
+    tx,
+  }: {
+    recovering?: boolean;
+    permanent?: boolean;
+    tx?: Prisma.TransactionClient;
+  } = {}
 ) {
   const failure = permanent || job.attempts >= job.maxAttempts;
   const delay = retryDelaySeconds(job.attempts);
-  const updated = await db.$executeRaw`
+  const record = (
+    db: Pick<Prisma.TransactionClient, '$executeRaw'>
+  ) => db.$executeRaw`
     UPDATE "Job"
     SET "status" = ${failure ? 'FAILED' : 'PENDING'}::"JobStatus",
       "lastError" = ${error}, "lockedAt" = NULL, "lockedBy" = NULL,
-      "runAfter" = (statement_timestamp() AT TIME ZONE 'UTC') + make_interval(secs => ${delay}::integer),
+      "runAfter" = (CASE WHEN ${recovering}
+        THEN "lockedAt" + make_interval(secs => ${JOB_LEASE_SECONDS}::integer)
+        ELSE (statement_timestamp() AT TIME ZONE 'UTC') END)
+        + make_interval(secs => ${delay}::integer),
       "completedAt" = CASE WHEN ${failure} THEN (statement_timestamp() AT TIME ZONE 'UTC') END,
       "updatedAt" = (statement_timestamp() AT TIME ZONE 'UTC')
     WHERE "id" = ${job.id} AND "status" = 'RUNNING' AND "lockedBy" = ${job.lockedBy}
       AND ("lockedAt" <= (statement_timestamp() AT TIME ZONE 'UTC') - make_interval(secs => ${JOB_LEASE_SECONDS}::integer)) = ${recovering}
   `;
-  if (!updated) return 'leaseLost';
+  const assessment =
+    failure && job.type === 'PRODUCT_ASSESSMENT'
+      ? payloadSchemas.PRODUCT_ASSESSMENT.safeParse(job.payload)
+      : null;
+  if (assessment?.success && job.sourceRevision !== null) {
+    const revision = job.sourceRevision;
+    const finalize = async (client: Prisma.TransactionClient) => {
+      // Product first, as in an edit. Roll back the fallback if this attempt
+      // no longer owns the lease. Preserve decisions and newer progress.
+      await client.product.updateMany({
+        where: {
+          id: assessment.data.productId,
+          revision,
+          eligibilityStatus: 'PENDING',
+          OR: [
+            { eligibilityReasons: null },
+            {
+              eligibilityReasons: {
+                in: [
+                  getBilingualProgress('step1'),
+                  getBilingualProgress('step2'),
+                  getBilingualProgress('step3'),
+                ],
+              },
+            },
+          ],
+        },
+        data: {
+          eligibilityReasons: MANUAL_REVIEW,
+          eligibilityConfidence: null,
+        },
+      });
+      if (!(await record(client))) throw new LeaseLost();
+    };
+    if (tx) await finalize(tx);
+    else {
+      try {
+        await prisma.$transaction(finalize);
+      } catch (error) {
+        if (error instanceof LeaseLost) return 'leaseLost';
+        throw error;
+      }
+    }
+  } else if (!(await record(tx ?? prisma))) return 'leaseLost';
   return failure ? 'failed' : 'retried';
 }
 
@@ -50,7 +114,7 @@ async function failAttempt(
 // cannot settle the same lease twice, even if a new worker has claimed it.
 function expiredJobs(limit: number) {
   return prisma.$queryRaw<Attempt[]>`
-    SELECT "id", "type", "attempts", "maxAttempts", "lockedBy" FROM "Job"
+    SELECT "id", "type", "payload", "sourceRevision", "attempts", "maxAttempts", "lockedBy" FROM "Job"
     WHERE "status" = 'RUNNING'
       AND "lockedAt" <= (statement_timestamp() AT TIME ZONE 'UTC') - make_interval(secs => ${JOB_LEASE_SECONDS}::integer)
     ORDER BY "lockedAt", "id" LIMIT ${limit}
@@ -90,7 +154,7 @@ async function finishJob(job: Job, result: JobResult) {
     // seller edits. A lost lease rolls back any result writes in this transaction.
     const note = (await result.commit?.(tx)) ?? result.note ?? null;
     if (result.failure && !note) {
-      const outcome = await failAttempt(tx, job, result.failure);
+      const outcome = await failAttempt(job, result.failure, { tx });
       if (outcome === 'leaseLost') throw new LeaseLost();
       return outcome;
     }
@@ -137,7 +201,7 @@ async function runAttempt(job: Job, handlers: JobHandlers, timeoutMs: number) {
           : error instanceof JobProviderFailure
             ? `${error.source} failed`
             : 'handler failed';
-    return failAttempt(prisma, job, message, {
+    return failAttempt(job, message, {
       permanent: error instanceof InvalidJobPayload,
     });
   } finally {
@@ -196,7 +260,7 @@ export async function runJobs(
 
   await settle(
     await expiredJobs(limit),
-    job => failAttempt(prisma, job, 'lease expired', { recovering: true }),
+    job => failAttempt(job, 'lease expired', { recovering: true }),
     true
   );
   const jobs = await claimJobs(limit, workerId);

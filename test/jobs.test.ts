@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
+import * as progress from '../lib/progress-messages';
 import * as policy from '../lib/jobs/policy';
 import * as registry from '../lib/jobs/registry';
 import { NextResponse } from 'next/server';
@@ -196,24 +197,34 @@ async function run() {
 
   const callbacks: Array<() => Promise<void>> = [];
   let backgroundRuns = 0;
-  const { scheduleJobs } = loadRoute<typeof import('../lib/jobs/schedule')>(
-    'lib/jobs/schedule.ts',
-    {
-      'node:crypto': crypto,
-      'next/server': { after: (fn: () => Promise<void>) => callbacks.push(fn) },
-      '@/lib/deployment-policy': { isStagingDeployment: () => false },
-      './runner': {
-        runJobs: async ({ limit }: { limit: number }) => {
-          assert.equal(limit, 4);
-          backgroundRuns++;
-        },
+  let dueBatch = false;
+  const { scheduleJobs, scheduleDueJobs } = loadRoute<
+    typeof import('../lib/jobs/schedule')
+  >('lib/jobs/schedule.ts', {
+    'node:crypto': crypto,
+    'next/server': { after: (fn: () => Promise<void>) => callbacks.push(fn) },
+    '@/lib/deployment-policy': { isStagingDeployment: () => false },
+    './throttle': { reserveDueBatch: async () => dueBatch },
+    './runner': {
+      runJobs: async ({ limit }: { limit: number }) => {
+        assert.equal(limit, 4);
+        backgroundRuns++;
       },
-    }
-  );
+    },
+  });
   scheduleJobs();
   assert.equal(backgroundRuns, 0);
   await callbacks[0]();
   assert.equal(backgroundRuns, 1);
+
+  scheduleDueJobs();
+  await callbacks[1]();
+  assert.equal(backgroundRuns, 1);
+  dueBatch = true;
+  scheduleDueJobs();
+  assert.equal(backgroundRuns, 1);
+  await callbacks[2]();
+  assert.equal(backgroundRuns, 2);
 
   // One failed persistence operation must not hide the other outcomes.
   const reports: unknown[] = [];
@@ -236,6 +247,7 @@ async function run() {
         captureMessage: (_message: string, context: unknown) =>
           reports.push(context),
       },
+      '@/lib/progress-messages': progress,
       './registry': registry,
       './handlers': { handlers },
       './policy': policy,
@@ -287,6 +299,7 @@ async function run() {
     'app/api/admin/jobs/route.ts',
     {
       'next/server': { NextResponse },
+      '@/lib/jobs/schedule': { scheduleDueJobs },
       '@/lib/auth': { auth: async () => ({ user: { id: 'fixture', role } }) },
       '@/lib/prisma': {
         prisma: {
@@ -315,9 +328,11 @@ async function run() {
     }
   );
   assert.equal((await admin.GET()).status, 403);
+  assert.equal(callbacks.length, 3);
   role = 'ADMIN';
   const response = await admin.GET();
   assert.equal(response.status, 200);
+  assert.equal(callbacks.length, 4);
   assert.match(response.headers.get('cache-control') ?? '', /no-store/);
   console.log(
     'Job backoff, registry, payload validation, authorization, scheduling, failure isolation, reporting and admin projection passed'

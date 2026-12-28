@@ -207,6 +207,30 @@ async function run() {
     );
   }
   malformed = undefined;
+  const limited = load<Translator>(
+    'lib/translator.ts',
+    { crypto, './azure-translator': azure },
+    { ...env, TRANSLATOR_DAILY_CHAR_LIMIT: '6' },
+    fetcher
+  );
+  const signal = new AbortController().signal;
+  const beforeLimit = calls;
+  const single = limited.translateText('ab', { from: 'fa', to: 'en' });
+  const batch = limited.translateProductForJob(
+    { title: 'xy', description: 'zz' },
+    signal
+  );
+  assert.equal(
+    await limited.translateProductForJob(
+      { title: 'a', description: 'b' },
+      signal
+    ),
+    null
+  );
+  assert.equal(await limited.translateText('c', { from: 'fa', to: 'en' }), 'c');
+  assert.equal(await single, 'translated:ab');
+  assert.equal((await batch)?.description, 'translated:zz');
+  assert.equal(calls, beforeLimit + 2);
   env.AZURE_TRANSLATOR_ENDPOINT += '/translator/text/v3.0';
   assert.equal(
     await azure.translateText('custom path', 'en', 'fa'),

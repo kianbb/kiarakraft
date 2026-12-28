@@ -2,13 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 
-// Register only after the business transaction commits. A missing request
-// context or an interrupted invocation leaves the work for a later sweep.
+// Transactional producers wake a worker immediately after commit.
 export function scheduleJobs() {
+  scheduleBatch(false);
+}
+
+// Register in the route handler so the check runs after the API response.
+export function scheduleDueJobs() {
+  scheduleBatch(true);
+}
+
+function scheduleBatch(opportunistic: boolean) {
   if (isStagingDeployment()) return;
   try {
     after(async () => {
       try {
+        if (opportunistic) {
+          const { reserveDueBatch } = await import('./throttle');
+          if (!(await reserveDueBatch())) return;
+        }
         const { runJobs } = await import('./runner');
         await runJobs({ limit: 4, workerId: randomUUID() });
       } catch {

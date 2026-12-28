@@ -266,6 +266,7 @@ async function identityRoute(filename: string, env: Env) {
         }),
       },
     },
+    '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
       auth: async () => {
         calls.auth++;

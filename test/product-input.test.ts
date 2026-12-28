@@ -54,6 +54,10 @@ function harness(mode: 'create' | 'update') {
     scheduled: 0,
     committed: false,
     providers: 0,
+    operations: [] as string[],
+    invalidations: 0,
+    needsTranslation: undefined as boolean | undefined,
+    wakes: 0,
   };
   const product = {
     id: 'synthetic-product',
@@ -69,9 +73,25 @@ function harness(mode: 'create' | 'update') {
       state.committed = true;
       return result;
     },
+    async $queryRaw(sql: TemplateStringsArray, ...values: string[]) {
+      assert.match(
+        sql.join('?'),
+        /FROM "Product"\s+WHERE "id" = \? AND "sellerId" = \? FOR UPDATE/
+      );
+      assert.deepEqual(values, [product.id, 'synthetic-seller']);
+      state.operations.push('lock');
+      return [product];
+    },
+    cartItem: { deleteMany: async () => state.operations.push('cart') },
+    wishlistItem: { deleteMany: async () => state.operations.push('wishlist') },
+    review: { deleteMany: async () => state.operations.push('reviews') },
     productEnhancementSuggestion: { deleteMany: async () => ({ count: 0 }) },
     productTranslation: {
-      deleteMany: async ({ where }: { where: unknown }) => {
+      findUnique: async () => ({ id: 'existing-english-copy' }),
+      deleteMany: async ({ where }: { where: { locale?: string } }) => {
+        state.operations.push('translations');
+        if (!where.locale) return { count: 1 };
+        state.invalidations++;
         assert.deepEqual(JSON.parse(JSON.stringify(where)), {
           productId: product.id,
           locale: 'en',
@@ -93,6 +113,7 @@ function harness(mode: 'create' | 'update') {
       },
     },
     product: {
+      delete: async () => state.operations.push('delete'),
       create: async ({ data }: { data: Record<string, unknown> }) => {
         state.writes.push(data);
         return { ...product, ...data };
@@ -116,6 +137,7 @@ function harness(mode: 'create' | 'update') {
       },
     },
     listingImage: {
+      deleteMany: async () => state.operations.push('images'),
       createMany: async ({ data }: { data: unknown }) => {
         state.imageWrites.push(data);
       },
@@ -166,6 +188,9 @@ function harness(mode: 'create' | 'update') {
       getBilingualProgress: () => 'Synthetic processing status',
     },
     '@/lib/jobs/schedule': {
+      scheduleDueJobs() {
+        state.wakes++;
+      },
       scheduleJobs() {
         assert.ok(state.committed);
         state.scheduled++;
@@ -173,13 +198,19 @@ function harness(mode: 'create' | 'update') {
     },
     '@/lib/jobs/product-enqueue': {
       productSourceHash: () => 'synthetic',
-      enqueueProductJobs: async (tx: unknown) => {
+      enqueueProductJobs: async (
+        tx: unknown,
+        _product: unknown,
+        _useAI: boolean,
+        needsTranslation: boolean
+      ) => {
+        state.needsTranslation = needsTranslation;
         assert.equal(tx, prisma);
         state.jobs++;
       },
     },
   };
-  const route = loadRoute<{ POST: Handler; PUT: Handler }>(
+  const route = loadRoute<{ POST: Handler; PUT: Handler; DELETE: Handler }>(
     mode === 'create'
       ? 'app/api/seller/products/route.ts'
       : 'app/api/seller/products/[id]/route.ts',
@@ -187,6 +218,10 @@ function harness(mode: 'create' | 'update') {
   );
   return {
     state,
+    remove: () =>
+      route.DELETE(new Request('http://localhost', { method: 'DELETE' }), {
+        params: Promise.resolve({ id: product.id }),
+      }),
     async invoke(
       body: unknown,
       options: {
@@ -351,6 +386,33 @@ async function run() {
       'one-character craft names remain compatible with the existing form'
     );
   }
+  for (const patch of [{ stock: 4 }, { ...updateBody, priceToman: 1 }]) {
+    const edit = harness('update');
+    assert.equal((await edit.invoke(patch)).status, 200);
+    assert.equal(edit.state.invalidations, 0);
+    assert.equal(edit.state.needsTranslation, false);
+    assert.equal(edit.state.wakes, 1);
+  }
+  for (const patch of [
+    { title: 'New title' },
+    { description: 'Changed description' },
+  ]) {
+    const edit = harness('update');
+    assert.equal((await edit.invoke(patch)).status, 200);
+    assert.equal(edit.state.invalidations, 1);
+    assert.equal(edit.state.needsTranslation, true);
+  }
+  const deletion = harness('update');
+  assert.equal((await deletion.remove()).status, 200);
+  assert.deepEqual(deletion.state.operations, [
+    'lock',
+    'cart',
+    'wishlist',
+    'reviews',
+    'translations',
+    'images',
+    'delete',
+  ]);
   for (const images of [
     Array(11).fill(createBody.images[0]),
     [{ url: 'javascript:alert(1)' }],

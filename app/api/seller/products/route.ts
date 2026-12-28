@@ -1,4 +1,4 @@
-import { scheduleJobs } from '@/lib/jobs/schedule';
+import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -25,6 +25,7 @@ export async function GET(request: NextRequest) {
   try {
     console.log('[seller/products GET] Starting request...');
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
     console.log('[seller/products GET] Session:', {
       hasSession: !!session,
       email: session?.user?.email,
@@ -103,6 +104,7 @@ export const POST = withRateLimit(
     let data: Record<string, unknown> = {};
     try {
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
       if (!session?.user?.email || session.user.role !== 'SELLER') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma';
 import { loadRoute } from './helpers/load-route';
+import * as progress from '../lib/progress-messages';
+import * as productInput from '../lib/product-input';
+import { JOB_TICK_IDENTIFIER, reserveDueBatch } from '../lib/jobs/throttle';
 import * as policy from '../lib/jobs/policy';
 import * as registry from '../lib/jobs/registry';
 import * as productJobs from '../lib/jobs/product-enqueue';
@@ -76,6 +79,7 @@ async function run() {
                 callback(tx),
             },
           },
+          '@/lib/progress-messages': progress,
           './handlers': { handlers },
           './policy': policy,
           './registry': registry,
@@ -230,6 +234,8 @@ async function run() {
     assert.ok(aborted);
     assert.equal((await read(timeout)).lastError, 'handler timed out');
 
+    const throttle = { identifier: JOB_TICK_IDENTIFIER };
+    assert.equal(await reserveDueBatch(), false);
     const expired = prefix + '-expired';
     const exhausted = prefix + '-exhausted';
     await fixture(expired, 2);
@@ -243,22 +249,51 @@ async function run() {
         lockedBy: 'dead-worker',
       },
     });
-    const recovered = await runJobs(options);
+    const winners = await Promise.all(
+      Array.from({ length: 8 }, () => reserveDueBatch())
+    );
+    assert.equal(winners.filter(Boolean).length, 1);
+    assert.equal(await reserveDueBatch(), false);
+    const slot = await prisma.rateLimit.findUniqueOrThrow({ where: throttle });
+    assert.equal(slot.resetTime.getTime() - slot.updatedAt.getTime(), 60000);
+    await prisma.rateLimit.update({
+      where: throttle,
+      data: { resetTime: new Date(0) },
+    });
+    assert.equal(await reserveDueBatch(), true);
+    const recovered = await runJobs(
+      options,
+      withHandler(async () => ({}))
+    );
     assert.equal(recovered.recovered, 2);
     assert.equal(recovered.failed, 1);
     assert.equal(recovered.retried, 1);
     assert.equal((await read(exhausted)).lastError, 'lease expired');
-    await due(expired);
-    assert.equal(
-      (
-        await runJobs(
-          options,
-          withHandler(async () => ({}))
-        )
-      ).succeeded,
-      1
-    );
+    assert.equal(recovered.succeeded, 1);
     assert.equal((await read(expired)).attempts, 2);
+
+    const recent = prefix + '-recent';
+    await fixture(recent);
+    const lockedAt = new Date(
+      Date.now() - (policy.JOB_LEASE_SECONDS + 1) * 1000
+    );
+    await prisma.job.update({
+      where: { dedupeKey: recent },
+      data: {
+        status: 'RUNNING',
+        attempts: 1,
+        lockedAt,
+        lockedBy: 'dead-worker',
+      },
+    });
+    const waiting = await runJobs(options);
+    assert.equal(waiting.recovered, 1);
+    assert.equal(waiting.claimed, 0);
+    assert.equal(
+      (await read(recent)).runAfter.getTime(),
+      lockedAt.getTime() + (policy.JOB_LEASE_SECONDS + 30) * 1000
+    );
+    await prisma.job.delete({ where: { dedupeKey: recent } });
 
     const product = await prisma.product.create({
       data: {
@@ -402,6 +437,125 @@ async function run() {
     );
     assert.equal(saved.enhancementSuggestion, null);
 
+    const readProduct = () =>
+      prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    const assessing = progress.getBilingualProgress('step3');
+    const prepareAssessment = async (
+      revision: number,
+      status = 'PENDING',
+      reasons = assessing
+    ) => {
+      await prisma.product.update({
+        where: { id: productId },
+        data: { eligibilityStatus: status, eligibilityReasons: reasons },
+      });
+      await enqueue(
+        'PRODUCT_ASSESSMENT',
+        { productId },
+        {
+          sourceRevision: revision,
+          maxAttempts: 1,
+          dedupeKey: prefix + '-assessment-' + randomUUID(),
+        }
+      );
+    };
+    await prepareAssessment(source.revision);
+    const deadline = await runJobs(options, {
+      timeoutMs: 10,
+      handlers: {
+        ...handlers,
+        PRODUCT_ASSESSMENT: async () => new Promise(() => {}),
+      },
+    });
+    assert.equal(deadline.failed, 1);
+    assert.equal(
+      (await readProduct()).eligibilityReasons,
+      policy.MANUAL_REVIEW
+    );
+
+    for (const [revision, status, reasons, expected] of [
+      [source.revision, 'PENDING', assessing, policy.MANUAL_REVIEW],
+      [source.revision - 1, 'PENDING', assessing, assessing],
+      [source.revision, 'APPROVED', 'approved', 'approved'],
+      [source.revision, 'PENDING', 'staff note', 'staff note'],
+    ] as const) {
+      await prepareAssessment(revision, status, reasons);
+      await prisma.job.updateMany({
+        where: { ...owned, status: 'PENDING' },
+        data: {
+          status: 'RUNNING',
+          attempts: 1,
+          lockedAt: new Date(0),
+          lockedBy: 'crashed-worker',
+        },
+      });
+      assert.equal((await runJobs(options)).failed, 1);
+      const current = await readProduct();
+      assert.equal(current.eligibilityStatus, status);
+      assert.equal(current.eligibilityReasons, expected);
+    }
+
+    // Exercise the real seller edit and worker against preserved English copy.
+    const editRoute = loadRoute<{
+      PUT: (
+        request: Request,
+        context: { params: { id: string } }
+      ) => Promise<Response>;
+    }>('app/api/seller/products/[id]/route.ts', {
+      'next/server': { NextResponse: Response },
+      '@/lib/auth': {
+        auth: async () => ({
+          user: { role: 'SELLER', email: 'seller@example.invalid' },
+        }),
+      },
+      '@/lib/prisma': {
+        prisma: {
+          user: {
+            findUnique: async () => ({
+              sellerProfile: { id: product.sellerId, verified: true },
+            }),
+          },
+          $transaction: prisma.$transaction.bind(prisma),
+        },
+      },
+      '@/lib/jobs/product-enqueue': productJobs,
+      '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
+      '@/lib/product-input': productInput,
+      '@/lib/progress-messages': progress,
+      '@/lib/cache': { revalidateProduct: async () => {} },
+      '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
+      '@sentry/nextjs': { setUser() {}, captureException() {} },
+    });
+    const edit = async (body: object) => {
+      const response = await editRoute.PUT(
+        new Request('http://localhost', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        { params: { id: productId } }
+      );
+      assert.equal(response.status, 200);
+    };
+    const english = { productId_locale: { productId, locale: 'en' } };
+    await prisma.productTranslation.update({
+      where: english,
+      data: { title: 'Preserved copy', sourceHash: null },
+    });
+    await edit({ stock: 5 });
+    assert.equal((await runJobs(options)).claimed, 1);
+    assert.equal(
+      (await prisma.productTranslation.findUniqueOrThrow({ where: english }))
+        .title,
+      'Preserved copy'
+    );
+    await edit({ description: 'Updated text' });
+    assert.equal(
+      await prisma.productTranslation.findUnique({ where: english }),
+      null
+    );
+    assert.equal((await runJobs(options)).claimed, 2);
+
     const lost = prefix + '-lost';
     await fixture(lost);
     const staleWorker = withHandler(async () => {
@@ -429,6 +583,9 @@ async function run() {
       'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, disabled enhancement, invalid payloads, UTC and retention passed'
     );
   } finally {
+    await prisma.rateLimit.deleteMany({
+      where: { identifier: JOB_TICK_IDENTIFIER },
+    });
     await prisma.job.deleteMany({ where: owned });
     await prisma.productTranslation.deleteMany({ where: { productId } });
     await prisma.listingImage.deleteMany({ where: { productId } });

@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -6,6 +7,7 @@ export async function GET() {
   try {
     console.log('[seller/stats GET] Starting request...');
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
     console.log('[seller/stats GET] Session:', {
       hasSession: !!session,
       email: session?.user?.email,

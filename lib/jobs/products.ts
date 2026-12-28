@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { AIBudgetError } from '@/lib/ai-budget';
 import { revalidateProduct } from '@/lib/cache';
 import { getBilingualProgress } from '@/lib/progress-messages';
-import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import { MANUAL_REVIEW, PRODUCT_ENHANCEMENT_ENABLED } from './policy';
 import { productSourceHash } from './product-enqueue';
 import {
   JobProviderFailure,
@@ -140,8 +140,6 @@ export const enhanceProduct: JobHandlers['PRODUCT_ENHANCEMENT'] = async (
   });
 };
 
-const manualReview = 'AI assessment unavailable - manual review required';
-
 export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
   { productId },
   { sourceRevision, signal }
@@ -152,7 +150,7 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
   await advanceProgress(productId, sourceRevision, 'step3');
   let result: JobResult = {};
   let data: Prisma.ProductUpdateManyMutationInput = {
-    eligibilityReasons: manualReview,
+    eligibilityReasons: MANUAL_REVIEW,
   };
   if (process.env.OPENAI_API_KEY) {
     const { assessProductWithAI } = await import('@/lib/moderation-ai');
@@ -188,6 +186,7 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
   return withCurrentProduct(
     product,
     async tx => {
+      if (result.failure) return; // The runner applies the fallback only on terminal failure.
       await tx.product.updateMany({
         where: { id: productId, eligibilityStatus: 'PENDING' },
         data,

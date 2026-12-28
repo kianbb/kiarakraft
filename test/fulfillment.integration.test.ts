@@ -140,7 +140,7 @@ async function run() {
       '@/lib/json-input': jsonInput,
       '@/lib/fulfillment': fulfillment,
       '@/lib/orderStatus': orderStatus,
-      '@/lib/jobs/schedule': { scheduleJobs() {} },
+      '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
       '@/lib/jobs/notification-enqueue': { enqueueFulfillmentNotification },
       '@/lib/rateLimit': {
         adminRateLimit: {},

@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -18,6 +19,7 @@ const profileUserSelect = {
 export const GET = withRateLimit(sellerRateLimit, async function GET() {
   try {
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -63,6 +65,7 @@ export const PUT = withRateLimit(
   withCSRF(async function PUT(request: NextRequest) {
     try {
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
       if (!session?.user?.email || session.user.role !== 'SELLER') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

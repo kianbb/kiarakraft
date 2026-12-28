@@ -1,4 +1,4 @@
-import { scheduleJobs } from '@/lib/jobs/schedule';
+import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -20,6 +20,7 @@ export const POST = withRateLimit(
   withCSRF(async function (request: NextRequest) {
     try {
       const session = await auth();
+      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
       if (!session?.user?.role || session.user.role !== 'ADMIN') {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }

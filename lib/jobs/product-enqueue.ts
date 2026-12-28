@@ -25,13 +25,17 @@ function productKeys(id: string) {
 export async function enqueueProductJobs(
   tx: Prisma.TransactionClient,
   product: Pick<Product, 'id' | 'title' | 'description' | 'revision'>,
-  useAI: boolean
+  useAI: boolean,
+  needsTranslation = true
 ) {
   const keys = productKeys(product.id);
   const options = { tx, sourceRevision: product.revision };
   const payload = { productId: product.id };
 
-  if (/[\u0600-\u06FF]/.test(product.title + product.description)) {
+  if (
+    needsTranslation &&
+    /[\u0600-\u06FF]/.test(product.title + product.description)
+  ) {
     await enqueue('PRODUCT_TRANSLATION', payload, {
       ...options,
       dedupeKey: keys.PRODUCT_TRANSLATION,

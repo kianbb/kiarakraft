@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
@@ -20,6 +21,7 @@ export const DELETE = withRateLimit(
     const params = await routeParams;
     try {
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
       if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
@@ -86,6 +88,7 @@ export const PATCH = withRateLimit(
     const params = await routeParams;
     try {
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
       if (!session?.user?.email)
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

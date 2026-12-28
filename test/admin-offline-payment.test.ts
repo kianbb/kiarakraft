@@ -125,7 +125,7 @@ function setup(
       adminRateLimit: {},
       withRateLimit: (_: unknown, handler: Handler) => handler,
     },
-    '@/lib/jobs/schedule': { scheduleJobs() {} },
+    '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
     '@/lib/jobs/notification-enqueue': {
       enqueueNotification: async (
         client: unknown,
