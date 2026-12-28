@@ -1,6 +1,8 @@
 # Kiara Kraft redesign plan
 
-Version 3, 29 December 2026. Target: the private invited trial (Phase 5), confirmed by the owner on 29 December 2026.
+Version 3, 29 December 2026.
+
+**Target (owner, 29 December 2026):** a presentable product with the main features working well: storefront and product pages, Persian and English search, cart and checkout, AI-assisted listing, and the operator console. It is built location-agnostic, with no country, provider-region or legal constraints. Payments get a working basic structure behind a provider adapter; the full payment, payout and provider flow waits until the deployment market is chosen. The owner's partner handles sellers, customers and legal work. A private trial (Phase 5) follows when the partner has participants.
 
 - **Owner:** Kian.
 - **Coordinator and approver:** Claude Code. The owner delegated approval to Claude Code on 22 November 2026, except for the reserved items in section 4.
@@ -46,16 +48,16 @@ There are no deadlines. Work proceeds as fast as quality allows, in the order gi
 
 The coordinator made these decisions. The owner can override any of them at any time. Each major one gets a short record in `docs/decisions/`.
 
-| ID  | Decision            | Choice                                                                                                                                                                                                       |
-| --- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| D1  | Market and language | Persian-first marketplace for Iranian handmade goods; English fully supported. Prices shown in toman.                                                                                                        |
-| D2  | Hosting             | Vercel for the app, Neon for PostgreSQL. Staging and production stay separate projects and databases. Production stays behind deployment protection.                                                         |
-| D3  | AI providers        | Commercial frontier APIs are candidates for each task, chosen by the evaluation set in Phase 3. Open-weight models may be included in the evaluation if cheaper.                                             |
-| D4  | Evaluation category | The craft category with the most listings in the preserved catalog, chosen in P0. Synthetic listings fill gaps.                                                                                              |
-| D5  | Payments            | Payment adapter with the existing operator-confirmed transfer flow plus one gateway in sandbox mode. No live money.                                                                                          |
-| D6  | Sign-in             | Better Auth. Existing email and password kept. Add passkeys and email one-time codes. Phone one-time codes through an SMS adapter with a development provider; a real SMS provider is chosen only if needed. |
-| D7  | Budget              | Set by the owner (section 4). Until then: no new paid plans, AI spend only for the evaluation set and testing.                                                                                               |
-| D8  | Brand direction     | Keep the name and logo. The coordinator picks a visual direction in Phase 2 and shows it to the owner, who can veto it.                                                                                      |
+| ID  | Decision            | Choice                                                                                                                                                                                                                      |
+| --- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Market and language | Persian-first marketplace for Iranian handmade goods; English fully supported. Prices shown in toman.                                                                                                                       |
+| D2  | Hosting             | Vercel for the app, Neon for PostgreSQL. Staging and production stay separate projects and databases. Production stays behind deployment protection.                                                                        |
+| D3  | AI providers        | Commercial frontier APIs are candidates for each task, chosen by the evaluation set in Phase 3. Open-weight models may be included in the evaluation if cheaper.                                                            |
+| D4  | Evaluation category | The craft category with the most listings in the preserved catalog, chosen in P0. Synthetic listings fill gaps.                                                                                                             |
+| D5  | Payments            | Payment adapter with the existing operator-confirmed transfer flow and a sandbox gateway behind it, so orders, payment records and refunds work end to end. No live provider, payouts or ledger until the market is chosen. |
+| D6  | Sign-in             | Better Auth. Existing email and password kept. Add passkeys and email one-time codes. Phone one-time codes through an SMS adapter with a development provider; a real SMS provider is chosen only if needed.                |
+| D7  | Budget              | Set by the owner (section 4). Until then: no new paid plans, AI spend only for the evaluation set and testing.                                                                                                              |
+| D8  | Brand direction     | Keep the name and logo. The coordinator picks a visual direction in Phase 2 and shows it to the owner, who can veto it.                                                                                                     |
 
 ## 4. Operating model
 
@@ -309,6 +311,10 @@ Before the first invited user, each item has an owner and evidence:
 
 ## 8. Out of scope
 
+Deferred until after the presentable version (owner, 29 December 2026): Better Auth migration and passkeys (NextAuth 5 stays, with its security fixes), Cache Components and `use cache`, Server Actions refactors, `pgvector` hybrid search (Persian-normalised full-text search is kept), the two-direction design comparison (one direction is designed), operator reply drafting (3G second item), catalog import (3H), the buyer assistant (3I), the payout ledger, and the trial readiness checklist items that depend on real participants.
+
+Also out of scope:
+
 - Native mobile apps. The PWA covers this stage.
 - Multi-seller carts and split payments.
 - Paid advertising features.
@@ -323,5 +329,5 @@ Phase 0 is done except P0-8, moved to Phase 3B. Phase 1A part 1 is merged into `
 1. Evaluation spike, brought forward from Phase 3: P0-8 (category from a read-only catalog query), a thin AI SDK call and 10 to 20 listings, paid from the owner's OpenAI API credit. It answers early whether Persian listing drafts are good enough at under USD 0.05 each.
 2. Resume the paused Phase 1E (browser tests and screenshots) and Phase 1B (durable jobs) Codex sessions and audit them.
 3. Dependency batch: Next.js 16.5, React 19.3, Tailwind 4.3, next-intl 4.17, Sentry 11.x, `openai` SDK only if still used. Prisma 8 and TypeScript 7 are evaluated in separate tasks.
-4. Phase 1A part 2 (Cache Components and `use cache`), then 1C (Better Auth), then 1D (services).
+4. Phase 1D (services consolidation: one email adapter, one image pipeline, Sentry wiring, `Event` table).
 5. Phase 2 design direction once 1E screenshots exist.

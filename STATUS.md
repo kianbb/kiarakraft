@@ -1,6 +1,6 @@
 # Kiara Kraft status
 
-Updated 29 December 2026 by Claude Code. Target: private invited trial.
+Updated 29 December 2026 by Claude Code. Target: a presentable product with the main features working (see the plan's target).
 
 **Current phase:** Phase 1 (Platform foundation)
 
@@ -21,7 +21,9 @@ Updated 29 December 2026 by Claude Code. Target: private invited trial.
 **Next**
 
 - Dependency batch (Next.js 16.5, React 19.3, Tailwind 4.3, next-intl 4.17, Sentry); Prisma 8 and TypeScript 7 evaluated separately.
-- Phase 1A part 2 (Cache Components), 1C (Better Auth), 1D (services).
+- Evaluation spike for Persian listing drafts (OpenAI API credit).
+- Phase 1D (services), then Phase 2 design.
+- Deferred: Better Auth, Cache Components, vector search, catalog import, buyer assistant.
 
 ## Services
 
