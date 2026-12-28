@@ -1,6 +1,6 @@
 # Kiara Kraft redesign plan
 
-Version 2, 22 November 2026.
+Version 3, 29 December 2026. Target: the private invited trial (Phase 5), confirmed by the owner on 29 December 2026.
 
 - **Owner:** Kian.
 - **Coordinator and approver:** Claude Code. The owner delegated approval to Claude Code on 22 November 2026, except for the reserved items in section 4.
@@ -63,13 +63,24 @@ The coordinator made these decisions. The owner can override any of them at any 
 
 Claude Code coordinates; Codex implements. Each cycle:
 
-1. **Brief.** Claude picks the next task from this plan and `STATUS.md` and writes a task brief: goal, scope, files likely involved, acceptance checks, and anything out of bounds.
-2. **Build.** Claude runs Codex non-interactively (`codex exec`) in a dedicated worktree on a task branch. Codex implements, writes tests, runs the checks, leaves the changes uncommitted, and ends with a handoff note: what changed, checks run with results, what was not checked, open questions.
-3. **Audit.** Claude reviews the diff, re-runs the checks itself, and for UI work looks at screenshots in Persian and English at 390 px and 1280 px.
-4. **Decide.** Claude either approves (commits the work, then merges the task branch into `main` through a PR with the audit summary in the description) or returns ranked findings to Codex in the same session (`codex exec resume`) and repeats from step 2.
-5. **Record.** Claude updates `STATUS.md`.
+1. **Brief.** Claude picks the next task from this plan and `STATUS.md` and writes a task brief: goal, scope, files likely involved, acceptance checks, and anything out of bounds. The brief is saved as `docs/briefs/<task>.md` on the task branch so a paused task can be resumed from the repository.
+2. **Prepare.** Claude creates the worktree from `origin/main`, installs locked dependencies and runs `npm run setup`, because the Codex sandbox cannot start PostgreSQL.
+3. **Build.** Claude runs Codex non-interactively (`codex exec`) in that worktree with the model and effort set on the command, not inherited from global settings (see "Models"). Codex implements, writes tests, runs the checks, leaves the changes uncommitted, and ends with a handoff note: what changed, checks run with results, what was not checked, open questions.
+4. **Audit.** Claude reviews the diff, re-runs the checks itself, runs an automated code review over the diff, and for UI work looks at the Playwright screenshots in Persian and English at 390 px and 1280 px. Changes to authentication, authorisation, payments or personal data also get an independent review from a fresh reviewer that sees the diff and the question, not Claude's conclusions.
+5. **Decide.** Claude either approves (commits the work and opens a PR into `main`, with the audit summary in the description) or returns ranked findings to Codex in the same session (`codex exec resume`) and repeats from step 3. Every PR also gets a cross-vendor review by Codex (`codex exec review`) of the final diff, including Claude's own audit fixes; Claude records how each finding was handled.
+6. **Merge.** CI must pass on the PR. Claude squash-merges (`main` requires linear history).
+7. **Record.** Claude updates `STATUS.md`.
 
 Agreement between agents is not evidence. Re-run results are.
+
+### Models
+
+| Work                                                                                   | Codex model     | Effort |
+| -------------------------------------------------------------------------------------- | --------------- | ------ |
+| Most tasks: UI, refactors, tests, dependency batches, docs                             | `gpt-6.2-sol`   | high   |
+| Hard tasks: authentication migration, background jobs, AI gateway, payments and ledger | `gpt-6.3-astra` | high   |
+
+Use the standard service tier. Revisit this table when OpenAI changes its recommended models. Running tasks on OpenAI's servers (`codex exec --cloud`) is optional; try it on one task before relying on it, because the cloud environment must be able to run PostgreSQL.
 
 ### Risk tiers
 
@@ -155,7 +166,7 @@ Phases run in this order. Phases 1, 2 and 3 can overlap once Phase 0 is done.
 **1E. Testing and updates**
 
 - Add `@playwright/test`. End-to-end tests for three journeys, in both languages, in CI against a local build: buyer browse to order; seller sign-up to published listing; operator approval to delivery.
-- Weekly grouped dependency updates; patch updates merge automatically when CI passes.
+- Weekly grouped dependency updates; patch updates merge automatically when CI passes, and only for releases at least five days old.
 
 ### Phase 2: Design and UX
 
@@ -199,7 +210,7 @@ Remove unfinished or misleading controls (UX-01): the unfinished share action, m
 One module, `lib/ai/`, used by every AI feature:
 
 - Task functions, not model calls: `draftListing`, `translate`, `embed`, `triageListing`, `draftSupportReply`.
-- Provider adapters behind one interface. Model and provider per task come from configuration. Delete the hardcoded `gpt-5-mini-2025-08-07`, `gpt-image-1` and `dall-e-3` references.
+- Built on the Vercel AI SDK (`ai`, version 7 or later), which gives one interface to OpenAI, Anthropic and Google models with schema-validated structured output, instead of hand-written provider adapters. Model and provider per task come from configuration. Delete the hardcoded `gpt-5-mini-2025-08-07`, `gpt-image-1` and `dall-e-3` references and the direct `openai` SDK use. The owner's monthly OpenAI API credit can fund evaluation runs.
 - Structured output validated with Zod. Invalid output is a failure, not a partial success.
 - The existing budget reservation (`lib/ai-budget.ts`) applies to every call. Record provider, model, prompt version, tokens, cost and latency per call.
 - Prompts are versioned files in the repo.
@@ -269,6 +280,19 @@ Measure time per listing, accepted-field rate and cost per draft.
 - Deploy the new version to the protected production project (Tier 1).
 - Operator runbook: review queue, payment confirmation, delivery problems, returns, refunds, payouts.
 
+### Trial readiness checklist
+
+Before the first invited user, each item has an owner and evidence:
+
+- Trial definition: number of sellers and buyers, length, success and stop criteria (owner).
+- How invited users get in: an application-level invite gate, not Vercel deployment protection.
+- The human operator, their hours, and a Persian support channel.
+- Seller onboarding: identity check, payout details, seller terms.
+- Privacy notice and consent for the personal data collected.
+- Whether real money moves in the trial (operator-confirmed transfers are real money) and who is accountable for it (owner).
+- Uptime alerts, Sentry quota, Neon restore window and a recorded restore drill, rollback steps.
+- A whole-application authorisation review across every role and route, with a cross-vendor review of the first production deployment and the catalog migration plan.
+
 ### Phase 5: Private trial
 
 - Run the full buyer, seller and operator journeys with invited test users. Record the success measures from the `Event` table.
@@ -277,7 +301,7 @@ Measure time per listing, accepted-field rate and cost per draft.
 
 ## 7. Keeping it current
 
-- Weekly grouped dependency updates; patch updates merge automatically when CI passes.
+- Weekly grouped dependency updates; patch updates merge automatically when CI passes, and only for releases at least five days old.
 - Framework minor versions within 30 days after reading the release notes.
 - AI models reviewed quarterly by re-running the evaluation set. A model change is a configuration change plus an evaluation result.
 - One short decision record in `docs/decisions/` for each decision in section 3 and each major technology change.
@@ -292,8 +316,12 @@ Measure time per listing, accepted-field rate and cost per draft.
 - Generated product imagery.
 - Legal, sanctions and country-availability work, until the owner considers a public launch.
 
-## 9. First cycle
+## 9. Next cycle (29 December 2026)
 
-1. Claude commits this plan and pushes `task/eslint-ten` (P0-1).
-2. Codex does P0-3, P0-5, P0-6 and P0-7 on a task branch from `e7305d3`, and drafts the new `AGENTS.md` and `CLAUDE.md` (P0-4).
-3. Claude audits and merges, then handles P0-2 and P0-8 as Tier 1 steps.
+Phase 0 is done except P0-8, moved to Phase 3B. Phase 1A part 1 is merged into `main` (#327).
+
+1. Evaluation spike, brought forward from Phase 3: P0-8 (category from a read-only catalog query), a thin AI SDK call and 10 to 20 listings, paid from the owner's OpenAI API credit. It answers early whether Persian listing drafts are good enough at under USD 0.05 each.
+2. Resume the paused Phase 1E (browser tests and screenshots) and Phase 1B (durable jobs) Codex sessions and audit them.
+3. Dependency batch: Next.js 16.5, React 19.3, Tailwind 4.3, next-intl 4.17, Sentry 11.x, `openai` SDK only if still used. Prisma 8 and TypeScript 7 are evaluated in separate tasks.
+4. Phase 1A part 2 (Cache Components and `use cache`), then 1C (Better Auth), then 1D (services).
+5. Phase 2 design direction once 1E screenshots exist.
