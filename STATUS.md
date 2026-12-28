@@ -1,41 +1,38 @@
 # Kiara Kraft status
 
-Updated 22 November 2026 by Claude Code.
+Updated 29 December 2026 by Claude Code. Target: a presentable product with the main features working (see the plan's target).
 
-**Current phase:** Phase 0 (Reset)
+**Current phase:** Phase 1 (Platform foundation)
 
 **Done**
 
-- P0-1: latest code pushed as `task/eslint-ten` (integration line until `main` is consolidated), including the restricted production database checks from `task/production-db-guard`.
-- P0-3: 21 superseded worktrees removed; all branches kept. Remaining worktrees: `eslint-ten`, `production-db-guard`, plus the current task worktree.
-- P0-4: 2025 reports archived in `docs/archive/2025/`; `AGENTS.md`, `CLAUDE.md` and `SECURITY.md` rewritten for the new workflow.
-- P0-5: fake ratings removed; product pages and cards show the average and count of approved reviews, or nothing.
-- P0-6: all services on free plans (owner, 22 November 2026).
-- P0-7: risky maintenance scripts moved to `scripts/legacy/` behind an opt-in guard; production-seed workflow deleted.
+- Phase 0, except P0-8 (evaluation category), moved to Phase 3B.
+- Phase 1A part 1: `proxy.ts`, React Compiler (0 lint warnings), Turbopack, next-intl 4 request config.
+- `main` consolidated (#327); stale draft PRs and superseded Dependabot PRs closed; history secret scan passing.
+- Workflow updated to plan version 3 (per-task Codex models, PRs straight into `main`, two-vendor review).
 
-**In progress:** nothing.
+**In progress**
+
+- Phase 1E: Playwright browser tests, accessibility checks and audit screenshots (Codex, resumed).
+- Phase 1B: durable PostgreSQL job queue (Codex, resumed).
 
 **Blocked:** nothing.
 
 **Next**
 
-- Remove the unused dependencies found in P0-7 (see below).
-- P0-2: check the original Vercel project will not auto-deploy `main`, then merge `task/eslint-ten` into `main` and close the stale draft PRs.
-- P0-8: choose the evaluation category from read-only catalog counts.
-- Then Phase 1.
-
-## Unused dependencies found in P0-7
-
-No use found: `@auth/prisma-adapter`, `@google/generative-ai`, `@types/jsdom`, `@types/node-fetch`, `eslint-config-prettier`, `eslint-plugin-prettier`, `tailwindcss-animate`, `ts-node`. Declared directly but used only through other packages: `@typescript-eslint/eslint-plugin`, `@typescript-eslint/parser`, `postcss`.
+- Dependency batch (Next.js 16.5, React 19.3, Tailwind 4.3, next-intl 4.17, Sentry); Prisma 8 and TypeScript 7 evaluated separately.
+- Evaluation spike for Persian listing drafts (OpenAI API credit).
+- Phase 1D (services), then Phase 2 design.
+- Deferred: Better Auth, Cache Components, vector search, catalog import, buyer assistant.
 
 ## Services
 
-| Service          | Plan | Use                                   |
-| ---------------- | ---- | ------------------------------------- |
-| Vercel           | Free | App hosting, `kiarakraft` and staging |
-| Neon             | Free | PostgreSQL, production and staging    |
-| Cloudinary       | Free | Product images                        |
-| Sentry           | Free | Error monitoring                      |
-| Resend           | Free | Email                                 |
-| Azure Translator | Free | Translation (to be replaced, Phase 3) |
-| OpenAI           | —    | AI features, currently disabled       |
+| Service          | Plan                                                              | Use                                   |
+| ---------------- | ----------------------------------------------------------------- | ------------------------------------- |
+| Vercel           | Free                                                              | App hosting, `kiarakraft` and staging |
+| Neon             | Free                                                              | PostgreSQL, production and staging    |
+| Cloudinary       | Free                                                              | Product images                        |
+| Sentry           | Free                                                              | Error monitoring                      |
+| Resend           | Free                                                              | Email                                 |
+| Azure Translator | Free                                                              | Translation (to be replaced, Phase 3) |
+| OpenAI API       | Monthly credit with the owner's ChatGPT plan; not usable by Codex | Phase 3 evaluation and AI features    |
