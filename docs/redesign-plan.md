@@ -69,7 +69,7 @@ Claude Code coordinates; Codex implements. Each cycle:
 2. **Prepare.** Claude creates the worktree from `origin/main`, installs locked dependencies and runs `npm run setup`, because the Codex sandbox cannot start PostgreSQL.
 3. **Build.** Claude runs Codex non-interactively (`codex exec`) in that worktree with the model and effort set on the command, not inherited from global settings (see "Models"). Codex implements, writes tests, runs the checks, leaves the changes uncommitted, and ends with a handoff note: what changed, checks run with results, what was not checked, open questions.
 4. **Audit.** Claude reviews the diff, re-runs the checks itself, runs an automated code review over the diff, and for UI work looks at the Playwright screenshots in Persian and English at 390 px and 1280 px. Changes to authentication, authorisation, payments or personal data also get an independent review from a fresh reviewer that sees the diff and the question, not Claude's conclusions.
-5. **Decide.** Claude either approves (commits the work and opens a PR into `main`, with the audit summary in the description) or returns ranked findings to Codex in the same session (`codex exec resume`) and repeats from step 3. Every PR also gets a cross-vendor review by Codex (`codex exec review`) of the final diff, including Claude's own audit fixes; Claude records how each finding was handled.
+5. **Decide.** Claude either approves (commits the work and opens a PR into `main`, with the audit summary in the description) or returns ranked findings to Codex in the same session (`codex exec resume`) and repeats from step 3. Every PR also gets a cross-vendor review by Codex (`codex exec review --base origin/main`) of the final diff, including Claude's own audit fixes; Claude records how each finding was handled.
 6. **Merge.** CI must pass on the PR. Claude squash-merges (`main` requires linear history).
 7. **Record.** Claude updates `STATUS.md`.
 
@@ -168,7 +168,7 @@ Phases run in this order. Phases 1, 2 and 3 can overlap once Phase 0 is done.
 **1E. Testing and updates**
 
 - Add `@playwright/test`. End-to-end tests for three journeys, in both languages, in CI against a local build: buyer browse to order; seller sign-up to published listing; operator approval to delivery.
-- Weekly grouped dependency updates; patch updates merge automatically when CI passes, and only for releases at least five days old.
+- Weekly grouped dependency updates; patch updates merge automatically when CI passes, and only for releases at least five days old. Security updates are exempt from the wait but still need CI, including the dependency audit.
 
 ### Phase 2: Design and UX
 
@@ -287,7 +287,7 @@ Measure time per listing, accepted-field rate and cost per draft.
 Before the first invited user, each item has an owner and evidence:
 
 - Trial definition: number of sellers and buyers, length, success and stop criteria (owner).
-- How invited users get in: an application-level invite gate, not Vercel deployment protection.
+- How invited users get in: an application-level invite gate. Vercel deployment protection is removed for the trial deployment only after the gate is in place, and an invitee without Vercel project membership is verified to reach the gate.
 - The human operator, their hours, and a Persian support channel.
 - Seller onboarding: identity check, payout details, seller terms.
 - Privacy notice and consent for the personal data collected.
@@ -303,7 +303,7 @@ Before the first invited user, each item has an owner and evidence:
 
 ## 7. Keeping it current
 
-- Weekly grouped dependency updates; patch updates merge automatically when CI passes, and only for releases at least five days old.
+- Weekly grouped dependency updates; patch updates merge automatically when CI passes, and only for releases at least five days old. Security updates are exempt from the wait but still need CI, including the dependency audit.
 - Framework minor versions within 30 days after reading the release notes.
 - AI models reviewed quarterly by re-running the evaluation set. A model change is a configuration change plus an evaluation result.
 - One short decision record in `docs/decisions/` for each decision in section 3 and each major technology change.

@@ -4,7 +4,7 @@ updates:
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:
-      interval: 'monthly'
+      interval: 'weekly'
       day: 'monday'
     open-pull-requests-limit: 5
     # Wait before proposing a new release, so a compromised or broken version
