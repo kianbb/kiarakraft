@@ -1,24 +1,24 @@
 /**
  * Atomic Rate Limiting with Database
- * Prevents race conditions using database transactions and row-level locking
+ * Admits requests with a conditional upsert on a unique bucket
  */
 
-import { NextRequest } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma';
-import { Prisma } from '@prisma/client';
 
 interface RateLimitConfig {
   windowMs: number;
   maxRequests: number;
   skipSuccessfulRequests?: boolean;
-  keyGenerator?: (request: NextRequest) => string;
+  keyGenerator?: (request: Request) => string;
+  failClosed?: boolean;
 }
 
 /**
- * Create an atomic rate limiter using database transactions
+ * Create a database-backed rate limiter
  */
 export function createAtomicRateLimiter(config: RateLimitConfig) {
-  return async function rateLimit(request: NextRequest): Promise<{
+  return async function rateLimit(request: Request): Promise<{
     allowed: boolean;
     remainingRequests: number;
     resetTime: number;
@@ -37,115 +37,50 @@ export function createAtomicRateLimiter(config: RateLimitConfig) {
       });
 
     const identifier = keyGenerator(request);
-    const now = new Date();
-    const windowEnd = new Date(now.getTime() + config.windowMs);
-
     try {
-      // Use a transaction with row-level locking to prevent race conditions
-      const result = await prisma.$transaction(
-        async tx => {
-          // Try to find and lock the rate limit entry
-          // Using parameterized query with Prisma.sql for safe row-level lock
-          const existing = await tx.$queryRaw<
-            Array<{
-              id: string;
-              identifier: string;
-              count: number;
-              resetTime: Date;
-            }>
-          >(
-            Prisma.sql`
-              SELECT * FROM "RateLimit"
-              WHERE identifier = ${identifier}
-              FOR UPDATE
-            `
-          );
+      // Recheck the available budget under the unique row lock, including
+      // concurrent requests creating the bucket or entering a new window.
+      const [entry] = await prisma.$queryRaw<
+        { count: number; resetTime: Date }[]
+      >`
+        WITH clock AS (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS utc)
+        INSERT INTO "RateLimit" ("id", "identifier", "count", "resetTime", "createdAt", "updatedAt")
+        SELECT ${randomUUID()}, ${identifier}, 1,
+          utc + ${config.windowMs}::integer * INTERVAL '1 millisecond', utc, utc
+        FROM clock
+        ON CONFLICT ("identifier") DO UPDATE
+          SET "count" = CASE WHEN "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
+            THEN 1 ELSE "RateLimit"."count" + 1 END,
+            "resetTime" = CASE WHEN "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
+            THEN EXCLUDED."resetTime" ELSE "RateLimit"."resetTime" END,
+            "updatedAt" = EXCLUDED."updatedAt"
+          WHERE "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
+            OR "RateLimit"."count" < ${config.maxRequests}
+        RETURNING "count", "resetTime"
+      `;
+      if (entry) {
+        return {
+          allowed: true,
+          remainingRequests: config.maxRequests - entry.count,
+          resetTime: entry.resetTime.getTime(),
+        };
+      }
 
-          const existingEntry = existing[0];
-
-          // If no entry exists, create one
-          if (!existingEntry) {
-            await tx.rateLimit.create({
-              data: {
-                identifier,
-                count: 1,
-                resetTime: windowEnd,
-              },
-            });
-
-            return {
-              allowed: true,
-              remainingRequests: config.maxRequests - 1,
-              resetTime: windowEnd.getTime(),
-              count: 1,
-            };
-          }
-
-          // If the window has expired, reset the counter
-          if (existingEntry.resetTime < now) {
-            await tx.rateLimit.update({
-              where: { id: existingEntry.id },
-              data: {
-                count: 1,
-                resetTime: windowEnd,
-              },
-            });
-
-            return {
-              allowed: true,
-              remainingRequests: config.maxRequests - 1,
-              resetTime: windowEnd.getTime(),
-              count: 1,
-            };
-          }
-
-          // Check if limit is exceeded
-          if (existingEntry.count >= config.maxRequests) {
-            return {
-              allowed: false,
-              remainingRequests: 0,
-              resetTime: existingEntry.resetTime.getTime(),
-              count: existingEntry.count,
-            };
-          }
-
-          // Increment the counter atomically
-          const updated = await tx.rateLimit.update({
-            where: { id: existingEntry.id },
-            data: {
-              count: {
-                increment: 1,
-              },
-            },
-          });
-
-          return {
-            allowed: true,
-            remainingRequests: config.maxRequests - updated.count,
-            resetTime: existingEntry.resetTime.getTime(),
-            count: updated.count,
-          };
-        },
-        {
-          isolationLevel: 'Serializable', // Highest isolation level to prevent race conditions
-          timeout: 5000, // 5 second timeout
-        }
-      );
-
+      const blocked = await prisma.rateLimit.findUnique({
+        where: { identifier },
+        select: { resetTime: true },
+      });
       return {
-        allowed: result.allowed,
-        remainingRequests: result.remainingRequests,
-        resetTime: result.resetTime,
+        allowed: false,
+        remainingRequests: 0,
+        resetTime: blocked?.resetTime.getTime() ?? Date.now(),
       };
-    } catch (error) {
-      console.error('Atomic rate limiting error:', error);
-
-      // On database error, fail open (allow request) to prevent service disruption
-      // But log the incident for monitoring
+    } catch {
+      console.error('Atomic rate limiting failed');
       return {
-        allowed: true,
-        remainingRequests: config.maxRequests - 1,
-        resetTime: windowEnd.getTime(),
+        allowed: !config.failClosed,
+        remainingRequests: config.failClosed ? 0 : config.maxRequests - 1,
+        resetTime: Date.now() + config.windowMs,
       };
     }
   };
@@ -197,14 +132,17 @@ export const atomicUploadRateLimit = createAtomicRateLimiter({
  */
 export function withAtomicRateLimit<T extends unknown[]>(
   rateLimiter: ReturnType<typeof createAtomicRateLimiter>,
-  handler: (request: NextRequest, ...rest: T) => Promise<Response>
+  handler: (request: Request, ...rest: T) => Promise<Response>
 ) {
-  return async (request: NextRequest, ...rest: T): Promise<Response> => {
+  return async (request: Request, ...rest: T): Promise<Response> => {
     const { allowed, remainingRequests, resetTime } =
       await rateLimiter(request);
 
     if (!allowed) {
-      const retryAfter = Math.ceil((resetTime - Date.now()) / 1000);
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((resetTime - Date.now()) / 1000)
+      );
 
       console.warn('Atomic rate limit blocked a request');
 

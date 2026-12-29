@@ -582,6 +582,7 @@ async function run() {
     }
     if (addressId) await prisma.address.delete({ where: { id: addressId } });
     if (sellerId) {
+      await prisma.event.deleteMany({ where: { sellerId } });
       await prisma.listingImage.deleteMany({
         where: { product: { sellerId } },
       });

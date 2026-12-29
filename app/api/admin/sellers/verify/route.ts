@@ -3,7 +3,7 @@ import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { recordEvent } from '@/lib/events';
+import { recordEvents } from '@/lib/events';
 import { canPurchase } from '@/lib/product-moderation';
 import { sendEmail } from '@/lib/email';
 import { log } from '@/lib/log';
@@ -101,15 +101,16 @@ export const POST = withRateLimit(
               eligibilityStatus: true,
             },
           });
-          for (const product of activated.filter(canPurchase)) {
-            await recordEvent(tx, {
+          await recordEvents(
+            tx,
+            activated.filter(canPurchase).map(product => ({
               type: 'LISTING_PUBLISHED',
               actorRole: 'ADMIN',
               actorId: adminUser.id,
               productId: product.id,
               sellerId,
-            });
-          }
+            }))
+          );
         }
         return profile;
       });

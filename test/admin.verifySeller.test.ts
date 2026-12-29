@@ -31,6 +31,7 @@ async function checkVerification(
   let update: UpdateData | undefined;
   let productsActivated = false;
   let notification: Notification | undefined;
+  const eventBatches: unknown[] = [];
   const entries: unknown[][] = [];
   const capture = (...args: unknown[]) => entries.push(args);
   const route = loadRoute<{ POST: Handler }>(
@@ -48,7 +49,10 @@ async function checkVerification(
           $transaction(callback: (tx: unknown) => Promise<unknown>) {
             return callback(this);
           },
-          event: { create: async () => ({}) },
+          event: {
+            createMany: async ({ data }: { data: unknown }) =>
+              eventBatches.push(data),
+          },
           user: {
             findUnique: async () => ({
               id: adminId,
@@ -71,7 +75,32 @@ async function checkVerification(
           product: {
             updateManyAndReturn: async () => {
               productsActivated = true;
-              return [];
+              return [
+                {
+                  id: 'public-a',
+                  active: true,
+                  isTest: false,
+                  eligibilityStatus: 'APPROVED',
+                },
+                {
+                  id: 'public-b',
+                  active: true,
+                  isTest: false,
+                  eligibilityStatus: 'APPROVED',
+                },
+                {
+                  id: 'test-product',
+                  active: true,
+                  isTest: true,
+                  eligibilityStatus: 'APPROVED',
+                },
+                {
+                  id: 'pending-product',
+                  active: true,
+                  isTest: false,
+                  eligibilityStatus: 'PENDING',
+                },
+              ];
             },
           },
         },
@@ -137,6 +166,31 @@ async function checkVerification(
   assert.equal(update.verificationNotes, notes.trim());
   assert.equal(update.verifiedBy, approved ? admin : null);
   assert.equal(productsActivated, approved);
+  assert.deepEqual(
+    eventBatches,
+    approved
+      ? [
+          [
+            {
+              type: 'LISTING_PUBLISHED',
+              actorRole: 'ADMIN',
+              actorId: adminId,
+              productId: 'public-a',
+              sellerId,
+              properties: {},
+            },
+            {
+              type: 'LISTING_PUBLISHED',
+              actorRole: 'ADMIN',
+              actorId: adminId,
+              productId: 'public-b',
+              sellerId,
+              properties: {},
+            },
+          ],
+        ]
+      : []
+  );
   assert.ok(notification);
   assert.deepEqual(Object.keys(notification).sort(), [
     'react',

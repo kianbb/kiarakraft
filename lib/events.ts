@@ -45,6 +45,15 @@ export async function recordEvent(
   });
 }
 
+export async function recordEvents(
+  tx: Pick<Prisma.TransactionClient, 'event'>,
+  events: z.input<typeof eventSchema>[]
+) {
+  if (events.length === 0) return;
+  const data = eventSchema.array().parse(events);
+  await tx.event.createMany({ data });
+}
+
 export const productViewSchema = z.strictObject({
   productId: internalId,
   sessionId: z.uuidv4(),

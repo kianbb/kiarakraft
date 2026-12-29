@@ -1,5 +1,6 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { revalidateProductPublication } from '@/lib/cache';
+import { recordEvent } from '@/lib/events';
 import { createHash } from 'node:crypto';
 import { scheduleJobs } from './schedule';
 import type { Prisma, PrismaClient, Product } from '@prisma/client';
@@ -84,6 +85,7 @@ export async function reviseProductImages(
       revision: true,
       eligibilityStatus: true,
       eligibilityReasons: true,
+      seller: { select: { userId: true } },
     },
   });
   const unpublished =
@@ -95,6 +97,15 @@ export async function reviseProductImages(
     where: { id: productId, sellerId },
     data: moderation,
   });
+  if (product.eligibilityStatus !== moderation.eligibilityStatus) {
+    await recordEvent(tx, {
+      type: 'LISTING_SUBMITTED',
+      actorRole: 'SELLER',
+      actorId: product.seller.userId,
+      productId,
+      sellerId,
+    });
+  }
   await tx.productEnhancementSuggestion.deleteMany({ where: { productId } });
   if (isStagingDeployment()) return { queued: false, unpublished };
   const keys = productKeys(productId);

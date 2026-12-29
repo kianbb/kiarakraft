@@ -735,12 +735,24 @@ async function run() {
       where: { ...reviewPageQuery(1).where, id: productId },
       select: reviewPageQuery(1).select,
     });
+    const submission = {
+      productId,
+      type: 'LISTING_SUBMITTED',
+      actorRole: 'SELLER',
+      actorId: 'kk_local_seller',
+      sellerId: product.sellerId,
+    } as const;
+    const alreadySubmitted = await prisma.event.count({ where: submission });
     await prisma.$transaction(async tx => {
       await reviseProductImages(tx, productId, product.sellerId);
       await tx.listingImage.create({
         data: { productId, url: '/synthetic-review.png' },
       });
     });
+    assert.equal(
+      await prisma.event.count({ where: submission }),
+      alreadySubmitted
+    );
     const decision = {
       id: productId,
       revision: reviewed.revision,
@@ -775,10 +787,18 @@ async function run() {
         await change(tx);
       });
     await assert.rejects(
-      changeGallery(async () => {
+      changeGallery(async tx => {
+        assert.equal(
+          await tx.event.count({ where: submission }),
+          alreadySubmitted + 1
+        );
         throw new Error('synthetic gallery write failure');
       }),
       /synthetic gallery write failure/
+    );
+    assert.equal(
+      await prisma.event.count({ where: submission }),
+      alreadySubmitted
     );
     assert.equal((await visible())?.revision, revised.revision);
 
@@ -805,7 +825,9 @@ async function run() {
     ]) {
       const approved = await visible();
       assert.ok(approved);
+      const before = await prisma.event.count({ where: submission });
       await changeGallery(change);
+      assert.equal(await prisma.event.count({ where: submission }), before + 1);
       assert.equal(await visible(), null);
       const queued = await prisma.product.findFirstOrThrow({
         where: { ...reviewPageQuery(1).where, id: productId },

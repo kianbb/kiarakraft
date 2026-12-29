@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma';
 import * as events from '../lib/events';
 import * as jsonInput from '../lib/json-input';
 import * as publicProduct from '../lib/public-product';
+import * as atomicRateLimit from '../lib/rateLimit-atomic';
 import { loadRoute } from './helpers/load-route';
 
 async function run() {
@@ -14,8 +15,12 @@ async function run() {
   const secondProductId = prefix + '-other';
   const sessionId = randomUUID();
   const secondSessionId = randomUUID();
+  const ingressKey = prefix + '-ingress';
+  const ingressLimit = 120;
+  const firstViewKey = events.productViewWindowKey(productId, sessionId);
   const keys = [
-    events.productViewWindowKey(productId, sessionId),
+    ingressKey,
+    firstViewKey,
     events.productViewWindowKey(productId, secondSessionId),
     events.productViewWindowKey(secondProductId, sessionId),
   ];
@@ -79,6 +84,33 @@ async function run() {
         '@/lib/json-input': jsonInput,
         '@/lib/prisma': { prisma },
         '@/lib/public-product': publicProduct,
+        '@/lib/rateLimit-atomic': {
+          ...atomicRateLimit,
+          createAtomicRateLimiter(
+            config: Parameters<
+              typeof atomicRateLimit.createAtomicRateLimiter
+            >[0]
+          ) {
+            assert.equal(config.maxRequests, ingressLimit);
+            assert.equal(config.failClosed, true);
+            for (const forwardedFor of ['192.0.2.1', '192.0.2.2']) {
+              const request = new Request(
+                'http://local.invalid/api/products/views',
+                {
+                  headers: { 'x-forwarded-for': forwardedFor },
+                }
+              );
+              assert.equal(
+                config.keyGenerator?.(request),
+                'events:view-ingress'
+              );
+            }
+            return atomicRateLimit.createAtomicRateLimiter({
+              ...config,
+              keyGenerator: () => ingressKey,
+            });
+          },
+        },
       },
       { globals: { Response } }
     );
@@ -94,6 +126,7 @@ async function run() {
             'Content-Type': 'application/json',
             'User-Agent': agent,
             'Sec-Fetch-Site': site,
+            Cookie: 'synthetic-deployment-protection=pass',
           },
           body: JSON.stringify(body),
         })
@@ -120,7 +153,7 @@ async function run() {
     assert.deepEqual(first.properties, {});
     assert.equal(first.sellerId, sellerId);
     const window = await prisma.rateLimit.findUniqueOrThrow({
-      where: { identifier: keys[0] },
+      where: { identifier: firstViewKey },
     });
     assert.equal(
       window.resetTime.getTime() - first.occurredAt.getTime(),
@@ -153,12 +186,52 @@ async function run() {
     );
 
     await prisma.rateLimit.update({
-      where: { identifier: keys[0] },
+      where: { identifier: firstViewKey },
       data: { resetTime: new Date(0) },
     });
     assert.equal((await beacon(firstView)).status, 204);
     await callbacks.shift()?.();
     assert.equal(await prisma.event.count({ where: viewWhere }), 3);
+
+    // Different session UUIDs still compete for the last route-wide slot.
+    await prisma.rateLimit.update({
+      where: { identifier: ingressKey },
+      data: { count: ingressLimit - 1 },
+    });
+    const contenders = Array.from({ length: 3 }, () => randomUUID());
+    const results = await Promise.all(
+      contenders.map(sessionId => beacon({ ...firstView, sessionId }))
+    );
+    assert.deepEqual(
+      results.map(result => result.status).sort(),
+      [204, 429, 429]
+    );
+    assert.equal(callbacks.length, 1);
+    const contenderKeys = contenders.map(candidate =>
+      events.productViewWindowKey(productId, candidate)
+    );
+    keys.push(...contenderKeys);
+    await callbacks.shift()?.();
+    assert.equal(
+      await prisma.rateLimit.count({
+        where: { identifier: { in: contenderKeys } },
+      }),
+      1
+    );
+    assert.equal(await prisma.event.count({ where: viewWhere }), 4);
+
+    await prisma.rateLimit.update({
+      where: { identifier: ingressKey },
+      data: { resetTime: new Date(0) },
+    });
+    const reopened = await beacon(firstView);
+    assert.equal(reopened.status, 204);
+    assert.equal(
+      reopened.headers.get('x-ratelimit-remaining'),
+      String(ingressLimit - 1)
+    );
+    await callbacks.shift()?.();
+    assert.equal(await prisma.event.count({ where: viewWhere }), 4);
 
     const expired = new Date('1999-01-01T00:00:00Z');
     const cutoff = new Date(expired.getTime() + 1);
@@ -179,12 +252,18 @@ async function run() {
           });
         }
         await tx.rateLimit.update({
-          where: { identifier: keys[0] },
+          where: {
+            identifier: firstViewKey,
+          },
           data: { resetTime: expired },
         });
         assert.ok((await events.deleteExpiredProductViews(tx, now)) >= 1);
         assert.equal(
-          await tx.rateLimit.count({ where: { identifier: keys[0] } }),
+          await tx.rateLimit.count({
+            where: {
+              identifier: firstViewKey,
+            },
+          }),
           0
         );
         assert.equal(
@@ -310,7 +389,7 @@ async function run() {
       null
     );
     console.log(
-      'PostgreSQL event commit and rollback, view de-duplication, retention and admin metrics passed'
+      'PostgreSQL event commit and rollback, view admission and de-duplication, retention and admin metrics passed'
     );
   } finally {
     await prisma.event.deleteMany({ where });

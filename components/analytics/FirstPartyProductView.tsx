@@ -21,7 +21,7 @@ export function FirstPartyProductView({
       void fetch('/api/products/views', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'omit',
+        credentials: 'same-origin',
         keepalive: true,
         body: JSON.stringify({ productId, locale, sessionId }),
       }).catch(() => {});

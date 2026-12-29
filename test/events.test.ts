@@ -4,7 +4,10 @@ import {
   isProductViewBot,
   metricsRangeSchema,
   productViewSchema,
+  recordEvents,
 } from '../lib/events';
+import type { Prisma } from '@prisma/client';
+import { loadRoute } from './helpers/load-route';
 
 const listing = {
   type: 'LISTING_CREATED',
@@ -12,7 +15,7 @@ const listing = {
   actorId: 'synthetic-seller',
   productId: 'synthetic-product',
   locale: 'fa',
-};
+} as const;
 
 assert.deepEqual(eventSchema.parse(listing), { ...listing, properties: {} });
 assert.ok(
@@ -94,6 +97,85 @@ for (const from of [
     false
   );
 
-console.log(
-  'Event validation, personal-key rejection, bot filtering and date ranges passed'
-);
+async function run() {
+  const inserts: unknown[] = [];
+  const tx = {
+    event: { createMany: async (args: unknown) => inserts.push(args) },
+  } as unknown as Pick<Prisma.TransactionClient, 'event'>;
+  await assert.rejects(
+    recordEvents(tx, [listing, { ...listing, properties: { email: 1 } }])
+  );
+  await recordEvents(tx, []);
+  assert.equal(inserts.length, 0);
+  const next = { ...listing, productId: 'second-product' };
+  await recordEvents(tx, [listing, next]);
+  assert.deepEqual(inserts, [
+    { data: [eventSchema.parse(listing), eventSchema.parse(next)] },
+  ]);
+
+  const sessionId = '6db5eb3a-b62d-4ef7-a53a-1e8fcd28f0bd';
+  const slots = new Map<string, string>();
+  const { FirstPartyProductView } = loadRoute<
+    typeof import('../components/analytics/FirstPartyProductView')
+  >(
+    'components/analytics/FirstPartyProductView.tsx',
+    { react: { useEffect: (effect: () => void) => effect() } },
+    {
+      globals: {
+        sessionStorage: {
+          getItem: slots.get.bind(slots),
+          setItem: slots.set.bind(slots),
+        },
+        crypto: { randomUUID: () => sessionId },
+        fetch: async (url: string, init: RequestInit) => {
+          assert.equal(url, '/api/products/views');
+          assert.equal(init.credentials, 'same-origin');
+          assert.deepEqual(JSON.parse(String(init.body)), {
+            productId: listing.productId,
+            locale: 'fa',
+            sessionId,
+          });
+          sent++;
+        },
+      },
+    }
+  );
+  let sent = 0;
+  FirstPartyProductView({ productId: listing.productId, locale: 'fa' });
+  assert.equal(sent, 1);
+
+  const { createAtomicRateLimiter } = loadRoute<
+    typeof import('../lib/rateLimit-atomic')
+  >(
+    'lib/rateLimit-atomic.ts',
+    {
+      'node:crypto': { randomUUID: () => sessionId },
+      './prisma': {
+        prisma: {
+          $queryRaw: async () => {
+            throw new Error('synthetic database outage');
+          },
+        },
+      },
+    },
+    { console: { ...console, error: () => {} } }
+  );
+  const failClosed = createAtomicRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 2,
+    failClosed: true,
+  });
+  assert.equal(
+    (await failClosed(new Request('http://local.invalid'))).allowed,
+    false
+  );
+
+  console.log(
+    'Event validation, bulk insert, beacon credentials, fail-closed admission, bot filtering and date ranges passed'
+  );
+}
+
+run().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
