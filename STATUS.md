@@ -12,16 +12,25 @@ Updated 29 December 2026 by Claude Code. Target: a presentable product with the 
 - 1D part 1: Sentry wired and off until configured; scrubbing of personal data in logs and error reports; structured logs (#358).
 - 1E: Playwright browser suite, 30 tests in Persian and English at 390 and 1280 px, axe checks and audit screenshots, running in CI (#348). Includes the operator review queue, listing state rules in `lib/product-moderation.ts`, and fixes for about a dozen real bugs the suite found.
 - Evaluation spike: `gpt-6.2-sol` drafts faithful Persian listings at about USD 0.01 each (decision `docs/decisions/0001-listing-draft-model.md`, #351).
+- 1D part 2: event table for the success measures (#364), one email adapter on Resend (#367).
+- One publication rule for wishlist, search and order history (#368).
+- Dependency batch: Next.js 16.5.3, React 19.3.1, Tailwind 4.3.5, Sentry 11 (#363).
+- Design brief (#362).
 - Security advisories fixed (#346); Dependabot config fixed (#350); workflow lessons recorded in the plan (#349).
+
+## In progress
+
+- 3A: AI gateway with budget limits (#369), fixing review findings.
+- Add-to-cart sends a signed-in buyer to login when clicked before the session loads; fix under test.
+- Phase 2 design system (#365, draft): being reworked closer to the previous look, Persian first.
 
 ## Next
 
-1. Dependency batch: Dependabot PRs #352 to #357 (Next.js 16.5.3, React 19.3, Tailwind 4.3, the production and development groups, GitHub Actions) as one reviewed task.
-2. 1D part 2: one email adapter, one image upload pipeline, the `Event` table for the success measures.
-3. Checkout and review consistency task from `docs/backlog.md`.
-4. Phase 2: design brief, direction and design system.
+1. Rework the design system to the owner's choice, then rebuild the product page first.
+2. One image upload pipeline (last part of 1D).
+3. 3C: assisted listing for sellers.
 
-**Blocked:** nothing.
+**Waiting on the owner:** the design direction.
 
 ## Before any deployment (Tier 1)
 
