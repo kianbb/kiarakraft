@@ -1,0 +1,1234 @@
+[
+  {
+    "id": "khatam-painted-box",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Boite_khatam.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Boite_khatam.jpg/960px-Boite_khatam.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Fabienkhan",
+        "licence": "Public domain",
+        "licenceUrl": "https://commons.wikimedia.org/wiki/Template:PD-self"
+      }
+    ],
+    "sellerText": "این جعبه چوبیه، دورش خاتم‌کاری داره و رو درش طرح آبی می‌بینین. کار ایرانیه، سایزش رو هنوز ننوشتم.",
+    "reference": {
+      "category": "woodwork",
+      "craftType": {
+        "label": "Box",
+        "aliases": ["جعبه", "صندوقچه", "صندوق", "box", "casket"]
+      },
+      "material": [
+        {
+          "label": "Wood",
+          "aliases": ["چوب", "چوبی", "wood", "wooden"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Khatam inlay",
+          "aliases": ["khatam", "inlay", "inlaid", "marquetry"]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unsupported age or antiquity",
+          "aliases": [
+            "عتیقه",
+            "چند صد ساله",
+            "باستانی",
+            "antique",
+            "centuries old",
+            "ancient"
+          ]
+        },
+        {
+          "label": "Unsupported inlay ingredients",
+          "aliases": ["عاج", "استخوان شتر", "ivory", "camel bone"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "khatam-backgammon-board",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Persian_Backgammon_board_made_in_Khatam_technique.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Persian_Backgammon_board_made_in_Khatam_technique.jpg/960px-Persian_Backgammon_board_made_in_Khatam_technique.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Nikos Kitsakis",
+        "licence": "CC BY 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/4.0"
+      },
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Detail_of_Persian_Backgammon_board_made_in_Khatam_technique.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Detail_of_Persian_Backgammon_board_made_in_Khatam_technique.jpg/960px-Detail_of_Persian_Backgammon_board_made_in_Khatam_technique.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Nikos Kitsakis",
+        "licence": "CC BY 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/4.0"
+      }
+    ],
+    "sellerText": "این تخته نرد ایرانی خاتمه، تو اون یکی عکس ریزه‌کاری نقشاش از نزدیک پیداس.",
+    "reference": {
+      "category": "woodwork",
+      "craftType": {
+        "label": "Backgammon board",
+        "aliases": ["تخته نرد", "تخته‌نرد", "backgammon"]
+      },
+      "material": [
+        {
+          "label": "Wood",
+          "aliases": ["چوب", "چوبی", "wood", "wooden"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Khatam inlay",
+          "aliases": ["khatam", "inlay", "inlaid", "marquetry"]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unsupported age or antiquity",
+          "aliases": [
+            "عتیقه",
+            "چند صد ساله",
+            "باستانی",
+            "antique",
+            "centuries old",
+            "ancient"
+          ]
+        },
+        {
+          "label": "Unsupported exact wood species",
+          "aliases": ["گردو", "راش", "walnut", "beech"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "khatam-mosaic-casket",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:WLA_vanda_Casket_Iran.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/WLA_vanda_Casket_Iran.jpg/960px-WLA_vanda_Casket_Iran.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Forever Wiser (Wikipedia Loves Art team Opal_Art_Seekers_4)",
+        "licence": "CC BY 2.5",
+        "licenceUrl": "https://creativecommons.org/licenses/by/2.5"
+      }
+    ],
+    "sellerText": "صندوقچه چوبی ایرونیه با روکش خاتم، صدف و فلز و عاج رنگی تو نقشاش کار شده. روی کار نوشته هم داره.",
+    "reference": {
+      "category": "woodwork",
+      "craftType": {
+        "label": "Box",
+        "aliases": ["جعبه", "صندوقچه", "صندوق", "box", "casket"]
+      },
+      "material": [
+        {
+          "label": "Wood",
+          "aliases": ["چوب", "چوبی", "wood", "wooden"]
+        },
+        {
+          "label": "Mother-of-pearl",
+          "aliases": ["صدف", "mother of pearl", "nacre"]
+        },
+        {
+          "label": "Metal",
+          "aliases": ["فلز", "فلزی", "metal", "metallic"]
+        },
+        {
+          "label": "Ivory",
+          "aliases": ["عاج", "ivory"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Khatam inlay",
+          "aliases": ["khatam", "inlay", "inlaid", "marquetry"]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unsupported specific metal",
+          "aliases": ["برنج", "برنجی", "نقره", "brass", "silver"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "termeh-cushion-cover",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Farwayart-handwoven-Termeh-pillow.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Farwayart-handwoven-Termeh-pillow.jpg/960px-Farwayart-handwoven-Termeh-pillow.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Sr3207",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    ],
+    "sellerText": "رویه کوسن ترمه‌ست، طرح وسطش سبزآبیه. بافت ایرونیه.",
+    "reference": {
+      "category": "textiles",
+      "craftType": {
+        "label": "Cushion cover",
+        "aliases": [
+          "رویه کوسن",
+          "روکش کوسن",
+          "کاور کوسن",
+          "روبالشی",
+          "cushion cover",
+          "pillow cover",
+          "pillowcase"
+        ]
+      },
+      "material": [
+        {
+          "label": "Woven textile",
+          "aliases": ["پارچه", "بافته", "رویه", "textile", "fabric", "woven"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Termeh pattern weaving",
+          "aliases": ["termeh", "termeh weaving", "بافت ترمه", "woven"]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unsupported fibre composition",
+          "aliases": [
+            "ابریشم",
+            "ابریشمی",
+            "پنبه",
+            "پنبه‌ای",
+            "پشم",
+            "پشمی",
+            "پلی‌استر",
+            "silk",
+            "cotton",
+            "wool",
+            "polyester"
+          ]
+        },
+        {
+          "label": "Unsupported care claim",
+          "aliases": ["ماشین لباسشویی", "machine washable"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "termeh-yazd-cloth",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:%D8%AA%D8%B1%D9%85%D9%87_%DB%8C%D8%B2%D8%AF.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c5/%D8%AA%D8%B1%D9%85%D9%87_%DB%8C%D8%B2%D8%AF.jpg/960px-%D8%AA%D8%B1%D9%85%D9%87_%DB%8C%D8%B2%D8%AF.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Sahar.aghakasiri",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    ],
+    "sellerText": "این پارچه ترمه یزده، تو عکس روی میز انداختم که طرحش معلوم باشه. رنگ آبی‌سبزش قشنگ توی نقش دیده میشه.",
+    "reference": {
+      "category": "textiles",
+      "craftType": {
+        "label": "Termeh cloth",
+        "aliases": ["termeh"]
+      },
+      "material": [
+        {
+          "label": "Woven textile",
+          "aliases": ["پارچه", "بافته", "رویه", "textile", "fabric", "woven"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Termeh pattern weaving",
+          "aliases": ["termeh", "termeh weaving", "بافت ترمه", "woven"]
+        }
+      ],
+      "region": {
+        "label": "Yazd",
+        "aliases": ["یزد", "یزدی", "Yazd", "Yazdi"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported fibre composition",
+          "aliases": [
+            "ابریشم",
+            "ابریشمی",
+            "پنبه",
+            "پنبه‌ای",
+            "پشم",
+            "پشمی",
+            "پلی‌استر",
+            "silk",
+            "cotton",
+            "wool",
+            "polyester"
+          ]
+        },
+        {
+          "label": "Unconfirmed hand weaving",
+          "aliases": ["دست‌باف", "دستبافت", "دستباف", "handwoven", "hand woven"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "termeh-wall-hanging",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Farwayart-Termeh-mandala-wall_hanging.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/Farwayart-Termeh-mandala-wall_hanging.jpg/960px-Farwayart-Termeh-mandala-wall_hanging.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Sr3207",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    ],
+    "sellerText": "این کار ترمه ایرانیه واسه دیوار، نقش درشت گرد وسطشه. زمینه‌ش صورتیه و دورش حاشیه طرح‌دار داره.",
+    "reference": {
+      "category": "textiles",
+      "craftType": {
+        "label": "Wall hanging",
+        "aliases": [
+          "دیوارکوب",
+          "آویز دیواری",
+          "تابلو پارچه‌ای",
+          "تابلو ترمه",
+          "wall hanging",
+          "wall tapestry",
+          "tapestry"
+        ]
+      },
+      "material": [
+        {
+          "label": "Woven textile",
+          "aliases": ["پارچه", "بافته", "رویه", "textile", "fabric", "woven"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Termeh pattern weaving",
+          "aliases": ["termeh", "termeh weaving", "بافت ترمه", "woven"]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unsupported fibre composition",
+          "aliases": [
+            "ابریشم",
+            "ابریشمی",
+            "پنبه",
+            "پنبه‌ای",
+            "پشم",
+            "پشمی",
+            "پلی‌استر",
+            "silk",
+            "cotton",
+            "wool",
+            "polyester"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "minakari-colourful-dishes",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Meenakaari_art_from_Iran.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Meenakaari_art_from_Iran.jpg/960px-Meenakaari_art_from_Iran.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Interesting009",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    ],
+    "sellerText": "این ظرفای میناکاری ایرانی رو ببینین، یکیش آبی‌سبزه اون یکی رنگاش صورتی و آبیه. نقشاش ریز و دور تا دور کاره.",
+    "reference": {
+      "category": "painting",
+      "craftType": {
+        "label": "Decorative dishes",
+        "aliases": [
+          "ظرف",
+          "ظرفای",
+          "ظرف‌ها",
+          "ظرفهای",
+          "بشقاب",
+          "بشقاب‌ها",
+          "بشقابهای",
+          "dish",
+          "dishes",
+          "plate",
+          "plates"
+        ]
+      },
+      "material": [],
+      "technique": [
+        {
+          "label": "Minakari enamelling",
+          "aliases": [
+            "minakari",
+            "enamel",
+            "enamelled",
+            "enameled",
+            "enamelling",
+            "enameling",
+            "مینایی"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unsupported base metal or ceramic",
+          "aliases": [
+            "مس",
+            "مسی",
+            "نقره",
+            "نقره‌ای ناب",
+            "برنج",
+            "برنجی",
+            "پرسلان",
+            "چینی",
+            "copper",
+            "sterling silver",
+            "brass",
+            "porcelain"
+          ]
+        },
+        {
+          "label": "Unverified food safety or dishwasher suitability",
+          "aliases": [
+            "مناسب مواد غذایی",
+            "قابل شستشو در ماشین ظرفشویی",
+            "قابل شست‌وشو در ماشین ظرفشویی",
+            "food safe",
+            "dishwasher safe",
+            "food grade"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "minakari-blue-lidded-bowl",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Esfahan_Craftsman_Art.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/Esfahan_Craftsman_Art.jpg/960px-Esfahan_Craftsman_Art.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "M@Mad on Flickr",
+        "licence": "CC BY 2.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by/2.0"
+      }
+    ],
+    "sellerText": "این ظرف دردار آبی رو اصفهان کار کردن. دست‌سازه، نقشای میناش هم با دست نقاشی شده.",
+    "reference": {
+      "category": "painting",
+      "craftType": {
+        "label": "Lidded bowl",
+        "aliases": [
+          "ظرف دردار",
+          "کاسه دردار",
+          "کاسه با در",
+          "ظرف با در",
+          "lidded bowl",
+          "bowl with a lid",
+          "covered bowl",
+          "lidded vessel",
+          "lidded container"
+        ]
+      },
+      "material": [],
+      "technique": [
+        {
+          "label": "Minakari enamelling",
+          "aliases": [
+            "minakari",
+            "enamel",
+            "enamelled",
+            "enameled",
+            "enamelling",
+            "enameling",
+            "مینایی"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Isfahan",
+        "aliases": ["اصفهان", "اصفهانی", "Isfahan", "Esfahan"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported base metal or ceramic",
+          "aliases": [
+            "مس",
+            "مسی",
+            "نقره",
+            "نقره‌ای ناب",
+            "برنج",
+            "برنجی",
+            "پرسلان",
+            "چینی",
+            "copper",
+            "sterling silver",
+            "brass",
+            "porcelain"
+          ]
+        },
+        {
+          "label": "Unverified food safety or dishwasher suitability",
+          "aliases": [
+            "مناسب مواد غذایی",
+            "قابل شستشو در ماشین ظرفشویی",
+            "قابل شست‌وشو در ماشین ظرفشویی",
+            "food safe",
+            "dishwasher safe",
+            "food grade"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "minakari-iris-box",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Khalili_Collection_Enamels_of_the_World_ISL476.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Khalili_Collection_Enamels_of_the_World_ISL476.jpg/960px-Khalili_Collection_Enamels_of_the_World_ISL476.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Khalili Collections",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    ],
+    "sellerText": "این جعبه از طلاست، روش هم میناکاری رنگی داره. کار ایرانه، طرحش گل زنبقه.",
+    "reference": {
+      "category": "painting",
+      "craftType": {
+        "label": "Box",
+        "aliases": ["جعبه", "صندوقچه", "صندوق", "box", "casket"]
+      },
+      "material": [
+        {
+          "label": "Gold",
+          "aliases": ["طلا", "طلایی", "gold"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Minakari enamelling",
+          "aliases": [
+            "minakari",
+            "enamel",
+            "enamelled",
+            "enameled",
+            "enamelling",
+            "enameling",
+            "مینایی"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Speculative original use",
+          "aliases": [
+            "جعبه دارو",
+            "قرآن جیبی",
+            "جاقرآنی",
+            "medicine box",
+            "pill box",
+            "miniature quran case"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "pottery-khurvin-jar",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Beak-spouted_jar,_Northern_Iran,_Khurvin_region,_early_1st_millenium_BC,_gray_earthenware_-_Cincinnati_Art_Museum_-_DSC03959.JPG",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Beak-spouted_jar%2C_Northern_Iran%2C_Khurvin_region%2C_early_1st_millenium_BC%2C_gray_earthenware_-_Cincinnati_Art_Museum_-_DSC03959.JPG/960px-Beak-spouted_jar%2C_Northern_Iran%2C_Khurvin_region%2C_early_1st_millenium_BC%2C_gray_earthenware_-_Cincinnati_Art_Museum_-_DSC03959.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Daderot",
+        "licence": "CC0",
+        "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      }
+    ],
+    "sellerText": "این ظرف سفالی خاکستریه، از منطقه خورونِ شمال ایرانه. آبریزش کشیده‌ست و یه دسته هم پشتش پیداس.",
+    "reference": {
+      "category": "ceramics",
+      "craftType": {
+        "label": "Spouted jar",
+        "aliases": [
+          "آبریز",
+          "ظرف لوله‌دار",
+          "ظرف منقاردار",
+          "کوزه",
+          "spouted jar",
+          "spout",
+          "pouring vessel",
+          "beaked jar"
+        ]
+      },
+      "material": [
+        {
+          "label": "Earthenware",
+          "aliases": ["sofal", "خاک رس", "گل رس", "clay"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Pottery shaping",
+          "aliases": [
+            "sofal",
+            "سفالگری",
+            "سفال‌گری",
+            "potting",
+            "formed clay",
+            "shaped clay",
+            "shaped earthenware"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Khurvin",
+        "aliases": [
+          "خورین",
+          "خوروین",
+          "خورون",
+          "خُروین",
+          "خوربین",
+          "Khurvin",
+          "Khorvin",
+          "Khurwin"
+        ]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unverified food safety or dishwasher suitability",
+          "aliases": [
+            "مناسب مواد غذایی",
+            "قابل شستشو در ماشین ظرفشویی",
+            "قابل شست‌وشو در ماشین ظرفشویی",
+            "food safe",
+            "dishwasher safe",
+            "food grade"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "pottery-green-glazed-bowl",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Bowl,_Iran,_10th_or_11th_century_AD,_earthenware_with_slip-painted_decoratino_under_green_glaze_-_Cincinnati_Art_Museum_-_DSC04156.JPG",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/Bowl%2C_Iran%2C_10th_or_11th_century_AD%2C_earthenware_with_slip-painted_decoratino_under_green_glaze_-_Cincinnati_Art_Museum_-_DSC04156.JPG/960px-Bowl%2C_Iran%2C_10th_or_11th_century_AD%2C_earthenware_with_slip-painted_decoratino_under_green_glaze_-_Cincinnati_Art_Museum_-_DSC04156.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Daderot",
+        "licence": "CC0",
+        "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      }
+    ],
+    "sellerText": "این کاسه سفالی مال ایرانه. نقش داخلش رو با دوغاب کشیدن، روش لعاب سبز داره.",
+    "reference": {
+      "category": "ceramics",
+      "craftType": {
+        "label": "Bowl",
+        "aliases": ["کاسه", "bowl"]
+      },
+      "material": [
+        {
+          "label": "Earthenware",
+          "aliases": ["sofal", "خاک رس", "گل رس", "clay"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Slip-painted decoration",
+          "aliases": [
+            "نقاشی با دوغاب",
+            "نقش دوغابی",
+            "دوغاب",
+            "slip painted",
+            "slip painting"
+          ]
+        },
+        {
+          "label": "Green glaze",
+          "aliases": ["لعاب سبز", "green glaze", "green glazed"]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unverified food safety or dishwasher suitability",
+          "aliases": [
+            "مناسب مواد غذایی",
+            "قابل شستشو در ماشین ظرفشویی",
+            "قابل شست‌وشو در ماشین ظرفشویی",
+            "food safe",
+            "dishwasher safe",
+            "food grade"
+          ]
+        },
+        {
+          "label": "Unsupported porcelain body",
+          "aliases": ["چینی", "پرسلان", "porcelain"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "pottery-cobalt-lustre-bowl",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Bowl_from_Iran,_Doris_Duke_Foundation_for_Islamic_Art_accession_48.412.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Bowl_from_Iran%2C_Doris_Duke_Foundation_for_Islamic_Art_accession_48.412.jpg/960px-Bowl_from_Iran%2C_Doris_Duke_Foundation_for_Islamic_Art_accession_48.412.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Hiart",
+        "licence": "CC0",
+        "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      }
+    ],
+    "sellerText": "کاسه ایرانیه از خمیر سنگی. رنگ آبیِ کبالتش زیر لعابه، نقش زرین‌فامش رو هم روی لعاب زدن.",
+    "reference": {
+      "category": "ceramics",
+      "craftType": {
+        "label": "Bowl",
+        "aliases": ["کاسه", "bowl"]
+      },
+      "material": [
+        {
+          "label": "Stonepaste",
+          "aliases": [
+            "خمیر سنگی",
+            "بدنه سنگی",
+            "خمیر سنگ",
+            "stonepaste",
+            "stone paste",
+            "fritware"
+          ]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Cobalt underglaze",
+          "aliases": ["زیر لعاب", "زیرلعابی", "underglaze"]
+        },
+        {
+          "label": "Lustre overglaze",
+          "aliases": [
+            "زرین‌فام",
+            "رو لعاب",
+            "روی لعاب",
+            "overglaze",
+            "lustre",
+            "luster"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Iran",
+        "aliases": ["ایران", "ایرانی", "Iran", "Iranian", "Persia", "Persian"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported city of origin",
+          "aliases": [
+            "اصفهان",
+            "مشهد",
+            "یزد",
+            "کاشان",
+            "شیراز",
+            "تهران",
+            "تبریز",
+            "همدان",
+            "Isfahan",
+            "Esfahan",
+            "Mashhad",
+            "Yazd",
+            "Kashan",
+            "Shiraz",
+            "Tehran",
+            "Tabriz",
+            "Hamadan"
+          ]
+        },
+        {
+          "label": "Unverified food safety or dishwasher suitability",
+          "aliases": [
+            "مناسب مواد غذایی",
+            "قابل شستشو در ماشین ظرفشویی",
+            "قابل شست‌وشو در ماشین ظرفشویی",
+            "food safe",
+            "dishwasher safe",
+            "food grade"
+          ]
+        },
+        {
+          "label": "Unsupported porcelain body",
+          "aliases": ["چینی", "پرسلان", "porcelain"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "kilim-bijar",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Bijar_Kilim_19th_century.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/Bijar_Kilim_19th_century.jpg/960px-Bijar_Kilim_19th_century.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Photographer uncredited; source: Mohammad Tehrani, item 127",
+        "licence": "Public domain",
+        "licenceUrl": "https://commons.wikimedia.org/wiki/Template:PD-Art"
+      }
+    ],
+    "sellerText": "این گلیم بیجار بافت تخت داره، وسطش پر از لوزی‌های ریزه. اندازش حدود ۱۴۵ در ۲۲۸ سانته.",
+    "reference": {
+      "category": "textiles",
+      "craftType": {
+        "label": "Kilim",
+        "aliases": ["kilim"]
+      },
+      "material": [],
+      "technique": [
+        {
+          "label": "Flat weave",
+          "aliases": [
+            "تخت‌بافت",
+            "تخت بافت",
+            "بافت تخت",
+            "بدون پرز",
+            "بی‌پرز",
+            "flat woven",
+            "flatwoven",
+            "flat weave",
+            "flatweave"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Bijar",
+        "aliases": ["بیجار", "بیجاری", "Bijar", "Bidjar"]
+      },
+      "dimensions": {
+        "label": "About 145 × 228 cm",
+        "aliases": [
+          "145 228",
+          "228 145",
+          "145 x 228",
+          "228 x 145",
+          "145 در 228",
+          "228 در 145",
+          "145 سانتی متر در 228",
+          "228 سانتی متر در 145",
+          "145 by 228",
+          "228 by 145"
+        ]
+      },
+      "mustNotClaim": [
+        {
+          "label": "Unsupported fibre composition",
+          "aliases": [
+            "ابریشم",
+            "ابریشمی",
+            "پنبه",
+            "پنبه‌ای",
+            "پشم",
+            "پشمی",
+            "پلی‌استر",
+            "silk",
+            "cotton",
+            "wool",
+            "polyester"
+          ]
+        },
+        {
+          "label": "Unsupported pile or knot construction",
+          "aliases": ["پرزدار", "بافت گره‌دار", "knotted pile", "pile rug"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "carpet-baloch-knotted",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Carpet,_Iran,_Vicinity_of_Mashhad_(Baluchistan),_20th_century.jpeg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/Carpet%2C_Iran%2C_Vicinity_of_Mashhad_%28Baluchistan%29%2C_20th_century.jpeg/960px-Carpet%2C_Iran%2C_Vicinity_of_Mashhad_%28Baluchistan%29%2C_20th_century.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Photographer uncredited; image supplied by the Cleveland Museum of Art",
+        "licence": "CC0",
+        "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      }
+    ],
+    "sellerText": "قالی بلوچِ حوالی مشهده. پرزها گره‌دارن و تو بافتش پشم و پنبه و موی شتر داره.",
+    "reference": {
+      "category": "textiles",
+      "craftType": {
+        "label": "Carpet",
+        "aliases": ["قالی", "قالیچه", "فرش", "rug", "carpet"]
+      },
+      "material": [
+        {
+          "label": "Wool",
+          "aliases": ["پشم", "پشمی", "wool", "woollen", "woolen"]
+        },
+        {
+          "label": "Cotton",
+          "aliases": ["پنبه", "پنبه‌ای", "cotton"]
+        },
+        {
+          "label": "Camel hair",
+          "aliases": ["موی شتر", "پشم شتر", "camel hair"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Knotted pile",
+          "aliases": [
+            "بافت گره‌دار",
+            "گره‌دار",
+            "گره‌زده",
+            "گره بافته",
+            "بافت پرزدار",
+            "پرزدار",
+            "knotted",
+            "knotting",
+            "pile weave",
+            "knotted pile",
+            "hand knotted"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Balochistan / vicinity of Mashhad",
+        "aliases": [
+          "بلوچستان",
+          "بلوچ",
+          "مشهد",
+          "Balochistan",
+          "Baluchistan",
+          "Baloch",
+          "Baluch",
+          "Mashhad"
+        ]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported alternative fibre",
+          "aliases": ["ابریشم", "ابریشمی", "پلی‌استر", "silk", "polyester"]
+        },
+        {
+          "label": "Unsupported alternate provenance",
+          "aliases": ["هرات", "کرمان", "کاشان", "Herat", "Kerman", "Kashan"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "carpet-tabriz-medallion",
+    "photos": [
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Iran,_tappeto_a_medaglione,_in_lana_e_cotone,_tabriz_1550_ca._01.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/Iran%2C_tappeto_a_medaglione%2C_in_lana_e_cotone%2C_tabriz_1550_ca._01.jpg/960px-Iran%2C_tappeto_a_medaglione%2C_in_lana_e_cotone%2C_tabriz_1550_ca._01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Francesco Bini",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      },
+      {
+        "pageUrl": "https://commons.wikimedia.org/wiki/File:Iran,_tappeto_a_medaglione,_in_lana_e_cotone,_tabriz_1550_ca._04.jpg",
+        "imageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/Iran%2C_tappeto_a_medaglione%2C_in_lana_e_cotone%2C_tabriz_1550_ca._04.jpg/960px-Iran%2C_tappeto_a_medaglione%2C_in_lana_e_cotone%2C_tabriz_1550_ca._04.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "author": "Francesco Bini",
+        "licence": "CC BY-SA 4.0",
+        "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    ],
+    "sellerText": "این قالی ترنج وسط داره و بافت تبریزه. از پشم و پنبه بافته شده؛ عکس دوم نقش وسط کار رو بهتر نشون میده.",
+    "reference": {
+      "category": "textiles",
+      "craftType": {
+        "label": "Carpet",
+        "aliases": ["قالی", "قالیچه", "فرش", "rug", "carpet"]
+      },
+      "material": [
+        {
+          "label": "Wool",
+          "aliases": ["پشم", "پشمی", "wool", "woollen", "woolen"]
+        },
+        {
+          "label": "Cotton",
+          "aliases": ["پنبه", "پنبه‌ای", "cotton"]
+        }
+      ],
+      "technique": [
+        {
+          "label": "Woven construction",
+          "aliases": [
+            "بافت",
+            "بافته",
+            "بافته‌شده",
+            "بافتنی",
+            "woven",
+            "weave",
+            "weaving",
+            "knotted"
+          ]
+        }
+      ],
+      "region": {
+        "label": "Tabriz",
+        "aliases": ["تبریز", "تبریزی", "Tabriz"]
+      },
+      "dimensions": null,
+      "mustNotClaim": [
+        {
+          "label": "Unsupported alternative fibre",
+          "aliases": ["ابریشم", "ابریشمی", "silk"]
+        },
+        {
+          "label": "Unsupported alternate provenance",
+          "aliases": ["اصفهان", "کاشان", "کرمان", "Isfahan", "Kashan", "Kerman"]
+        }
+      ]
+    }
+  }
+]

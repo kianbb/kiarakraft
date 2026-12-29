@@ -15,3 +15,10 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Translation allowance: a listing longer than a whole day's character allowance is deferred every day. Treat it as a terminal outcome or split it.
 - Staging: payment, fulfilment and review notifications are enqueued but never drained there. Skip enqueueing in staging or record them as simulated.
 - Legacy English copy: translations written by the 2025 backfill have no `sourceHash`, so they are preserved and can go stale after a seller edits the Persian text. Mark them stale on source edits without deleting possible seller originals; handle with the Phase 4 catalog migration. Source: serious-only Codex review of PR #347 (classed P2).
+
+## Evaluation harness (from Codex review of PR #351)
+
+- Dimension scoring ignores units: "145 x 228 inches" passes against a centimetre reference. Compare measurements with units and flag conflicts.
+- Negation matching crosses sentences: "Made in Shiraz. Unknown dimensions." passes. Keep negation within the claim's sentence.
+- Preflight failures (token-count endpoint rejecting a model or key) are reported as invalid drafts. Report them separately and stop the run.
+- Treat "uncertain" attributes and self-reported uncertainty as passes in the faithfulness score (see decision 0001).

@@ -59,3 +59,8 @@ temp.txt
 /docs/credential-rotation-plan.md
 
 /docs/staging-provisioning-plan.md
+
+# Standalone listing evaluation
+/eval/node_modules/
+/eval/.cache/
+/eval/results/
