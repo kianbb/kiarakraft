@@ -72,7 +72,8 @@ export function stagingConnectionOptions(
 /** Build checks runtime+direct targets; runtime only needs its own target. */
 export async function verifyStagingDatabaseTargets(
   env: DeploymentEnvironment = process.env,
-  includeDirect = true
+  includeDirect = true,
+  verifyGrants?: (client: pg.Client) => Promise<void>
 ): Promise<void> {
   const policy = assertDeploymentPolicy(env);
   if (policy.mode !== 'staging') return;
@@ -86,6 +87,7 @@ export async function verifyStagingDatabaseTargets(
     try {
       await client.connect();
       await verifyStagingDatabaseIdentity(client, policy, target);
+      if (target === policy.databaseUrl) await verifyGrants?.(client);
     } catch {
       throw new DeploymentPolicyError(
         'Staging database identity could not be verified'

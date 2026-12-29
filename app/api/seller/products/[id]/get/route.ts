@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 // Separate route for getting a single seller product to avoid import issues in Next.js 16
 // The main /api/seller/products/[id] route has heavy imports for PUT/DELETE that break GET
 import { NextRequest, NextResponse } from 'next/server';
@@ -17,6 +18,7 @@ export async function GET(
     console.log('🔍 [API GET] Fetching product:', productId);
 
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       console.log('❌ [API GET] Unauthorized access attempt');

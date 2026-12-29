@@ -1,5 +1,6 @@
 'use server';
 
+import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
@@ -68,22 +69,29 @@ export async function uploadProductImage(formData: FormData) {
       crop: 'limit',
     });
 
-    // Get current max sort order
-    const maxSortOrder = await prisma.listingImage.findFirst({
-      where: { productId },
-      orderBy: { sortOrder: 'desc' },
-      select: { sortOrder: true },
-    });
+    const listingImage = await withImageRevision(
+      prisma,
+      productId,
+      user.sellerProfile!.id,
+      async tx => {
+        // Get current max sort order
+        const maxSortOrder = await tx.listingImage.findFirst({
+          where: { productId },
+          orderBy: { sortOrder: 'desc' },
+          select: { sortOrder: true },
+        });
 
-    // Save image record to database
-    const listingImage = await prisma.listingImage.create({
-      data: {
-        productId,
-        url: uploadResult.secure_url,
-        alt: `${product.title} image`,
-        sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
-      },
-    });
+        // Save image record to database
+        return tx.listingImage.create({
+          data: {
+            productId,
+            url: uploadResult.secure_url,
+            alt: `${product.title} image`,
+            sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
+          },
+        });
+      }
+    );
 
     // Revalidate product cache
     revalidateTag(`product-${productId}`, {});
@@ -140,7 +148,14 @@ export async function deleteProductImage(imageId: string, productId: string) {
     }
 
     // Delete from database
-    await prisma.listingImage.delete({ where: { id: imageId } });
+    await withImageRevision(
+      prisma,
+      productId,
+      user.sellerProfile!.id,
+      async tx => {
+        await tx.listingImage.delete({ where: { id: imageId, productId } });
+      }
+    );
 
     // Best-effort delete from Cloudinary
     const cloudDeleted = await deleteImageFromCloudinary(image.url);
@@ -192,17 +207,22 @@ export async function reorderProductImages(
     }
 
     // Update sort orders in transaction
-    await prisma.$transaction(async tx => {
-      for (let i = 0; i < imageIds.length; i++) {
-        await tx.listingImage.updateMany({
-          where: {
-            id: imageIds[i],
-            productId,
-          },
-          data: { sortOrder: i + 1 },
-        });
+    await withImageRevision(
+      prisma,
+      productId,
+      user.sellerProfile!.id,
+      async tx => {
+        for (let i = 0; i < imageIds.length; i++) {
+          await tx.listingImage.updateMany({
+            where: {
+              id: imageIds[i],
+              productId,
+            },
+            data: { sortOrder: i + 1 },
+          });
+        }
       }
-    });
+    );
 
     // Revalidate cache
     revalidateTag(`product-${productId}`, {});
@@ -250,10 +270,17 @@ export async function updateProductImageAlt(
     if (!img)
       return { success: false, error: 'Image not found or access denied' };
 
-    await prisma.listingImage.update({
-      where: { id: imageId },
-      data: { alt: trimmed || null },
-    });
+    await withImageRevision(
+      prisma,
+      productId,
+      user.sellerProfile!.id,
+      async tx => {
+        await tx.listingImage.update({
+          where: { id: imageId, productId },
+          data: { alt: trimmed || null },
+        });
+      }
+    );
     revalidateTag(`product-${productId}`, {});
     revalidateTag('products', {});
     return { success: true, alt: trimmed };

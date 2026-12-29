@@ -1,3 +1,4 @@
+import { scheduleJobs } from '@/lib/jobs/schedule';
 import type {
   Order,
   OrderShipping,
@@ -5,6 +6,7 @@ import type {
   PrismaClient,
 } from '@prisma/client';
 import type { OrderStatus, ShippingStatus } from './orderStatus';
+import { enqueueFulfillmentNotification } from './jobs/notification-enqueue';
 
 type OrderState = Pick<Order, 'id' | 'status' | 'createdAt' | 'updatedAt'>;
 type ShippingChange = {
@@ -106,7 +108,7 @@ export async function updateOrderFulfillment(
   status: OrderStatus,
   actor: ShippingChange['actor']
 ) {
-  return db.$transaction(async tx => {
+  const result = await db.$transaction(async tx => {
     const order = await lockFulfillmentOrder(tx, observed.id);
     if (!order || order.status !== observed.status) {
       throw new FulfillmentConflict('Order status changed; refresh and retry');
@@ -138,11 +140,12 @@ export async function updateOrderFulfillment(
             occurredAt: updated.updatedAt,
           })
         : shipping;
-    return {
-      order: updated,
-      shipment,
-      notification:
-        fulfillmentStatus && shipping?.status !== status ? status : null,
-    };
+    const notify = fulfillmentStatus && shipping?.status !== status;
+    if (notify) {
+      await enqueueFulfillmentNotification(tx, updated.id, status);
+    }
+    return { order: updated, shipment, notify };
   });
+  if (result.notify) scheduleJobs();
+  return { order: result.order, shipment: result.shipment };
 }

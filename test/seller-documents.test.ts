@@ -592,6 +592,7 @@ async function main() {
         'app/api/admin/sellers/[id]/documents/[documentId]/route.ts',
         {
           'next/server': { NextResponse: { json } },
+          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
           '@/lib/auth': {
             auth: async () =>
               role ? { user: { email: 'synthetic@example.invalid' } } : null,
@@ -686,6 +687,7 @@ async function main() {
         'app/api/seller/documents/upload/route.ts',
         {
           'next/server': { NextResponse: { json } },
+          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
           '@/lib/auth': {
             auth: async () =>
               mode === 'anonymous'
@@ -792,6 +794,7 @@ async function main() {
       'app/api/admin/sellers/[id]/documents/route.ts',
       {
         'next/server': { NextResponse: { json } },
+        '@/lib/jobs/schedule': { scheduleDueJobs() {} },
         '@/lib/auth': {
           auth: async () => ({ user: { email: 'synthetic@example.invalid' } }),
         },
@@ -845,6 +848,7 @@ async function main() {
         'app/api/admin/sellers/[id]/documents/route.ts',
         {
           'next/server': { NextResponse: { json } },
+          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
           '@/lib/auth': {
             auth: async () =>
               role
@@ -894,6 +898,7 @@ async function main() {
         'app/api/seller/onboarding/complete/route.ts',
         {
           'next/server': { NextResponse: { json } },
+          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
           '@/lib/auth': {
             auth: async () => ({
               user: { email: 'synthetic@example.invalid' },
@@ -1071,6 +1076,7 @@ async function main() {
       'app/api/seller/profile/route.ts',
       {
         'next/server': { NextResponse: { json } },
+        '@/lib/jobs/schedule': { scheduleDueJobs() {} },
         '@/lib/auth': {
           auth: async () => ({
             user: { email: profileUser.email, role: 'SELLER' },

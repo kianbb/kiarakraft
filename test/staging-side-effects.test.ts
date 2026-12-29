@@ -188,6 +188,7 @@ function email(
 
 function notifications(env: Env) {
   const calls = { vapid: 0, push: 0, email: 0, reads: 0, subscription: 0 };
+  const content = { email: '', push: '' };
   const loadedModule = load<{
     sendNotification: (
       notification: object,
@@ -227,7 +228,8 @@ function notifications(env: Env) {
       },
     },
     '@/lib/email': {
-      sendEmail: async () => {
+      sendEmail: async ({ html }: { html: string }) => {
+        content.email = html;
         calls.email++;
         return { success: true };
       },
@@ -238,7 +240,8 @@ function notifications(env: Env) {
         setVapidDetails: () => {
           calls.vapid++;
         },
-        sendNotification: async () => {
+        sendNotification: async (_subscription: unknown, payload: string) => {
+          content.push = JSON.parse(payload).body;
           calls.push++;
         },
       },
@@ -251,7 +254,7 @@ function notifications(env: Env) {
       checkNotificationRateLimit: () => ({ allowed: true }),
     },
   });
-  return { module: loadedModule, calls };
+  return { module: loadedModule, calls, content };
 }
 
 async function identityRoute(filename: string, env: Env) {
@@ -266,6 +269,7 @@ async function identityRoute(filename: string, env: Env) {
         }),
       },
     },
+    '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
       auth: async () => {
         calls.auth++;
@@ -770,6 +774,26 @@ async function run() {
     true
   );
   assert.equal(normalPush.calls.push, 1);
+  // These confirmations can arrive after shipment or delivery.
+  for (const [locale, type, email, push] of [
+    ['en', 'order_paid', /received your payment/, /was confirmed/],
+    ['fa', 'order_paid', /پرداخت سفارش شما با موفقیت انجام شد/, /تأیید شد/],
+    ['en', 'order_shipped', /order was shipped/, /order was shipped/],
+    ['fa', 'order_shipped', /ارسال شد/, /ارسال شد/],
+  ] as const) {
+    const results = await normalPush.module.sendNotification({
+      ...notice,
+      type,
+      data: { ...notice.data, locale },
+    });
+    assert.ok(results.every(result => result.success));
+    assert.match(normalPush.content.email, email);
+    assert.match(normalPush.content.push, push);
+    assert.doesNotMatch(
+      normalPush.content.email + normalPush.content.push,
+      /being prepared|being processed|when your order ships|typically arrive|در حال پردازش|مطلع خواهید شد|روز کاری/i
+    );
+  }
   const normalPage = await rendering({ ...accidentalKeys });
   assert.equal(normalPage.elementTypes.has('TelemetrySpeed'), true);
   assert.equal(normalPage.elementTypes.has('TelemetryAnalytics'), true);

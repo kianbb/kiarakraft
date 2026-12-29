@@ -1,3 +1,4 @@
+import { verifyJobGrants } from './runtime-grants.mjs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,8 +35,9 @@ async function main() {
   // Preflight precedes Prisma generation and all Next static/metadata reads.
   const policy = assertDeploymentPolicy();
   if (policy.mode === 'production')
-    await verifyProductionDatabaseTarget(policy);
-  if (policy.mode === 'staging') await verifyStagingDatabaseTargets();
+    await verifyProductionDatabaseTarget(policy, verifyJobGrants);
+  if (policy.mode === 'staging')
+    await verifyStagingDatabaseTargets(process.env, true, verifyJobGrants);
   if (process.argv.includes('--preflight-only')) return;
   // Explicit child values also take precedence over conventional dotenv files.
   const env = { ...process.env };

@@ -1,3 +1,5 @@
+import { scheduleJobs } from '@/lib/jobs/schedule';
+import { reviseProductImages } from './jobs/product-enqueue';
 import type { PrismaClient } from '@prisma/client';
 
 export class ImageOrderError extends Error {
@@ -13,7 +15,8 @@ export class ImageOrderError extends Error {
 export async function reorderProductImages(
   database: Pick<PrismaClient, '$transaction'>,
   productId: string,
-  order: unknown
+  order: unknown,
+  sellerId: string
 ) {
   if (
     !Array.isArray(order) ||
@@ -35,7 +38,7 @@ export async function reorderProductImages(
     throw new ImageOrderError('Invalid image order', 400);
   }
   const updates = order as Array<{ id: string; sortOrder: number }>;
-  await database.$transaction(async tx => {
+  const queued = await database.$transaction(async tx => {
     const images = await tx.listingImage.findMany({
       where: { productId, id: { in: updates.map(item => item.id) } },
       select: { id: true },
@@ -43,11 +46,14 @@ export async function reorderProductImages(
     if (images.length !== updates.length) {
       throw new ImageOrderError('Image not found in this product', 404);
     }
+    const requeued = await reviseProductImages(tx, productId, sellerId);
     for (const item of updates) {
       await tx.listingImage.update({
         where: { id: item.id, productId },
         data: { sortOrder: item.sortOrder },
       });
     }
+    return requeued;
   });
+  if (queued) scheduleJobs();
 }
