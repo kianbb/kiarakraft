@@ -66,7 +66,7 @@ async function checkGrants(runtime) {
       }
     }
   }
-  assert.equal(checked, 189);
+  assert.equal(checked, 196);
 }
 
 async function verifyFixtureCommerce(runtime, id) {
@@ -310,6 +310,37 @@ async function verifyJobWriters(guarded) {
           (await tx.order.findUniqueOrThrow({ where: { id: orderId } })).status,
           'PAID'
         );
+        // The same order has an admin capture and a buyer placement. Only
+        // the buyer's own activity and the approved fields can be exported.
+        const account = loadRoute('app/api/account/data/export/route.ts', {
+          ...dependencies,
+          '@/lib/db': { db: tx },
+          '@/lib/auth': {
+            auth: async () => ({
+              user: { id: 'kk_local_buyer', role: 'BUYER' },
+            }),
+          },
+          '@/lib/order-read': library('order-read'),
+          '@/lib/seller-profile-read': library('seller-profile-read'),
+        });
+        const download = await account.GET();
+        assert.equal(download.status, 200);
+        const activity = (await download.json()).events;
+        const forOrder = activity.filter(event => event.orderId === orderId);
+        assert.equal(forOrder.length, 1);
+        assert.equal(forOrder[0].type, 'ORDER_PLACED');
+        assert.deepEqual(Object.keys(forOrder[0]).sort(), [
+          'locale',
+          'occurredAt',
+          'orderId',
+          'productId',
+          'type',
+        ]);
+        assert.equal(
+          activity.some(event => event.productId === listingId),
+          false
+        );
+
         const done = async () => ({});
         assert.equal(
           await tx.event.count({
@@ -352,15 +383,24 @@ async function verifyJobWriters(guarded) {
         });
         assert.equal(removed.count, 4);
 
-        const { recordEvent } = dependencies['@/lib/events'];
-        const expired = new Date(Date.now() - 181 * 86_400_000);
+        const { recordProductView } = dependencies['@/lib/events'];
+        await tx.productViewDaily.create({
+          data: { productId: listingId, day: new Date('1999-01-01'), count: 5 },
+        });
         const productView = {
-          type: 'PRODUCT_VIEWED',
           productId: listingId,
-          actorRole: 'BUYER',
+          locale: 'fa',
+          sessionId: randomUUID(),
         };
-        await recordEvent(tx, { ...productView, occurredAt: expired });
-        await recordEvent(tx, productView);
+        assert.equal(await recordProductView(tx, productView), true);
+        assert.equal(await recordProductView(tx, productView), false);
+        assert.equal(
+          await recordProductView(tx, {
+            ...productView,
+            sessionId: randomUUID(),
+          }),
+          true
+        );
         const cronSecret = 'synthetic-release-cron';
         const sweep = loadRoute(
           'lib/jobs/http.ts',
@@ -378,17 +418,12 @@ async function verifyJobWriters(guarded) {
         );
         assert.equal(daily.status, 200);
         assert.ok((await daily.json()).deletedProductViews >= 1);
-        assert.equal(
-          await tx.event.count({
-            where: { productId: listingId, occurredAt: expired },
+        assert.deepEqual(
+          await tx.productViewDaily.findMany({
+            where: { productId: listingId },
+            select: { count: true },
           }),
-          0
-        );
-        assert.equal(
-          await tx.event.count({
-            where: { type: 'PRODUCT_VIEWED', productId: listingId },
-          }),
-          1
+          [{ count: 2 }]
         );
         throw rollback;
       },
@@ -397,6 +432,10 @@ async function verifyJobWriters(guarded) {
     error => error === rollback
   );
   assert.equal(await guarded.product.count({ where: { id: listingId } }), 0);
+  assert.equal(
+    await guarded.productViewDaily.count({ where: { productId: listingId } }),
+    0
+  );
   assert.equal(await guarded.order.count({ where: { id: orderId } }), 0);
   assert.equal(
     await guarded.event.count({
@@ -512,10 +551,19 @@ async function main() {
       { name: 'EventActorRole' },
       { name: 'EventType' },
     ]);
-    await owner.query(`REVOKE DELETE ON TABLE ${table('Event')} FROM ${role}`);
+    await owner.query(`REVOKE INSERT ON TABLE ${table('Event')} FROM ${role}`);
     await assert.rejects(
       verifyRuntimeGrants(runtime),
       /Missing runtime event privileges/
+    );
+    await owner.query(grantSql);
+    await verifyRuntimeGrants(runtime);
+    await owner.query(
+      `REVOKE UPDATE ON TABLE ${table('ProductViewDaily')} FROM ${role}`
+    );
+    await assert.rejects(
+      verifyRuntimeGrants(runtime),
+      /Missing runtime product view privileges/
     );
     await owner.query(grantSql);
     await verifyRuntimeGrants(runtime);
@@ -526,6 +574,7 @@ async function main() {
       'SELECT id FROM public._prisma_migrations LIMIT 0',
       'DELETE FROM public."AuditLog" WHERE false',
       'UPDATE public."FxRate" SET rate = 1 WHERE false',
+      'DELETE FROM public."Event" WHERE false',
       `UPDATE public."Event" SET locale = 'en' WHERE false`,
       `CREATE TABLE ${table(roleName)} (id text)`,
       `SET ROLE ${pg.escapeIdentifier(decodeURIComponent(target.username))}`,
@@ -573,5 +622,5 @@ async function main() {
 
 await main();
 console.log(
-  'Restricted login, 189 table privilege checks, listing and order events, offline capture, job batch, daily view retention, denials and rollback passed.'
+  'Restricted login, 196 table privilege checks, listing and order events, offline capture, job batch, daily view retention, denials and rollback passed.'
 );

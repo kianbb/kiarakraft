@@ -70,7 +70,8 @@ export function isProductViewBot(userAgent: string | null) {
 }
 
 const viewWindowPrefix = 'events:view:';
-const viewRetentionMs = 180 * 24 * 60 * 60 * 1_000;
+// One hour of ingress (120/minute) plus headroom for window boundaries.
+export const maxProductViewWindows = 8192;
 
 export function productViewWindowKey(productId: string, sessionId: string) {
   const digest = createHash('sha256')
@@ -80,43 +81,46 @@ export function productViewWindowKey(productId: string, sessionId: string) {
 }
 
 export async function recordProductView(
-  tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'event'>,
-  view: z.output<typeof productViewSchema> & { sellerId: string }
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>,
+  view: z.output<typeof productViewSchema>
 ) {
   const identifier = productViewWindowKey(view.productId, view.sessionId);
-  // Competing requests recheck the expiry under the unique identifier lock.
-  const [reserved] = await tx.$queryRaw<{ occurredAt: Date }[]>`
-    WITH clock AS (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS utc)
-    INSERT INTO "RateLimit" ("id", "identifier", "count", "resetTime", "createdAt", "updatedAt")
-    SELECT ${randomUUID()}, ${identifier}, 1, utc + INTERVAL '1 hour', utc, utc FROM clock
-    ON CONFLICT ("identifier") DO UPDATE
-      SET "resetTime" = EXCLUDED."resetTime", "updatedAt" = EXCLUDED."updatedAt"
-      WHERE "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
-    RETURNING "updatedAt" AS "occurredAt"
+  // Serialize just the view reservations. At READ COMMITTED the next statement
+  // sees the preceding writer's commit, even across application instances.
+  await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(73104825)`;
+  await tx.$executeRaw`
+    DELETE FROM "RateLimit"
+    WHERE "identifier" LIKE ${viewWindowPrefix + '%'}
+      AND "resetTime" <= statement_timestamp() AT TIME ZONE 'UTC'
   `;
-  if (!reserved) return false;
 
-  await recordEvent(tx, {
-    type: 'PRODUCT_VIEWED',
-    occurredAt: reserved.occurredAt,
-    actorRole: 'BUYER',
-    productId: view.productId,
-    sellerId: view.sellerId,
-    locale: view.locale,
-  });
-  return true;
+  // Never evict a live window. A duplicate or full budget yields no input
+  // for the daily upsert. Both the day and expiry use the same UTC clock.
+  const inserted = await tx.$executeRaw`
+    WITH clock AS (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS utc),
+    reserved AS (
+      INSERT INTO "RateLimit" ("id", "identifier", "count", "resetTime", "createdAt", "updatedAt")
+      SELECT ${randomUUID()}, ${identifier}, 1, utc + INTERVAL '1 hour', utc, utc FROM clock
+      WHERE (SELECT count(*) FROM "RateLimit" WHERE "identifier" LIKE ${viewWindowPrefix + '%'}) < ${maxProductViewWindows}
+      ON CONFLICT ("identifier") DO NOTHING
+      RETURNING "updatedAt"
+    )
+    INSERT INTO "ProductViewDaily" ("productId", "day", "count")
+    SELECT ${view.productId}, "updatedAt"::date, 1 FROM reserved
+    ON CONFLICT ("productId", "day") DO UPDATE
+      SET "count" = "ProductViewDaily"."count" + 1
+  `;
+  return inserted === 1;
 }
 
 export async function deleteExpiredProductViews(
-  tx: Pick<Prisma.TransactionClient, 'event' | 'rateLimit'>,
+  tx: Pick<Prisma.TransactionClient, '$executeRaw' | 'rateLimit'>,
   now = new Date()
 ) {
-  const { count } = await tx.event.deleteMany({
-    where: {
-      type: 'PRODUCT_VIEWED',
-      occurredAt: { lt: new Date(now.getTime() - viewRetentionMs) },
-    },
-  });
+  const count = await tx.$executeRaw`
+    DELETE FROM "ProductViewDaily"
+    WHERE "day" < ${now.toISOString().slice(0, 10)}::date - INTERVAL '2 years'
+  `;
   await tx.rateLimit.deleteMany({
     where: {
       identifier: { startsWith: viewWindowPrefix },
@@ -142,6 +146,7 @@ export async function getEventMetrics(
   const [row] = await db.$queryRaw<
     {
       counts: Partial<Record<EventType, number>>;
+      views: number;
       medianListingPublishMs: number | null;
     }[]
   >`
@@ -174,13 +179,19 @@ export async function getEventMetrics(
       COALESCE((SELECT jsonb_object_agg("type", total) FROM (
         SELECT "type", count(*) AS total FROM range_events GROUP BY "type"
       ) AS grouped), '{}'::jsonb) AS counts,
+      -- Attribute the entire UTC day to its midnight for sub-day ranges.
+      (SELECT COALESCE(sum("count"), 0)::double precision FROM "ProductViewDaily"
+       WHERE "day" >= ${from}::timestamp AND "day" < ${to}::timestamp) AS views,
       (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY milliseconds)
        FROM durations) AS "medianListingPublishMs"
   `;
   return {
-    counts: Object.fromEntries(
-      Object.values(EventType).map(type => [type, row.counts[type] ?? 0])
-    ) as Record<EventType, number>,
+    counts: {
+      ...Object.fromEntries(
+        Object.values(EventType).map(type => [type, row.counts[type] ?? 0])
+      ),
+      PRODUCT_VIEWED: row.views,
+    },
     medianListingPublishMs: row.medianListingPublishMs,
   };
 }

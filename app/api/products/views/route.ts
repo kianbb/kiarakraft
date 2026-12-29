@@ -13,12 +13,31 @@ import {
   withAtomicRateLimit,
 } from '@/lib/rateLimit-atomic';
 
+// A small per-instance burst allowance protects the pool before the shared
+// database limiter runs. No per-client state, timers or background cleanup.
+const burst = 12;
+const requestsPerMinute = 120;
+let tokens = burst;
+let lastRefill = performance.now();
+
+function takeToken() {
+  const now = performance.now();
+  tokens = Math.min(
+    burst,
+    tokens + ((now - lastRefill) * requestsPerMinute) / 60_000
+  );
+  lastRefill = now;
+  if (tokens < 1) return false;
+  tokens--;
+  return true;
+}
+
 // The whole route shares a budget. Session IDs and network headers cannot
 // create additional ingress buckets.
 const queueView = withAtomicRateLimit(
   createAtomicRateLimiter({
     windowMs: 60_000,
-    maxRequests: 120,
+    maxRequests: requestsPerMinute,
     keyGenerator: () => 'events:view-ingress',
     failClosed: true,
   }),
@@ -28,13 +47,9 @@ const queueView = withAtomicRateLimit(
         await prisma.$transaction(async tx => {
           const product = await tx.product.findFirst({
             where: { id: view.productId, ...publicProductWhere },
-            select: { sellerId: true },
+            select: { id: true },
           });
-          if (product)
-            await recordProductView(tx, {
-              ...view,
-              sellerId: product.sellerId,
-            });
+          if (product) await recordProductView(tx, view);
         });
       } catch {
         console.error('Failed to record product view');
@@ -54,6 +69,12 @@ export async function POST(request: Request) {
 
   try {
     const view = await readJsonInput(request, productViewSchema, 512);
+    if (!takeToken()) {
+      return new Response(null, {
+        status: 429,
+        headers: { 'Retry-After': '1', 'X-RateLimit-Remaining': '0' },
+      });
+    }
     return await queueView(request, view);
   } catch (error) {
     if (error instanceof JsonInputError) {

@@ -466,7 +466,6 @@ enum EventType {
   LISTING_APPROVED
   LISTING_REJECTED
   LISTING_PUBLISHED
-  PRODUCT_VIEWED
   ORDER_PLACED
   PAYMENT_CONFIRMED
   ORDER_SHIPPED
@@ -493,6 +492,16 @@ model Event {
   properties Json           @default("{}")
   locale     String?
 
+  @@index([actorId, occurredAt])
   @@index([type, occurredAt])
   @@index([productId])
+}
+
+model ProductViewDaily {
+  productId String
+  day       DateTime @db.Date
+  count     Int      @default(1)
+
+  @@id([productId, day])
+  @@index([day])
 }

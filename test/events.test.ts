@@ -45,6 +45,7 @@ for (const key of [
 for (const invalid of [
   { actorId: 'seller@example.invalid' },
   { type: 'UNKNOWN' },
+  { type: 'PRODUCT_VIEWED' },
   { actorRole: 'OPERATOR' },
   { occurredAt: '2026-12-29T00:00:00Z' },
   { locale: 'ar' },

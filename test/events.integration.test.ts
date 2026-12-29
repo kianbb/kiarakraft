@@ -25,7 +25,15 @@ async function run() {
     events.productViewWindowKey(secondProductId, sessionId),
   ];
   const where = { productId: { startsWith: prefix } };
-  const viewWhere = { productId, type: 'PRODUCT_VIEWED' } as const;
+  const viewCount = async (id = productId) =>
+    (
+      await prisma.productViewDaily.aggregate({
+        where: { productId: id },
+        _sum: { count: true },
+      })
+    )._sum.count ?? 0;
+  const fillerPrefix = 'events:view:' + prefix;
+
   try {
     const createListing = (id: string) =>
       prisma.$transaction(async tx => {
@@ -73,6 +81,8 @@ async function run() {
     });
     assert.ok(Math.abs(created.occurredAt.getTime() - Date.now()) < 10_000);
 
+    let clock = 0;
+    let limiterCalls = 0;
     const callbacks: Array<() => Promise<void>> = [];
     const view = loadRoute<typeof import('../app/api/products/views/route')>(
       'app/api/products/views/route.ts',
@@ -105,14 +115,18 @@ async function run() {
                 'events:view-ingress'
               );
             }
-            return atomicRateLimit.createAtomicRateLimiter({
+            const admit = atomicRateLimit.createAtomicRateLimiter({
               ...config,
               keyGenerator: () => ingressKey,
             });
+            return (request: Request) => {
+              limiterCalls++;
+              return admit(request);
+            };
           },
         },
       },
-      { globals: { Response } }
+      { globals: { Response, performance: { now: () => clock } } }
     );
     const beacon = (
       body: object,
@@ -131,7 +145,7 @@ async function run() {
           body: JSON.stringify(body),
         })
       );
-    const firstView = { productId, sessionId, locale: 'fa' };
+    const firstView = { productId, sessionId, locale: 'fa' } as const;
     assert.equal((await beacon(firstView, 'Googlebot')).status, 204);
     assert.equal(
       (await beacon(firstView, undefined, 'cross-site')).status,
@@ -144,20 +158,24 @@ async function run() {
     assert.equal(callbacks.length, 0);
     assert.equal((await beacon(firstView)).status, 204);
     assert.equal((await beacon({ ...firstView, locale: 'en' })).status, 204);
-    assert.equal(await prisma.event.count({ where: viewWhere }), 0);
+    assert.equal(await viewCount(), 0);
     await Promise.all(callbacks.splice(0).map(callback => callback()));
-    assert.equal(await prisma.event.count({ where: viewWhere }), 1);
+    assert.equal(await viewCount(), 1);
 
-    const first = await prisma.event.findFirstOrThrow({ where: viewWhere });
-    assert.equal(first.actorId, null);
-    assert.deepEqual(first.properties, {});
-    assert.equal(first.sellerId, sellerId);
+    assert.equal(await prisma.event.count({ where: { productId } }), 1);
+    const first = await prisma.productViewDaily.findFirstOrThrow({
+      where: { productId },
+    });
     const window = await prisma.rateLimit.findUniqueOrThrow({
       where: { identifier: firstViewKey },
     });
     assert.equal(
-      window.resetTime.getTime() - first.occurredAt.getTime(),
+      window.resetTime.getTime() - window.updatedAt.getTime(),
       3_600_000
+    );
+    assert.equal(
+      first.day.toISOString().slice(0, 10),
+      window.updatedAt.toISOString().slice(0, 10)
     );
 
     assert.equal(
@@ -173,16 +191,12 @@ async function run() {
       204
     );
     await Promise.all(callbacks.splice(0).map(callback => callback()));
-    assert.equal(await prisma.event.count({ where: viewWhere }), 2);
+    assert.equal(await viewCount(), 2);
+    assert.equal(await viewCount(secondProductId), 1);
+    assert.equal(await viewCount(rolledBackId), 0);
     assert.equal(
-      await prisma.event.count({
-        where: { productId: secondProductId, type: 'PRODUCT_VIEWED' },
-      }),
+      await prisma.productViewDaily.count({ where: { productId } }),
       1
-    );
-    assert.equal(
-      await prisma.event.count({ where: { productId: rolledBackId } }),
-      0
     );
 
     await prisma.rateLimit.update({
@@ -191,7 +205,7 @@ async function run() {
     });
     assert.equal((await beacon(firstView)).status, 204);
     await callbacks.shift()?.();
-    assert.equal(await prisma.event.count({ where: viewWhere }), 3);
+    assert.equal(await viewCount(), 3);
 
     // Different session UUIDs still compete for the last route-wide slot.
     await prisma.rateLimit.update({
@@ -218,7 +232,7 @@ async function run() {
       }),
       1
     );
-    assert.equal(await prisma.event.count({ where: viewWhere }), 4);
+    assert.equal(await viewCount(), 4);
 
     await prisma.rateLimit.update({
       where: { identifier: ingressKey },
@@ -231,26 +245,90 @@ async function run() {
       String(ingressLimit - 1)
     );
     await callbacks.shift()?.();
-    assert.equal(await prisma.event.count({ where: viewWhere }), 4);
+    assert.equal(await viewCount(), 4);
 
-    const expired = new Date('1999-01-01T00:00:00Z');
-    const cutoff = new Date(expired.getTime() + 1);
-    const now = new Date(cutoff.getTime() + 180 * 86_400_000);
+    // Start with a full instance bucket. Excess requests must reach
+    // neither the shared limiter nor the after-response queue.
+    clock += 60_000;
+    limiterCalls = 0;
+    const flood = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        beacon({ ...firstView, sessionId: randomUUID() })
+      )
+    );
+    assert.equal(flood.filter(response => response.status === 204).length, 12);
+    assert.equal(flood.filter(response => response.status === 429).length, 8);
+    assert.equal(limiterCalls, 12);
+    assert.equal(callbacks.length, 12);
+    clock += 499;
+    assert.equal((await beacon(firstView)).status, 429);
+    assert.equal(limiterCalls, 12);
+    clock += 1;
+    assert.equal((await beacon(firstView)).status, 204);
+    assert.equal(limiterCalls, 13);
+    callbacks.length = 0;
+
+    // Race two unique sessions for the last storage slot, then free one
+    // expired key without waiting for cron. Never evict a live key.
+    const open =
+      events.maxProductViewWindows -
+      1 -
+      (await prisma.rateLimit.count({
+        where: {
+          identifier: { startsWith: 'events:view:' },
+          resetTime: { gt: new Date() },
+        },
+      }));
+    await prisma.$executeRaw`
+      INSERT INTO "RateLimit" ("id","identifier","resetTime","updatedAt")
+      SELECT ${prefix} || i, ${fillerPrefix} || i,
+        (now() AT TIME ZONE 'UTC') + INTERVAL '1 hour', now() AT TIME ZONE 'UTC'
+      FROM generate_series(1, ${open}::integer) AS i
+    `;
+    const extra = [randomUUID(), randomUUID()];
+    keys.push(
+      ...extra.map(session => events.productViewWindowKey(productId, session))
+    );
+    const reserve = (session: string) =>
+      prisma.$transaction(tx =>
+        events.recordProductView(tx, { ...firstView, sessionId: session })
+      );
+    const admitted = await Promise.all(extra.map(reserve));
+    assert.deepEqual(admitted.sort(), [false, true]);
+    assert.equal(await viewCount(), 5);
+    const keyCount = () =>
+      prisma.rateLimit.count({
+        where: { identifier: { startsWith: 'events:view:' } },
+      });
+    assert.equal(await keyCount(), events.maxProductViewWindows);
+    await prisma.rateLimit.update({
+      where: { identifier: fillerPrefix + '1' },
+      data: { resetTime: new Date(0) },
+    });
+    assert.equal(await reserve(sessionId), false);
+    assert.equal(await keyCount(), events.maxProductViewWindows - 1);
+    assert.equal(
+      (await Promise.all(extra.map(reserve))).filter(Boolean).length,
+      1
+    );
+    assert.equal(await viewCount(), 6);
+    assert.equal(await keyCount(), events.maxProductViewWindows);
+
+    const expired = new Date('1999-02-27T00:00:00Z');
+    const cutoff = new Date('1999-02-28T00:00:00Z');
+    const now = new Date('2001-02-28T23:59:59Z');
     const retained = new Error('roll back retention fixtures and sweep');
     await assert.rejects(
       prisma.$transaction(async tx => {
-        for (const [type, occurredAt] of [
-          ['PRODUCT_VIEWED', expired],
-          ['PRODUCT_VIEWED', cutoff],
-          ['ORDER_PLACED', expired],
-        ] as const) {
-          await events.recordEvent(tx, {
-            type,
-            actorRole: 'BUYER',
-            productId,
-            occurredAt,
-          });
-        }
+        await tx.productViewDaily.createMany({
+          data: [expired, cutoff].map(day => ({ productId, day, count: 12 })),
+        });
+        await events.recordEvent(tx, {
+          type: 'ORDER_PLACED',
+          actorRole: 'BUYER',
+          productId,
+          occurredAt: expired,
+        });
         await tx.rateLimit.update({
           where: {
             identifier: firstViewKey,
@@ -267,13 +345,15 @@ async function run() {
           0
         );
         assert.equal(
-          await tx.event.count({
-            where: { ...viewWhere, occurredAt: expired },
+          await tx.productViewDaily.count({
+            where: { productId, day: expired },
           }),
           0
         );
         assert.equal(
-          await tx.event.count({ where: { ...viewWhere, occurredAt: cutoff } }),
+          await tx.productViewDaily.count({
+            where: { productId, day: cutoff },
+          }),
           1
         );
         assert.equal(
@@ -336,6 +416,14 @@ async function run() {
       });
     }
 
+    await prisma.productViewDaily.createMany({
+      data: [
+        { productId, day: new Date('2097-12-01'), count: 11 },
+        { productId, day: new Date(from), count: 3 },
+        { productId: secondProductId, day: new Date(from), count: 7 },
+        { productId, day: new Date(to), count: 14 },
+      ],
+    });
     let role = 'BUYER';
     const metrics = loadRoute<typeof import('../app/api/admin/metrics/route')>(
       'app/api/admin/metrics/route.ts',
@@ -364,7 +452,7 @@ async function run() {
         LISTING_APPROVED: 0,
         LISTING_REJECTED: 0,
         LISTING_PUBLISHED: 5,
-        PRODUCT_VIEWED: 0,
+        PRODUCT_VIEWED: 10,
         ORDER_PLACED: 0,
         PAYMENT_CONFIRMED: 0,
         ORDER_SHIPPED: 0,
@@ -388,13 +476,34 @@ async function run() {
         .medianListingPublishMs,
       null
     );
+    assert.equal(
+      (await (await read('from=2097-12-04&to=2097-12-05')).json()).counts
+        .PRODUCT_VIEWED,
+      0
+    );
+    assert.equal(
+      (
+        await (
+          await read('from=2097-12-02T12:00:00Z&to=2097-12-03T12:00:00Z')
+        ).json()
+      ).counts.PRODUCT_VIEWED,
+      14
+    );
     console.log(
       'PostgreSQL event commit and rollback, view admission and de-duplication, retention and admin metrics passed'
     );
   } finally {
+    await prisma.productViewDaily.deleteMany({ where });
     await prisma.event.deleteMany({ where });
     await prisma.product.deleteMany({ where: { id: { startsWith: prefix } } });
-    await prisma.rateLimit.deleteMany({ where: { identifier: { in: keys } } });
+    await prisma.rateLimit.deleteMany({
+      where: {
+        OR: [
+          { identifier: { in: keys } },
+          { identifier: { startsWith: fillerPrefix } },
+        ],
+      },
+    });
     await prisma.$disconnect();
   }
 }
