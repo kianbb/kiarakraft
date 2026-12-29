@@ -84,6 +84,24 @@ Agreement between agents is not evidence. Re-run results are.
 - **Local resources.** Check free disk space before builds (`df -h`); keep at least 10 GB free. Remove merged worktrees (run `npm run db:local:stop` in a worktree before removing it, so its PostgreSQL does not keep running), and clear the npm cache when space is low.
 - **Cloud trial.** Try `codex exec --cloud` on one self-contained task once a cloud environment with PostgreSQL and Chromium is configured, to see whether Codex can then run its own checks.
 
+### Workflow review (29 December 2026, evening)
+
+First regular review, after 16 merged PRs.
+
+What works: the audit and review steps caught real money, privacy and order-journey bugs before merge, and small PRs passed review at once. What does not: PRs of 84 to 115 files needed up to six review rounds and over three hours; one Codex session ran 15 times on one task; nearly all work was foundations the owner could not see; and the first design was shown mostly in English with blurred placeholder images.
+
+Changes:
+
+- **Size is checked before launch.** A brief that expects more than about 15 files is split first. If a running task passes 25, stop and split it, except for mechanical changes.
+- **Fresh session after three rounds.** Start a new Codex session with a short brief and the current diff instead of resuming again.
+- **A bug class gets one rule.** When a second finding repeats a pattern, move the rule into one shared function instead of patching each place.
+- **Visible work alongside foundations.** While foundation work runs, one of the parallel tasks is something the owner can look at.
+- **Show design in Persian first,** with real or openly licensed images and the KK logo, before building pages.
+- **Scan every commit.** Run the staged secret scan before every commit, including work in progress. Do not use `--no-verify`.
+- **Checks in parallel.** Run checks that do not share a database or port at the same time. Run the browser suite when no build is running, because load causes false time-outs.
+- **Live checkpoint.** Claude keeps one checkpoint note in its project memory, updated at every step change: what is running, the exact next step, and what waits on the owner. After a context compaction or restart, Claude reads it and checks it against git and the open PRs before acting. Briefs and saved review results stay with each task.
+- **Regular review.** Repeat this review at the end of each phase or after about five merged PRs, whichever comes first, and report it to the owner. Compare files per PR, review rounds, time to merge, and visible progress with the numbers above.
+
 ### Models
 
 | Work                                                                                   | Codex model     | Effort |
