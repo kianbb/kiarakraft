@@ -180,6 +180,7 @@ function entryPoints(
     };
   }
   const dependencies = {
+    '@/lib/log': { log: { error() {} } },
     'next/server': {
       NextResponse: {
         json: (data: unknown, options?: { status: number }) =>

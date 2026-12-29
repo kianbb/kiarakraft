@@ -390,6 +390,12 @@ async function run() {
         captureMessage: (_message: string, context: unknown) =>
           reports.push(context),
       },
+      '@/lib/log': {
+        log: {
+          error: (event: string, fields: unknown) =>
+            logs.push({ event, fields }),
+        },
+      },
       '@/lib/progress-messages': progress,
       './registry': registry,
       './handlers': { handlers },
@@ -412,9 +418,6 @@ async function run() {
         AbortController,
         setTimeout,
         clearTimeout,
-        process: {
-          stderr: { write: (line: string) => logs.push(JSON.parse(line)) },
-        },
       },
     }
   );
@@ -433,7 +436,9 @@ async function run() {
     }
   );
   const tags = { jobId: 'invalid', jobType: 'PRODUCT_ASSESSMENT' };
-  assert.deepEqual(logs, [{ event: 'job_failed', ...tags }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(logs)), [
+    { event: 'job_failed', fields: tags },
+  ]);
   assert.deepEqual(JSON.parse(JSON.stringify(reports)), [
     { level: 'error', tags },
   ]);

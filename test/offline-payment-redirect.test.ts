@@ -175,6 +175,7 @@ async function main() {
       '@/lib/payment-monitor': {
         checkPaymentPatterns: async () => ({ suspicious: false }),
       },
+      '@/lib/log': { log: { error() {}, warn() {} } },
       '@sentry/nextjs': {
         setUser: () => {},
         captureException: (error: unknown) => assert.fail(String(error)),

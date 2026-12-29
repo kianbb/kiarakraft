@@ -8,11 +8,6 @@ export async function GET() {
     console.log('[seller/stats GET] Starting request...');
     const session = await auth();
     if (session?.user?.role === 'SELLER') scheduleDueJobs();
-    console.log('[seller/stats GET] Session:', {
-      hasSession: !!session,
-      email: session?.user?.email,
-      role: session?.user?.role,
-    });
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       console.log(

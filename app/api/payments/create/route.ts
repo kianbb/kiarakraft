@@ -10,6 +10,7 @@ import { cancelOrderAndRestoreCart } from '@/lib/paymentsPreflight';
 import { parseOrderId } from '@/lib/validation';
 import { checkPaymentPatterns } from '@/lib/payment-monitor';
 import * as Sentry from '@sentry/nextjs';
+import { log } from '@/lib/log';
 
 // Test overrides (noop in production). Allows injecting fakes in tests.
 type TestOverrides = {
@@ -165,10 +166,9 @@ export const POST = withRateLimit(
 
       // Log but don't block suspicious payments (monitor mode)
       if (patternCheck.suspicious) {
-        console.warn(
-          `Suspicious payment pattern detected for user ${user.id}:`,
-          patternCheck.activities
-        );
+        log.warn('suspicious_payment_pattern', {
+          activities: patternCheck.activities.map(activity => activity.type),
+        });
         Sentry.captureMessage('Suspicious payment pattern detected', {
           level: 'warning',
           extra: {
@@ -205,9 +205,9 @@ export const POST = withRateLimit(
       });
 
       return NextResponse.json({ redirectUrl: result.redirectUrl });
-    } catch (error) {
-      console.error('Error creating payment:', error);
-      Sentry.captureException(error);
+    } catch {
+      log.error('payment_create_failed');
+      Sentry.captureException(new Error('Payment creation failed'));
       return NextResponse.json(
         { error: 'Failed to create payment' },
         { status: 500 }

@@ -249,6 +249,7 @@ async function verifyJobWriters(guarded) {
           {
             ...dependencies,
             '@/lib/progress-messages': library('progress-messages'),
+            '@/lib/log': library('log'),
             '@sentry/nextjs': {},
             './handlers': {
               handlers: {

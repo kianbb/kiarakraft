@@ -18,7 +18,6 @@ export async function GET() {
     // Check environment variables
     const emailConfig = {
       hasResendKey: !!process.env.RESEND_API_KEY,
-      resendKeyPrefix: process.env.RESEND_API_KEY?.substring(0, 8) + '...',
       emailFrom: process.env.EMAIL_FROM,
       hasSmtpHost: !!process.env.SMTP_HOST,
       smtpHost: process.env.SMTP_HOST,
@@ -29,8 +28,6 @@ export async function GET() {
       publicAppBase: process.env.PUBLIC_APP_BASE,
     };
 
-    console.log('🔍 Production email config check:', emailConfig);
-
     return NextResponse.json({
       success: true,
       environment: process.env.NODE_ENV || 'unknown',
@@ -38,7 +35,7 @@ export async function GET() {
       message: 'Email configuration checked',
     });
   } catch (error) {
-    console.error('Email config check failed:', error);
+    console.error('Email config check failed');
     return NextResponse.json(
       {
         success: false,
@@ -68,8 +65,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email required' }, { status: 400 });
     }
 
-    console.log('🧪 Testing email delivery in production to:', email);
-
     // Test simple HTML email
     const result = await sendEmail({
       to: email,
@@ -84,8 +79,6 @@ export async function POST(request: NextRequest) {
       text: 'Production email test - if you receive this, email delivery is working!',
     });
 
-    console.log('📧 Production email test result:', result);
-
     return NextResponse.json({
       success: true,
       emailResult: result,
@@ -94,7 +87,7 @@ export async function POST(request: NextRequest) {
         : 'Test email failed',
     });
   } catch (error) {
-    console.error('Production email test failed:', error);
+    console.error('Production email test failed');
     return NextResponse.json(
       {
         success: false,

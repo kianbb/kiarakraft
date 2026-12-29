@@ -41,6 +41,8 @@ test('child environment excludes inherited credentials and preload hooks', () =>
       NODE_OPTIONS: '--import evil',
       AWS_SECRET_ACCESS_KEY: 'test-synthetic-sentinel',
       SENTRY_AUTH_TOKEN: 'test-synthetic-sentinel',
+      SENTRY_DSN: 'test-synthetic-sentinel',
+      NEXT_PUBLIC_SENTRY_DSN: 'test-synthetic-sentinel',
       AI_MONTHLY_GLOBAL_BUDGET_USD: '99',
       AI_IMAGE_REQUEST_RESERVATION_USD: '10',
       IDENTITY_HASH_KEY: 'test-synthetic-sentinel',
@@ -56,6 +58,9 @@ test('child environment excludes inherited credentials and preload hooks', () =>
   assert.equal(env.PAYMENT_GATEWAY, 'OFFLINE');
   assert.equal(env.IDENTITY_HASH_KEY, '');
   assert.equal(env.IDENTITY_HASH_KEY_ID, '');
+  assert.equal(env.SENTRY_AUTH_TOKEN, '');
+  assert.equal(env.SENTRY_DSN, '');
+  assert.equal(env.NEXT_PUBLIC_SENTRY_DSN, '');
   assert.equal(env.DATABASE_URL, env.DIRECT_URL);
   assert.equal(env.AI_MONTHLY_GLOBAL_BUDGET_USD, '0');
   assert.equal(env.AI_MONTHLY_USER_BUDGET_USD, '0');
@@ -89,6 +94,8 @@ test('nested CI launchers retain only the validated loopback test database', () 
       DATABASE_URL: 'remote-database-sentinel',
       DIRECT_URL: 'remote-direct-sentinel',
       OPENAI_API_KEY: 'test-provider-sentinel',
+      SENTRY_DSN: 'test-provider-sentinel',
+      NEXT_PUBLIC_SENTRY_DSN: 'test-provider-sentinel',
     },
     config: {},
   });
@@ -106,6 +113,8 @@ test('nested CI launchers retain only the validated loopback test database', () 
     assert.equal(env.DIRECT_URL, databaseUrl);
     assert.equal(env.KK_TEST_DATABASE_URL, databaseUrl);
     assert.equal(env.KK_DATABASE_KIND, 'test');
+    assert.equal(env.SENTRY_DSN, '');
+    assert.equal(env.NEXT_PUBLIC_SENTRY_DSN, '');
     assert.ok(!Object.values(env).includes('test-provider-sentinel'));
     assert.ok(!Object.values(env).includes('remote-database-sentinel'));
     assert.ok(!Object.values(env).includes('remote-direct-sentinel'));

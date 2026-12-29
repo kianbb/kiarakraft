@@ -171,22 +171,21 @@ export async function createAuditLog(entry: AuditLogEntry): Promise<void> {
     ) {
       Sentry.captureMessage(`Audit Log: ${entry.action}`, {
         level: entry.success ? 'info' : 'warning',
-        extra: { ...entry } as Record<string, unknown>,
       });
     }
 
     // Only log to console in development mode
     if (process.env.NODE_ENV === 'development') {
       console.log(`[AUDIT] ${entry.action}`, {
-        user: entry.userEmail || entry.userId,
+        user: entry.userId,
         target: entry.targetId,
         success: entry.success,
       });
     }
-  } catch (error) {
+  } catch {
     // Don't let audit logging failures break the application
-    console.error('Failed to create audit log:', error);
-    Sentry.captureException(error);
+    console.error('Failed to create audit log');
+    Sentry.captureException(new Error('Audit log write failed'));
   }
 }
 

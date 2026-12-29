@@ -1,4 +1,29 @@
 import createNextIntlPlugin from 'next-intl/plugin';
+import { withSentryConfig } from '@sentry/nextjs/config';
+
+const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
+const isStaging =
+  process.env.KK_DEPLOYMENT_MODE === 'staging' ||
+  process.env.VERCEL_ENV === 'preview';
+const sentryAllowed = !isStaging && process.env.KK_ISOLATED !== '1';
+const browserDsn = sentryAllowed ? process.env.NEXT_PUBLIC_SENTRY_DSN : '';
+
+let sentryOrigin = '';
+if (browserDsn) {
+  try {
+    const url = new URL(browserDsn);
+    if (
+      url.protocol === 'https:' &&
+      /^[a-z0-9.-]+$/i.test(url.hostname) &&
+      url.username &&
+      !url.password
+    ) {
+      sentryOrigin = url.origin;
+    }
+  } catch {
+    // An invalid DSN must not alter the content security policy.
+  }
+}
 
 // Build a CSP string. Start with Report-Only, then enforce after verification.
 const makeCsp = () => {
@@ -14,7 +39,7 @@ const makeCsp = () => {
   const policy = `
     default-src 'self';
     script-src 'self' 'unsafe-inline' ${PLAUSIBLE};
-    connect-src 'self' ${PLAUSIBLE} ${CLOUDINARY_API};
+    connect-src 'self' ${PLAUSIBLE} ${CLOUDINARY_API}${sentryOrigin ? ` ${sentryOrigin}` : ''};
     img-src 'self' data: blob: ${UNSPLASH} ${PICSUM} ${CLOUDINARY_IMG};
     style-src 'self' 'unsafe-inline';
     font-src 'self' data:;
@@ -28,14 +53,12 @@ const makeCsp = () => {
   return policy.replace(/\s{2,}/g, ' ').trim();
 };
 
-const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
-const isStaging =
-  process.env.KK_DEPLOYMENT_MODE === 'staging' ||
-  process.env.VERCEL_ENV === 'preview';
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  env: { NEXT_PUBLIC_KK_STAGING: String(isStaging) },
+  env: {
+    NEXT_PUBLIC_KK_STAGING: String(isStaging),
+    NEXT_PUBLIC_SENTRY_DSN: sentryOrigin ? browserDsn : '',
+  },
   images: {
     remotePatterns: isStaging
       ? []
@@ -68,9 +91,6 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: '2mb', // Limit server action body size
     },
-  },
-  compiler: {
-    removeConsole: process.env.NODE_ENV === 'production',
   },
   headers: async () => [
     ...(isStaging
@@ -185,4 +205,11 @@ const nextConfig = {
   ],
 };
 
-export default withNextIntl(nextConfig);
+const config = withNextIntl(nextConfig);
+export default sentryAllowed && (process.env.SENTRY_DSN || sentryOrigin)
+  ? withSentryConfig(config, {
+      telemetry: false,
+      sourcemaps: { disable: true },
+      release: { create: false, finalize: false },
+    })
+  : config;

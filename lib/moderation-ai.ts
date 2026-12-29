@@ -150,12 +150,6 @@ ${input.imageUrl ? 'An image of the product is provided below.' : 'No image was 
       maxRetries: 0,
     });
 
-    console.log('🤖 Calling GPT-5 mini for assessment...', {
-      model: 'gpt-5-mini-2025-08-07',
-      hasImage: !!input.imageUrl,
-      title: input.title?.substring(0, 30),
-    });
-
     const completion = await openai.chat.completions.create(
       {
         model: 'gpt-5-mini-2025-08-07', // Using GPT-5 mini for better assessment capabilities
@@ -224,32 +218,9 @@ ${input.imageUrl ? 'An image of the product is provided below.' : 'No image was 
   } catch (error) {
     input.signal?.throwIfAborted();
     if (error instanceof AIBudgetError) throw error;
-    // Log detailed error information
-    console.error('🚨 AI ASSESSMENT FAILED - USING FALLBACK', {
-      error: error instanceof Error ? error.message : error,
-      stack:
-        error instanceof Error
-          ? error.stack?.split('\n').slice(0, 3).join('\n')
-          : undefined,
-      model: 'gpt-5-mini-2025-08-07',
-      hasImage: !!input.imageUrl,
-      title: input.title?.substring(0, 50),
-      timestamp: new Date().toISOString(),
-      apiKeyPresent: !!process.env.OPENAI_API_KEY,
-    });
-
-    // Capture in Sentry for monitoring
-    Sentry.captureException(error, {
-      tags: {
-        component: 'ai-assessment',
-        fallback: 'true',
-        model: 'gpt-5-mini-2025-08-07',
-      },
-      extra: {
-        productTitle: input.title,
-        hasImage: !!input.imageUrl,
-        userId: input.userId,
-      },
+    console.error('AI assessment failed');
+    Sentry.captureException(new Error('AI assessment failed'), {
+      tags: { component: 'ai-assessment' },
     });
 
     // Don't use fallback - throw error so product stays in review

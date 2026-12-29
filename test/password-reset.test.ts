@@ -147,6 +147,7 @@ async function run() {
   });
   const dependencies = {
     'next/server': { NextResponse },
+    '@/lib/log': { log: { error() {}, info() {} } },
     '@/lib/prisma': { prisma: store.database },
     '@/lib/csrf': { withCSRF: (handler: Handler) => handler },
     '@/lib/rateLimit': {
