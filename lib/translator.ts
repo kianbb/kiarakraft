@@ -4,7 +4,7 @@ import {
   translateTexts,
 } from './azure-translator';
 
-type Provider = 'azure' | 'deepl' | 'openai' | 'mock';
+type Provider = 'azure' | 'openai' | 'mock';
 
 const PROVIDER = (process.env.TRANSLATOR_PROVIDER || 'azure') as Provider;
 const DAILY_CHAR_LIMIT = parseInt(
@@ -13,8 +13,8 @@ const DAILY_CHAR_LIMIT = parseInt(
 let dailyCount = 0;
 let day = 0;
 
-// Reserve before awaiting Azure so concurrent batches and single-text calls
-// share the same process-local allowance. Durable dollar limits stay in Azure's adapter.
+// Reserve before awaiting a provider so concurrent batches and single-text calls
+// share the same process-local allowance. Durable dollar limits stay in each provider's adapter.
 function reserveCharacters(length: number) {
   const today = Math.floor(Date.now() / 86_400_000);
   if (today !== day) {
@@ -46,8 +46,20 @@ export async function translateText(
   const cached = cache.get(key);
   if (cached) return cached;
 
-  if (PROVIDER !== 'azure' || !reserveCharacters(text.length)) return text;
-  const translated = await translateAzureText(text, to, from);
+  if (
+    (PROVIDER !== 'azure' && PROVIDER !== 'openai') ||
+    !reserveCharacters(text.length)
+  )
+    return text;
+  let translated: string;
+  if (PROVIDER === 'openai') {
+    const { translate } = await import('./ai/gateway');
+    const result = await translate({ texts: [text], from, to });
+    if (!result.ok) return text;
+    translated = result.data.translations[0];
+  } else {
+    translated = await translateAzureText(text, to, from);
+  }
 
   // Never cache a fallback as a successful translation; it must be retryable
   // after a budget/provider outage. Source text can legitimately be unchanged.
@@ -76,16 +88,34 @@ export async function translateProductFields(
 }
 
 // Jobs must distinguish disabled translation from a transient provider failure.
-// The strict Azure adapter propagates failures and observes the worker deadline.
+// Propagate failures and observe the worker deadline for either paid provider.
 export async function translateProductForJob(
   src: { title: string; description: string },
   signal: AbortSignal
 ) {
   if (PROVIDER === 'mock') return translateProductFields(src, 'fa', 'en');
-  if (PROVIDER !== 'azure' || !process.env.AZURE_TRANSLATOR_KEY) return null;
+  if (
+    PROVIDER !== 'openai' &&
+    (PROVIDER !== 'azure' || !process.env.AZURE_TRANSLATOR_KEY)
+  )
+    return null;
   signal.throwIfAborted();
   if (!reserveCharacters(src.title.length + src.description.length))
     return { deferUntil: new Date((day + 1) * 86_400_000) };
+  if (PROVIDER === 'openai') {
+    const { translate, requireAIResult } = await import('./ai/gateway');
+    const result = await translate(
+      { texts: [src.title, src.description], from: 'fa', to: 'en' },
+      signal
+    );
+    if (
+      !result.ok &&
+      (result.code === 'UNAVAILABLE' || result.code === 'DISABLED')
+    )
+      return null;
+    const [title, description] = requireAIResult(result, signal).translations;
+    return { title, description };
+  }
   const [title, description] = await translateTexts(
     [src.title, src.description],
     'en',

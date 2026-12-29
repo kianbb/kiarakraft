@@ -400,13 +400,24 @@ model AuditLog {
 }
 
 model AIUsage {
-  id        String   @id @default(cuid())
-  userId    String?
-  actorId   String   // User id, or an explicit service actor without a login account
-  service   String   // 'GPT5_MINI' or 'GPT_IMAGE_1'
-  cost      Float    // Estimated cost in USD
-  timestamp DateTime @default(now())
-  user      User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id            String   @id @default(cuid())
+  userId        String?
+  actorId       String   // User id, or an explicit service actor without a login account
+  service       String   // Legacy service, reservation or settled call
+  cost          Float    // USD held or measured, counted once per call
+  timestamp     DateTime @default(now())
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reservationId String?  @unique
+  reservation   AIUsage? @relation("AISettlement", fields: [reservationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  settlement    AIUsage? @relation("AISettlement")
+  provider      String?
+  model         String?
+  task          String?
+  promptVersion String?
+  inputTokens   Int?
+  outputTokens  Int?
+  latencyMs     Int?
+  success       Boolean?
 
   @@index([userId])
   @@index([actorId, timestamp])
