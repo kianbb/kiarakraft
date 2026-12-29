@@ -1,6 +1,7 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth-proxy';
+import { isDesignPreviewEnabled } from '@/lib/deployment-policy';
 
 const intlMiddleware = createMiddleware({
   locales: ['fa', 'en'],
@@ -28,6 +29,14 @@ export default async function proxy(req: NextRequest) {
     pathname === '/en' ||
     pathname.startsWith('/fa/') ||
     pathname.startsWith('/en/');
+
+  if (
+    isLocalePrefixed &&
+    pathSegments[1] === 'dev' &&
+    !isDesignPreviewEnabled()
+  ) {
+    return new NextResponse(null, { status: 404 });
+  }
 
   if (isLocalePrefixed && isProtectedPath) {
     // Check authentication for protected paths

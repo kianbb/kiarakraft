@@ -40,6 +40,24 @@ export function isStagingDeployment(
   return env.KK_DEPLOYMENT_MODE === 'staging' || env.VERCEL_ENV === 'preview';
 }
 
+export function isDesignPreviewEnabled(
+  env: DeploymentEnvironment = process.env
+): boolean {
+  if (
+    isStagingDeployment(env) ||
+    env.KK_DEPLOYMENT_MODE === 'production' ||
+    env.VERCEL_ENV === 'production'
+  ) {
+    return false;
+  }
+
+  return (
+    env.NODE_ENV === 'development' ||
+    env.NODE_ENV === 'test' ||
+    (env.KK_ISOLATED === '1' && env.KK_LOCAL_PRODUCTION_BUILD === '1')
+  );
+}
+
 export function isSellerIdentityCollectionEnabled(
   env: DeploymentEnvironment = process.env
 ): boolean {

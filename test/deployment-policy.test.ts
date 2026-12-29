@@ -6,6 +6,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import {
   assertDeploymentPolicy,
   assertProviderAllowed,
+  isDesignPreviewEnabled,
   isStagingDeployment,
   DeploymentPolicyError,
   type DeploymentEnvironment,
@@ -61,6 +62,31 @@ function productionFixture(): DeploymentEnvironment {
 }
 
 async function run() {
+  const localPreview = {
+    NODE_ENV: 'production',
+    KK_ISOLATED: '1',
+    KK_LOCAL_PRODUCTION_BUILD: '1',
+  };
+  for (const env of [
+    { NODE_ENV: 'development' },
+    { NODE_ENV: 'test' },
+    localPreview,
+  ]) {
+    assert.equal(isDesignPreviewEnabled(env), true);
+  }
+  for (const env of [
+    {},
+    { NODE_ENV: 'production' },
+    { NODE_ENV: 'production', KK_ISOLATED: '1' },
+    { NODE_ENV: 'production', KK_LOCAL_PRODUCTION_BUILD: '1' },
+    { ...localPreview, VERCEL_ENV: 'preview' },
+    { ...localPreview, VERCEL_ENV: 'production' },
+    { ...localPreview, KK_DEPLOYMENT_MODE: 'production' },
+    { ...localPreview, KK_DEPLOYMENT_MODE: 'staging' },
+  ]) {
+    assert.equal(isDesignPreviewEnabled(env), false);
+  }
+
   for (const env of [
     {},
     { NODE_ENV: 'production' },

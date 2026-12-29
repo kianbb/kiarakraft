@@ -42,6 +42,84 @@
   --spacing-32: 8rem;
 }
 
+@theme static {
+  --color-paper: #f9f6ef;
+  --color-porcelain: #fffdf8;
+  --color-ink: #232923;
+  --color-ink-soft: #62574e;
+  --color-turquoise: #007f7a;
+  --color-turquoise-hover: #006762;
+  --color-saffron: #d7a11c;
+  --color-clay: #f2e7d9;
+  --color-clay-strong: #e9d9c8;
+  --color-seam: #ded4c7;
+  --color-control-edge: #807367;
+  --color-design-focus: #153d37;
+  --color-success: #23543a;
+  --color-success-surface: #dceee1;
+  --color-warning: #68420d;
+  --color-warning-surface: #f6e7c1;
+  --color-danger: #922f35;
+  --color-danger-hover: #77242a;
+
+  --text-caption: 0.875rem;
+  --text-caption--line-height: var(--design-detail-leading);
+  --text-reading: 1rem;
+  --text-reading--line-height: var(--design-body-leading);
+  --text-intro: 1.125rem;
+  --text-intro--line-height: var(--design-body-leading);
+  --text-section: clamp(1.375rem, 1.2rem + 0.8vw, 1.75rem);
+  --text-section--line-height: var(--design-heading-leading);
+  --text-display: clamp(2rem, 1.45rem + 2.4vw, 3.5rem);
+  --text-display--line-height: var(--design-heading-leading);
+
+  --spacing-gutter: 1.25rem;
+  --spacing-section: 3rem;
+  --spacing-control: 2.75rem;
+  --container-page: 72rem;
+  --radius-control: 0.625rem;
+  --radius-panel: 1.125rem;
+  --shadow-lift: 0 0.5rem 1.5rem rgb(35 41 35 / 9%);
+  --duration-quick: 140ms;
+  --duration-settle: 220ms;
+}
+
+/* Preview opt-in. The production palette is still used by existing pages. */
+@custom-variant design (&:where([data-design], [data-design] *));
+
+@layer base {
+  [data-design] {
+    --color-background: var(--color-paper);
+    --color-foreground: var(--color-ink);
+    --color-card: var(--color-porcelain);
+    --color-card-foreground: var(--color-ink);
+    --color-popover: var(--color-porcelain);
+    --color-popover-foreground: var(--color-ink);
+    --color-primary: var(--color-turquoise);
+    --color-primary-foreground: var(--color-porcelain);
+    --color-secondary: var(--color-clay);
+    --color-secondary-foreground: var(--color-ink);
+    --color-muted: var(--color-clay);
+    --color-muted-foreground: var(--color-ink-soft);
+    --color-accent: var(--color-clay);
+    --color-accent-foreground: var(--color-ink);
+    --color-destructive: var(--color-danger);
+    --color-destructive-foreground: var(--color-porcelain);
+    --color-border: var(--color-seam);
+    --color-input: var(--color-control-edge);
+    --color-ring: var(--color-design-focus);
+    --design-body-leading: 1.6;
+    --design-detail-leading: 1.5;
+    --design-heading-leading: 1.2;
+  }
+
+  [data-design]:lang(fa) {
+    --design-body-leading: 1.9;
+    --design-detail-leading: 1.75;
+    --design-heading-leading: 1.4;
+  }
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;
@@ -207,6 +285,11 @@ body {
 /* Enhanced focus styles for accessibility */
 *:focus-visible {
   outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+[data-design] :focus-visible {
+  outline: 2px solid var(--color-design-focus);
   outline-offset: 2px;
 }
 

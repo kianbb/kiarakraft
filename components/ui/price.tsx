@@ -22,10 +22,13 @@ export function Price({
   const t = useTranslations('common');
   const isRTL = locale === 'fa';
 
-  const formatted = new Intl.NumberFormat(isRTL ? 'fa-IR' : 'en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount);
+  const formatted = new Intl.NumberFormat(
+    isRTL ? 'fa-IR-u-nu-arabext' : 'en-US',
+    {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }
+  ).format(amount);
 
   const currency = t('currency');
 
@@ -66,7 +69,7 @@ export function Price({
     >
       {formatted} {currency}
       {conversions.length > 0 && (
-        <span className="text-sm text-muted-foreground ml-1">
+        <span className="ms-1 text-sm text-muted-foreground design:text-caption">
           ({conversions.join(' • ')})
         </span>
       )}

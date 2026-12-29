@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSession } from 'next-auth/react';
@@ -10,6 +9,7 @@ import { ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ProductRating } from '@/components/products/ProductRating';
 import { Price } from '@/components/ui/price';
+import { ProductCardMedia } from '@/components/ui/product-card';
 import { VerifiedBadge } from '@/components/ui/verified-badge';
 import { WishlistButton } from '@/components/wishlist/WishlistButton';
 import { cn } from '@/lib/utils';
@@ -138,20 +138,22 @@ export const ProductCard = React.memo(function ProductCard({
       aria-labelledby={`product-title-${product.id}`}
     >
       {/* Image Section */}
-      <div className="relative aspect-square overflow-hidden bg-muted">
-        <Image
-          src={mainImage}
-          alt={product.images[0]?.alt || product.title}
-          fill
-          className="object-cover group-hover:scale-105 transition-transform duration-200"
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-          priority={priority}
-          quality={priority ? 85 : 75} // Higher quality for priority images
-          placeholder="blur"
-          blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k="
-          onError={() => setImageError(true)}
-        />
-
+      <ProductCardMedia
+        className="bg-muted"
+        image={{
+          src: mainImage,
+          alt: product.images[0]?.alt || product.title,
+          className:
+            'object-cover group-hover:scale-105 transition-transform duration-200',
+          sizes: '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw',
+          priority,
+          quality: priority ? 85 : 75,
+          placeholder: 'blur',
+          blurDataURL:
+            'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k=',
+          onError: () => setImageError(true),
+        }}
+      >
         {/* Wishlist Button */}
         {showWishlistButton && (
           <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
@@ -185,7 +187,7 @@ export const ProductCard = React.memo(function ProductCard({
             </span>
           </div>
         )}
-      </div>
+      </ProductCardMedia>
 
       {/* Content Section */}
       <div className="p-4">
