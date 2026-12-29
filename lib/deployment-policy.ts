@@ -31,9 +31,7 @@ export type ProductionPolicy = {
   roleName: string;
 };
 export type DeploymentPolicy =
-  | StagingPolicy
-  | ProductionPolicy
-  | { mode: 'standard' };
+  StagingPolicy | ProductionPolicy | { mode: 'standard' };
 
 // Preview is restrictive even if its explicit mode is missing/misspelled.
 export function isStagingDeployment(

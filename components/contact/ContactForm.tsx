@@ -13,7 +13,7 @@ export default function ContactForm({}: ContactFormProps) {
   const [success, setSuccess] = useState(false);
   const t = useTranslations('contact');
 
-  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setSuccess(false);
