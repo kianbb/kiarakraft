@@ -85,7 +85,7 @@ export async function translateProductForJob(
   if (PROVIDER !== 'azure' || !process.env.AZURE_TRANSLATOR_KEY) return null;
   signal.throwIfAborted();
   if (!reserveCharacters(src.title.length + src.description.length))
-    return null;
+    return { deferUntil: new Date((day + 1) * 86_400_000) };
   const [title, description] = await translateTexts(
     [src.title, src.description],
     'en',

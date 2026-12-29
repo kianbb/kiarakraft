@@ -34,9 +34,26 @@ export const handlers: JobHandlers = {
     } else {
       const order = await prisma.order.findUnique({
         where: { id: payload.orderId },
-        select: { userId: true, shipping: { select: { trackingNo: true } } },
+        select: {
+          userId: true,
+          status: true,
+          payment: { select: { status: true } },
+          shipping: { select: { status: true, trackingNo: true } },
+        },
       });
       if (!order) return { note: 'source removed' };
+      const expected = {
+        order_paid: 'PAID',
+        order_shipped: 'SHIPPED',
+        order_delivered: 'DELIVERED',
+      }[payload.event];
+      const shippingStatus = expected === 'PAID' ? 'PROCESSING' : expected;
+      if (
+        order.status !== expected ||
+        order.payment?.status !== 'PAID' ||
+        (order.shipping && order.shipping.status !== shippingStatus)
+      )
+        return { note: 'superseded' };
       notification = {
         userId: order.userId,
         type: payload.event,

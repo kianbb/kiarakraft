@@ -32,6 +32,7 @@ export type JobNote =
   | 'source removed';
 
 export type JobResult = {
+  deferUntil?: Date;
   note?: JobNote;
   failure?: 'assessment failed';
   commit?: (tx: Prisma.TransactionClient) => Promise<JobNote | void>;

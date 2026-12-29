@@ -30,10 +30,17 @@ export const PATCH = withRateLimit(
       }
 
       const result = await prisma.$transaction(async tx => {
+        // Lock only the parent first, matching seller deletion. The review
+        // can disappear while that lock is pending, so read it again below.
+        const [product] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT p."id" FROM "Product" p JOIN "Review" r ON r."productId" = p."id"
+          WHERE r."id" = ${id} FOR UPDATE OF p
+        `;
+        if (!product) return { kind: 'missing' as const };
         const [review] = await tx.$queryRaw<
           { productId: string; status: string }[]
         >`
-          SELECT "productId", "status" FROM "Review" WHERE "id" = ${id} FOR UPDATE
+          SELECT "productId", "status" FROM "Review" WHERE "id" = ${id} AND "productId" = ${product.id} FOR UPDATE
         `;
         if (!review) return { kind: 'missing' as const };
         if (review.status === status) return { kind: 'unchanged' as const };
@@ -48,8 +55,6 @@ export const PATCH = withRateLimit(
         });
 
         if (status === 'APPROVED') {
-          // Serialize aggregate updates across different reviews of this product.
-          await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${review.productId} FOR UPDATE`;
           const aggregate = await tx.review.aggregate({
             where: { productId: review.productId, status: 'APPROVED' },
             _avg: { rating: true },

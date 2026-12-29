@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict';
+import {
+  isStagingDeployment,
+  type DeploymentEnvironment,
+} from '../lib/deployment-policy';
+import * as policy from '../lib/jobs/policy';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as jsxRuntime from 'react/jsx-runtime';
+import { z } from 'zod';
+import en from '../locales/en.json';
+import fa from '../locales/fa.json';
 import crypto from 'node:crypto';
 import * as productInput from '../lib/product-input';
 import * as sanitization from '../lib/input-sanitization';
@@ -44,7 +54,7 @@ type Handler = (
   context?: { params: Promise<{ id: string }> }
 ) => Promise<ResponseValue>;
 
-function harness(mode: 'create' | 'update') {
+function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
   const state = {
     writes: [] as Array<Record<string, unknown>>,
     imageWrites: [] as unknown[],
@@ -149,6 +159,10 @@ function harness(mode: 'create' | 'update') {
   };
   const passthrough = (handler: Handler) => handler;
   const dependencies = {
+    '@/lib/jobs/policy': policy,
+    '@/lib/deployment-policy': {
+      isStagingDeployment: () => isStagingDeployment(env),
+    },
     'next/server': {
       NextResponse: {
         json: (
@@ -288,7 +302,104 @@ async function rejected(
   assert.equal(test.state.providers, 0);
 }
 
+function checkSellerForms() {
+  for (const [locale, messages] of Object.entries({ en, fa })) {
+    // The Playwright branch looks up this older key by accessible name.
+    assert.equal(
+      messages.seller.createProductNoAI,
+      messages.seller.createProduct
+    );
+    for (const [path, label] of [
+      ['new', messages.seller.createProduct],
+      ['[id]/edit', messages.seller.updateProduct],
+    ] as const) {
+      const noop = () => null;
+      const page = loadRoute<{ default: () => React.ReactElement }>(
+        'app/[locale]/seller/products/' + path + '/page.tsx',
+        {
+          'react/jsx-runtime': jsxRuntime,
+          react: {
+            useState: (value: unknown) => [
+              value === true ? false : (value ?? { id: 'listing' }),
+              noop,
+            ],
+            useEffect: noop,
+            useCallback: (fn: unknown) => fn,
+          },
+          'next-auth/react': {
+            useSession: () => ({
+              data: { user: { role: 'SELLER' } },
+              status: 'authenticated',
+            }),
+          },
+          'next-intl': {
+            useLocale: () => locale,
+            useTranslations: (name: 'seller' | 'categories') => (key: string) =>
+              (messages[name] as Record<string, unknown>)[key],
+          },
+          'next/navigation': {
+            useRouter: noop,
+            useParams: () => ({ id: 'listing' }),
+          },
+          'react-hook-form': {
+            useForm: () => ({
+              register: noop,
+              handleSubmit: noop,
+              formState: { errors: {} },
+            }),
+          },
+          '@hookform/resolvers/zod': { zodResolver: noop },
+          zod: { z },
+          'next/link': 'a',
+          '@/components/ui/button': { Button: 'button' },
+          '@/components/ui/input': { Input: 'input' },
+          '@/components/ui/label': { Label: 'label' },
+          '@/components/ui/select': {
+            Select: noop,
+            SelectItem: noop,
+            SelectTrigger: noop,
+            SelectValue: noop,
+            SelectContent: noop,
+          },
+          '@/components/ui/image-upload': { ImageUpload: noop },
+          '@/components/seller/ImageUploadManager': noop,
+          'lucide-react': { ArrowLeft: noop, Package: noop, Edit: noop },
+        }
+      );
+      const html = renderToStaticMarkup(page.default());
+      const actions = [
+        ...html.matchAll(/<button[^>]*type="submit"[^>]*>([^<]*)<\/button>/g),
+      ];
+      assert.deepEqual(
+        actions.map(match => match[1]),
+        [label]
+      );
+      assert.doesNotMatch(html, /with(?:out)? AI|هوش مصنوعی/);
+    }
+  }
+}
+
 async function run() {
+  checkSellerForms();
+  for (const env of [
+    { KK_DEPLOYMENT_MODE: 'staging', VERCEL_ENV: 'production' },
+    { VERCEL_ENV: 'preview' },
+  ]) {
+    for (const mode of ['create', 'update'] as const) {
+      const staged = harness(mode, env);
+      const response = await staged.invoke(
+        mode === 'create' ? createBody : updateBody
+      );
+      assert.equal(response.status, 200);
+      assert.equal(staged.state.writes[0].eligibilityStatus, 'REVIEW');
+      assert.equal(
+        staged.state.writes[0].eligibilityReasons,
+        policy.MANUAL_REVIEW
+      );
+      assert.equal(staged.state.jobs, 0);
+      assert.equal(staged.state.scheduled, 0);
+    }
+  }
   for (const mode of ['create', 'update'] as const) {
     const base = mode === 'create' ? createBody : updateBody;
     const priceKey = mode === 'create' ? 'price' : 'priceToman';

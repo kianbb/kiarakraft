@@ -220,16 +220,29 @@ async function run() {
     { title: 'xy', description: 'zz' },
     signal
   );
+  const paused = await limited.translateProductForJob(
+    { title: 'a', description: 'b' },
+    signal
+  );
+  assert.ok(paused && 'deferUntil' in paused);
   assert.equal(
-    await limited.translateProductForJob(
+    paused.deferUntil.getTime(),
+    (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000
+  );
+  delete env.AZURE_TRANSLATOR_KEY;
+  assert.equal(
+    await wrapper.translateProductForJob(
       { title: 'a', description: 'b' },
       signal
     ),
     null
   );
+  env.AZURE_TRANSLATOR_KEY = key;
   assert.equal(await limited.translateText('c', { from: 'fa', to: 'en' }), 'c');
   assert.equal(await single, 'translated:ab');
-  assert.equal((await batch)?.description, 'translated:zz');
+  const translated = await batch;
+  assert.ok(translated && 'description' in translated);
+  assert.equal(translated.description, 'translated:zz');
   assert.equal(calls, beforeLimit + 2);
   env.AZURE_TRANSLATOR_ENDPOINT += '/translator/text/v3.0';
   assert.equal(

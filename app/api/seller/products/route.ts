@@ -1,3 +1,5 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
+import { MANUAL_REVIEW } from '@/lib/jobs/policy';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -208,6 +210,7 @@ export const POST = withRateLimit(
         categoryId = cat?.id;
       }
 
+      const manualReview = isStagingDeployment();
       const sellerProfile = user.sellerProfile;
 
       const product = await prisma.$transaction(async tx => {
@@ -221,8 +224,10 @@ export const POST = withRateLimit(
             categoryId,
             sellerId: sellerProfile.id,
             active: sellerProfile.verified,
-            eligibilityStatus: 'PENDING',
-            eligibilityReasons: getBilingualProgress('step1'),
+            eligibilityStatus: manualReview ? 'REVIEW' : 'PENDING',
+            eligibilityReasons: manualReview
+              ? MANUAL_REVIEW
+              : getBilingualProgress('step1'),
           },
         });
 
@@ -241,14 +246,14 @@ export const POST = withRateLimit(
             ),
           });
         }
-        await enqueueProductJobs(tx, created, useAI);
+        if (!manualReview) await enqueueProductJobs(tx, created, useAI);
         return tx.product.findUniqueOrThrow({
           where: { id: created.id },
           include: { images: { orderBy: { sortOrder: 'asc' } } },
         });
       });
 
-      scheduleJobs();
+      if (!manualReview) scheduleJobs();
       return NextResponse.json({
         ...product,
         message:

@@ -76,6 +76,7 @@ export const translateProduct: JobHandlers['PRODUCT_TRANSLATION'] = async (
   try {
     translated = await translateProductForJob(product, signal);
     if (!translated) return { note: 'translation disabled' };
+    if ('deferUntil' in translated) return translated;
   } catch (error) {
     if (budgetDisabled(error)) return { note: 'translation disabled' };
     throw new JobProviderFailure('translation');

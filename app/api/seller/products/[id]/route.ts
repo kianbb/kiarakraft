@@ -1,3 +1,5 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
+import { MANUAL_REVIEW } from '@/lib/jobs/policy';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import type { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
@@ -161,6 +163,7 @@ async function handlePUT(
       );
     }
 
+    const manualReview = isStagingDeployment();
     const sellerProfile = user.sellerProfile;
     const nextActive =
       typeof data.active === 'boolean' ? data.active : undefined;
@@ -179,9 +182,11 @@ async function handlePUT(
           stock: data.stock,
           ...(allowActive !== undefined ? { active: allowActive } : {}),
           revision: { increment: 1 },
-          eligibilityStatus: 'PENDING',
+          eligibilityStatus: manualReview ? 'REVIEW' : 'PENDING',
           eligibilityConfidence: null,
-          eligibilityReasons: getBilingualProgress('step1'),
+          eligibilityReasons: manualReview
+            ? MANUAL_REVIEW
+            : getBilingualProgress('step1'),
         },
       });
       await tx.productEnhancementSuggestion.deleteMany({
@@ -208,12 +213,13 @@ async function handlePUT(
           where: { productId_locale: { productId, locale: 'en' } },
           select: { id: true },
         }));
-      await enqueueProductJobs(tx, updated, useAI, needsTranslation);
+      if (!manualReview)
+        await enqueueProductJobs(tx, updated, useAI, needsTranslation);
       return updated;
     });
     if (!updatedProduct)
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
-    scheduleJobs();
+    if (!manualReview) scheduleJobs();
 
     // Revalidate cache
     try {

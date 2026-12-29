@@ -15,7 +15,144 @@ import {
 } from '../lib/jobs/registry';
 import { loadRoute } from './helpers/load-route';
 
+async function reviewLockOrder() {
+  for (const removed of [false, true]) {
+    const trace: string[] = [];
+    const tx = {
+      async $queryRaw(sql: TemplateStringsArray, ...args: string[]) {
+        const query = sql.join('?');
+        if (!trace.length) {
+          assert.match(
+            query,
+            /FROM "Product".*JOIN "Review"[\s\S]*FOR UPDATE OF p/
+          );
+          trace.push('product');
+          return [{ id: 'listing' }];
+        }
+        assert.match(query, /FROM "Review".*"productId" = \? FOR UPDATE/);
+        assert.deepEqual(args, ['review', 'listing']);
+        trace.push('review');
+        return removed ? [] : [{ productId: 'listing', status: 'PENDING' }];
+      },
+      review: {
+        update: async () => {
+          trace.push('update');
+          return { id: 'review' };
+        },
+        aggregate: async () => ({ _avg: { rating: 4 }, _count: 1 }),
+      },
+      product: { update: async () => trace.push('rating') },
+    };
+    const route = loadRoute<{
+      PATCH: (request: Request, ctx: object) => Promise<Response>;
+    }>('app/api/admin/reviews/[id]/status/route.ts', {
+      'next/server': { NextResponse },
+      '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
+      '@/lib/auth': {
+        auth: async () => ({
+          user: { role: 'ADMIN', email: 'staff@example.invalid' },
+        }),
+      },
+      '@/lib/prisma': {
+        prisma: { $transaction: (fn: (db: typeof tx) => unknown) => fn(tx) },
+      },
+      '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
+      '@/lib/rateLimit': { withRateLimit: (_: unknown, fn: unknown) => fn },
+      '@/lib/jobs/notification-enqueue': {
+        enqueueNotification: async () => trace.push('notify'),
+      },
+      '@sentry/nextjs': {
+        captureException(error: unknown) {
+          throw error;
+        },
+      },
+    });
+    const response = await route.PATCH(
+      new Request('http://localhost', {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'APPROVED' }),
+      }),
+      { params: { id: 'review' } }
+    );
+    assert.equal(response.status, removed ? 404 : 200);
+    assert.deepEqual(
+      trace,
+      removed
+        ? ['product', 'review']
+        : ['product', 'review', 'update', 'rating', 'notify']
+    );
+  }
+}
+
+async function orderNotifications() {
+  let current: object;
+  let sent = 0;
+  const { handlers } = loadRoute<typeof import('../lib/jobs/handlers')>(
+    'lib/jobs/handlers.ts',
+    {
+      './products': {},
+      './registry': registry,
+      '@/lib/prisma': {
+        prisma: {
+          order: {
+            findUnique: async ({
+              select,
+            }: {
+              select: Record<string, unknown>;
+            }) => {
+              assert.deepEqual(JSON.parse(JSON.stringify(select)), {
+                userId: true,
+                status: true,
+                payment: { select: { status: true } },
+                shipping: { select: { status: true, trackingNo: true } },
+              });
+              return current;
+            },
+          },
+        },
+      },
+      '@/lib/notifications': {
+        sendNotification: async () => {
+          sent++;
+          return [{ success: true }];
+        },
+      },
+    }
+  );
+  for (const [event, status, payment, shipping, deliver] of [
+    ['order_paid', 'PAID', 'PAID', 'PROCESSING', true],
+    ['order_paid', 'CANCELED', 'PAID', null, false],
+    ['order_paid', 'PAID', 'REFUNDED', null, false],
+    ['order_paid', 'SHIPPED', 'PAID', 'SHIPPED', false],
+    ['order_shipped', 'SHIPPED', 'PAID', null, true],
+    ['order_shipped', 'DELIVERED', 'PAID', 'DELIVERED', false],
+    ['order_shipped', 'SHIPPED', 'PAID', 'RETURNED', false],
+    ['order_delivered', 'DELIVERED', 'PAID', 'DELIVERED', true],
+    ['order_delivered', 'DELIVERED', null, 'DELIVERED', false],
+  ] as const) {
+    current = {
+      userId: 'buyer',
+      status,
+      payment: payment ? { status: payment } : null,
+      shipping: shipping ? { status: shipping } : null,
+    };
+    const before = sent;
+    const result = await handlers.NOTIFICATION(
+      { event, channel: 'email', orderId: 'order' },
+      {
+        jobId: 'notification',
+        signal: new AbortController().signal,
+        sourceRevision: null,
+      }
+    );
+    assert.equal(sent - before, Number(deliver));
+    assert.equal(result.note, deliver ? undefined : 'superseded');
+  }
+}
+
 async function run() {
+  await reviewLockOrder();
+  await orderNotifications();
   assert.deepEqual(
     [1, 2, 3, 4, 7, 8, 10].map(retryDelaySeconds),
     [30, 60, 120, 240, 1920, 3600, 3600]
@@ -283,6 +420,7 @@ async function run() {
       succeeded: 1,
       failed: 1,
       retried: 0,
+      deferred: 0,
       leaseLost: 0,
       recovered: 0,
       unrecorded: 1,

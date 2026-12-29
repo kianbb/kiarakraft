@@ -1,5 +1,4 @@
 {
-  "crons": [{ "path": "/api/jobs/cron", "schedule": "0 3 * * *" }],
   "installCommand": "npm ci --legacy-peer-deps --ignore-scripts",
   "redirects": [
     {

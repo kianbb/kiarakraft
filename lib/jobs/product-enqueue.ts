@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { createHash } from 'node:crypto';
 import { scheduleJobs } from './schedule';
 import type { Prisma, PrismaClient, Product } from '@prisma/client';
@@ -70,6 +71,7 @@ export async function reviseProductImages(
     select: { revision: true },
   });
   await tx.productEnhancementSuggestion.deleteMany({ where: { productId } });
+  if (isStagingDeployment()) return false;
   const keys = productKeys(productId);
   const jobs = await tx.job.findMany({
     where: {

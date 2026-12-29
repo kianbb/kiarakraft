@@ -21,3 +21,11 @@ the repository secret `JOBS_RUN_URL` to the full HTTPS endpoint ending in
 workflow with **Run workflow**, then uncomment both schedule lines on the
 default branch to POST every 15 minutes. This uses GitHub Actions runner
 minutes. Check the repository's free allowance before enabling it.
+
+## Release steps
+
+1. Apply the reviewed forward migration `20261122000000_durable_jobs` with the migration role.
+2. Generate the incremental grants with `node scripts/staging/runtime-grants.mjs RUNTIME_ROLE` using the actual restricted role name. Review the SQL and apply it with the authorized provisioning role. Both tables need SELECT, INSERT, UPDATE and DELETE. The two job enums need USAGE. No sequences are involved.
+3. Verify with the runtime login before releasing writers. The guarded build preflight (`node scripts/staging/build.mjs --preflight-only`) checks identity and each job privilege in both staging and production.
+4. Set `CRON_SECRET` in production. Keep staging and Preview unscheduled.
+5. For the approved production release only, generate the config **before deployment** with `KK_DEPLOYMENT_MODE=production VERCEL_ENV=production node scripts/staging/vercel-config.mjs > .local/vercel.production.json`. Supply that file using the [Vercel CLI local config option](https://vercel.com/docs/cli/global-options#local-config) `--local-config .local/vercel.production.json`. This registers `GET /api/jobs/cron` daily at 03:00 UTC. The shared `vercel.json` has no cron.

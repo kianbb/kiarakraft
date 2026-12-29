@@ -306,6 +306,44 @@ async function run() {
       },
     });
     assert.equal(product.revision, 0);
+    const deferredKey = prefix + '-allowance';
+    await enqueue(
+      'PRODUCT_TRANSLATION',
+      { productId },
+      { dedupeKey: deferredKey, sourceRevision: 0, maxAttempts: 1 }
+    );
+    const midnight = new Date(
+      (Math.floor(Date.now() / 86400000) + 1) * 86400000
+    );
+    const limited = loadRoute<typeof import('../lib/jobs/products')>(
+      'lib/jobs/products.ts',
+      {
+        '@/lib/prisma': { prisma },
+        '@/lib/ai-budget': {},
+        '@/lib/cache': {},
+        '@/lib/progress-messages': progress,
+        './product-enqueue': productJobs,
+        './registry': registry,
+        './policy': policy,
+        '@/lib/translator': {
+          translateProductForJob: async () => ({ deferUntil: midnight }),
+        },
+      }
+    );
+    const paused = await runJobs(options, {
+      handlers: { ...handlers, PRODUCT_TRANSLATION: limited.translateProduct },
+    });
+    assert.equal(paused.deferred, 1);
+    assert.equal(paused.succeeded, 0);
+    const waitingTranslation = await read(deferredKey);
+    assert.equal(waitingTranslation.status, 'PENDING');
+    assert.equal(waitingTranslation.attempts, 0);
+    assert.equal(waitingTranslation.lockedBy, null);
+    assert.equal(waitingTranslation.runAfter.getTime(), midnight.getTime());
+    assert.equal((await runJobs(options)).claimed, 0);
+    await due(deferredKey);
+    assert.equal((await runJobs(options)).succeeded, 1);
+    await prisma.job.delete({ where: { dedupeKey: deferredKey } });
     await prisma.$transaction(tx => enqueueProductJobs(tx, product, true));
     await prisma.$transaction(tx =>
       reviseProductImages(tx, productId, product.sellerId)
@@ -518,6 +556,8 @@ async function run() {
           $transaction: prisma.$transaction.bind(prisma),
         },
       },
+      '@/lib/deployment-policy': { isStagingDeployment: () => false },
+      '@/lib/jobs/policy': policy,
       '@/lib/jobs/product-enqueue': productJobs,
       '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
       '@/lib/product-input': productInput,

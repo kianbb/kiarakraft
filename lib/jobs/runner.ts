@@ -150,6 +150,20 @@ function claimJobs(limit: number, workerId: string) {
 
 async function finishJob(job: Job, result: JobResult) {
   return prisma.$transaction(async tx => {
+    if (result.deferUntil) {
+      // Character admission was denied before any provider request. Return
+      // this attempt to the budget, even when it was the final allowed one.
+      const updated = await tx.$executeRaw`
+        UPDATE "Job" SET "status" = 'PENDING', "attempts" = "attempts" - 1,
+          "lockedAt" = NULL, "lockedBy" = NULL,
+          "runAfter" = ${result.deferUntil.toISOString()}::timestamptz AT TIME ZONE 'UTC',
+          "updatedAt" = statement_timestamp() AT TIME ZONE 'UTC'
+        WHERE "id" = ${job.id} AND "status" = 'RUNNING' AND "lockedBy" = ${job.lockedBy}
+          AND "lockedAt" > (statement_timestamp() AT TIME ZONE 'UTC') - make_interval(secs => ${JOB_LEASE_SECONDS}::integer)
+      `;
+      if (!updated) throw new LeaseLost();
+      return 'deferred';
+    }
     // Product handlers lock the product before touching the job, matching
     // seller edits. A lost lease rolls back any result writes in this transaction.
     const note = (await result.commit?.(tx)) ?? result.note ?? null;
@@ -231,6 +245,7 @@ export async function runJobs(
   const counts = {
     recovered: 0,
     retried: 0,
+    deferred: 0,
     failed: 0,
     claimed: 0,
     succeeded: 0,
@@ -242,7 +257,7 @@ export async function runJobs(
     jobs: T[],
     perform: (
       job: T
-    ) => Promise<'succeeded' | 'failed' | 'retried' | 'leaseLost'>,
+    ) => Promise<'succeeded' | 'failed' | 'retried' | 'leaseLost' | 'deferred'>,
     recovering: boolean
   ) {
     const outcomes = await Promise.allSettled(jobs.map(perform));
