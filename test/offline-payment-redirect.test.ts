@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
+import * as paymentsPreflight from '../lib/paymentsPreflight';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { orderIdSchema } from '../lib/validation';
 import { loadRoute } from './helpers/load-route';
@@ -145,6 +146,10 @@ async function main() {
             findUnique: async () => ({ status: 'PENDING' }),
           },
           orderItem: { findMany: async () => [] },
+          $transaction(fn: (tx: unknown) => unknown) {
+            return fn(this);
+          },
+          $queryRaw: async () => [{ totalToman: 2000 }],
           payment: {
             findUnique: async () => null,
             create: async ({
@@ -165,7 +170,7 @@ async function main() {
       '@/lib/csrf': { withCSRF: bypass },
       '@/lib/rateLimit': { withRateLimit },
       '@/lib/orderPreflight': { collectPreflightIssues: () => [] },
-      '@/lib/paymentsPreflight': {},
+      '@/lib/paymentsPreflight': paymentsPreflight,
       '@/lib/validation': {
         parseOrderId: (id: unknown) => {
           assert.equal(id, orderId);

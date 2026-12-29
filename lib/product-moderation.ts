@@ -28,6 +28,12 @@ export function canPurchase(
   );
 }
 
+export function availableForCheckout(
+  product: Pick<Product, 'active' | 'isTest' | 'eligibilityStatus' | 'stock'>
+) {
+  return canPurchase(product) && product.stock > 0;
+}
+
 // These source states are also predicates on the conditional writes, so a
 // decision made during an assessment or review cannot be overwritten.
 export const pendingAssessment = { eligibilityStatus: 'PENDING' } as const;

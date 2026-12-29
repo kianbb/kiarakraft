@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { lockCartProduct } from '@/lib/orderStock';
-import { publicProductSelect } from '@/lib/public-product';
+import { cartItemSelect, cartLine } from '@/lib/cart';
 import { validateCSRF } from '@/lib/csrf';
 
 export async function PUT(
@@ -76,10 +76,14 @@ export async function PUT(
       }
       const updatedItem = await tx.cartItem.update({
         where: { id },
-        data: { quantity },
-        include: { product: { select: publicProductSelect } },
+        data: {
+          quantity,
+          snapshotTitle: product.snapshotTitle,
+          snapshotImageUrl: product.snapshotImageUrl,
+        },
+        select: cartItemSelect,
       });
-      return NextResponse.json(updatedItem);
+      return NextResponse.json(cartLine(updatedItem));
     });
   } catch (error) {
     console.error('Error updating cart item:', error);

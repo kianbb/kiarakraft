@@ -27,6 +27,8 @@ try {
     env
   );
   for (const file of [
+    'manual-review-migration',
+    'checkout',
     'fulfillment',
     'password-reset',
     'auth-rate-window',

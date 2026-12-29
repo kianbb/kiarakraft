@@ -7,12 +7,26 @@ export async function lockCartProduct(
   productId: string
 ) {
   const [product] = await tx.$queryRaw<
-    Pick<Product, 'stock' | 'active' | 'isTest' | 'eligibilityStatus'>[]
+    Pick<
+      Product,
+      'stock' | 'active' | 'isTest' | 'eligibilityStatus' | 'title'
+    >[]
   >`
-    SELECT stock, active, "isTest", "eligibilityStatus"
+    SELECT stock, active, "isTest", "eligibilityStatus", title
     FROM "Product" WHERE id = ${productId} FOR SHARE
   `;
-  return product && canPurchase(product) ? product : null;
+  if (!product || !canPurchase(product)) return null;
+  // Read the image after the lock, in case the gallery changed while waiting.
+  const cover = await tx.listingImage.findFirst({
+    where: { productId },
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { url: true },
+  });
+  return {
+    stock: product.stock,
+    snapshotTitle: product.title,
+    snapshotImageUrl: cover?.url ?? null,
+  };
 }
 
 type StockTransaction = {

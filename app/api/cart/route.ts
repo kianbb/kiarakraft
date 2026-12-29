@@ -2,7 +2,7 @@ import { lockCartProduct } from '@/lib/orderStock';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { isPublicProduct, publicProductSelect } from '@/lib/public-product';
+import { cartItemSelect, cartLine } from '@/lib/cart';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, cartRateLimit } from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
@@ -36,21 +36,18 @@ export const GET = withRateLimit(cartRateLimit, async function GET() {
       });
     }
 
-    const cartItems = await prisma.cartItem.findMany({
-      where: { cart: { userId: user.id } },
-      include: {
-        product: {
-          select: publicProductSelect,
-        },
-      },
-    });
-
-    // Filter out products that are no longer eligible
-    const eligibleCartItems = cartItems.filter(item =>
-      isPublicProduct(item.product)
+    // Keep publication and the separately loaded gallery on the same snapshot.
+    const cartItems = await prisma.$transaction(
+      tx =>
+        tx.cartItem.findMany({
+          where: { cartId: cart.id },
+          select: cartItemSelect,
+        }),
+      { isolationLevel: 'RepeatableRead' }
     );
-
-    return NextResponse.json(eligibleCartItems);
+    return NextResponse.json(cartItems.map(cartLine), {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     console.error('Error fetching cart:', error);
     Sentry.captureException(error);
@@ -135,52 +132,34 @@ export const POST = withRateLimit(
             throw new Error('Insufficient stock');
           }
 
-          // Check if item already in cart
-          const existingItem = await tx.cartItem.findUnique({
-            where: {
-              cartId_productId: {
-                cartId: cart.id,
-                productId: productId,
-              },
-            },
+          const key = { cartId: cart.id, productId };
+          const existing = await tx.cartItem.findUnique({
+            where: { cartId_productId: key },
           });
-
-          if (existingItem) {
-            // Check if new total quantity exceeds stock
-            const newQuantity = existingItem.quantity + quantity;
-            if (newQuantity > currentProduct.stock) {
-              throw new Error('Insufficient stock for requested quantity');
-            }
-
-            // Update quantity
-            return await tx.cartItem.update({
-              where: { id: existingItem.id },
-              data: { quantity: newQuantity },
-              include: {
-                product: {
-                  select: publicProductSelect,
-                },
-              },
-            });
-          } else {
-            // Create new cart item
-            return await tx.cartItem.create({
-              data: {
-                cartId: cart.id,
-                productId: productId,
-                quantity: quantity,
-              },
-              include: {
-                product: {
-                  select: publicProductSelect,
-                },
-              },
-            });
+          const newQuantity = (existing?.quantity ?? 0) + quantity;
+          if (newQuantity > currentProduct.stock) {
+            throw new Error('Insufficient stock for requested quantity');
           }
+          const { snapshotTitle, snapshotImageUrl } = currentProduct;
+          const data = {
+            quantity: newQuantity,
+            snapshotTitle,
+            snapshotImageUrl,
+          };
+          return existing
+            ? tx.cartItem.update({
+                where: { id: existing.id },
+                data,
+                select: cartItemSelect,
+              })
+            : tx.cartItem.create({
+                data: { ...key, ...data },
+                select: cartItemSelect,
+              });
         });
         if (!cartItem)
           return NextResponse.json({ error: 'Not found' }, { status: 404 });
-        return NextResponse.json(cartItem);
+        return NextResponse.json(cartLine(cartItem));
       } catch (error) {
         if (error instanceof Error && error.message.includes('stock')) {
           return NextResponse.json({ error: error.message }, { status: 400 });

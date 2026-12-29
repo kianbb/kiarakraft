@@ -4,9 +4,12 @@
 export type OrderItemSnapshot = {
   productId: string;
   quantity: number;
+  snapshotTitle?: string | null;
+  snapshotImageUrl?: string | null;
 };
 
 export type MinimalTx = {
+  $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
   order: {
     updateMany(args: {
       where: { id: string; userId: string; status: 'PENDING'; payment: null };
@@ -24,10 +27,25 @@ export type MinimalTx = {
     upsert(args: {
       where: { cartId_productId: { cartId: string; productId: string } };
       update: { quantity: number };
-      create: { cartId: string; productId: string; quantity: number };
+      create: OrderItemSnapshot & { cartId: string };
     }): Promise<unknown>;
   };
 };
+
+// Both writers lock first, then check for a payment in a separate statement.
+// A single UPDATE with a relation filter can use a pre-lock MVCC snapshot.
+export async function lockPendingOrder(
+  tx: Pick<MinimalTx, '$queryRaw'>,
+  userId: string,
+  orderId: string
+) {
+  const [order] = await tx.$queryRaw<{ totalToman: number }[]>`
+    SELECT "totalToman" FROM "Order"
+    WHERE id = ${orderId} AND "userId" = ${userId} AND status = 'PENDING'
+    FOR UPDATE
+  `;
+  return order;
+}
 
 export async function cancelOrderAndRestoreCart(
   tx: MinimalTx,
@@ -35,6 +53,9 @@ export async function cancelOrderAndRestoreCart(
   orderId: string,
   items: OrderItemSnapshot[]
 ): Promise<{ orderCanceled: boolean; cartRestored: boolean }> {
+  if (!(await lockPendingOrder(tx, userId, orderId))) {
+    return { orderCanceled: false, cartRestored: false };
+  }
   // A checkout retry after a gallery change cannot cancel a transfer that
   // has already been initiated and is awaiting operator confirmation.
   const canceled = await tx.order.updateMany({
@@ -59,6 +80,8 @@ export async function cancelOrderAndRestoreCart(
         cartId: cart.id,
         productId: it.productId,
         quantity: it.quantity,
+        snapshotTitle: it.snapshotTitle,
+        snapshotImageUrl: it.snapshotImageUrl,
       },
     });
   }

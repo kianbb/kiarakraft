@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import * as shipping from '../lib/shipping';
-import * as publicProduct from '../lib/public-product';
+import * as moderation from '../lib/product-moderation';
 import { loadRoute } from './helpers/load-route';
 
 // Execute the actual order handler with synthetic persistence/auth adapters.
@@ -77,7 +77,7 @@ async function placeOrder(
     },
     '@/lib/csrf': { withCSRF: (handler: Handler) => handler },
     '@/lib/shipping': shipping,
-    '@/lib/public-product': publicProduct,
+    '@/lib/product-moderation': moderation,
     zod: { z },
   };
   const routeExports = loadRoute<{ POST: Handler }>(

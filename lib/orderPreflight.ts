@@ -12,6 +12,7 @@ export interface PreflightProduct {
 }
 
 export interface PreflightItem {
+  snapshotTitle?: string | null;
   productId: string;
   quantity: number;
   product: Omit<PreflightProduct, 'id'>;
@@ -36,9 +37,9 @@ export function collectPreflightIssues(
     if (!isAvailable) {
       issues.push({
         productId: it.productId,
-        title,
+        title: it.snapshotTitle ?? '',
         requested: it.quantity,
-        available,
+        available: 0,
         reason: 'inactive',
       });
     } else if (available < it.quantity) {

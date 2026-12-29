@@ -194,6 +194,19 @@ for (const locale of locales) {
     );
 
     await test.step(
+      'Save the approved listing in the buyer cart',
+      async () => {
+        await scenario.resetCartRateLimits();
+        await signIn(buyer, locale, 'buyer', `/${locale}${productPath}`);
+        await expect(
+          buyer.getByRole('heading', { name: scenario.title, exact: true })
+        ).toBeVisible();
+        await addToCart(buyer, locale);
+      },
+      { timeout: 20000 }
+    );
+
+    await test.step(
       'Reorder the gallery, verify withdrawal, and reapprove the listing',
       async () => {
         const sellerApi = `/api/seller/products/${productId}`;
@@ -219,6 +232,25 @@ for (const locale of locales) {
         await expect(
           buyer.locator(`a[href="/${locale}${productPath}"]`)
         ).toHaveCount(0);
+        await openPage(buyer, locale, '/cart');
+        const withdrawn = buyer
+          .getByRole('article')
+          .filter({ hasText: scenario.title });
+        await expect(
+          withdrawn.getByText(t.cart.unavailable, { exact: true })
+        ).toBeVisible();
+        await expect(
+          buyer.getByRole('link', { name: t.cart.proceedToCheckout })
+        ).toHaveCount(0);
+        await withdrawn
+          .getByRole('button', {
+            name: t.cart.remove + ' — ' + scenario.title,
+            exact: true,
+          })
+          .click();
+        await expect(
+          buyer.getByRole('heading', { name: t.cart.empty, exact: true })
+        ).toBeVisible();
         await openPage(seller, locale, '/seller/products');
         await sellerListing
           .getByRole('button', {
@@ -250,7 +282,7 @@ for (const locale of locales) {
       'Find the listing in the storefront and add it to the cart',
       async () => {
         await scenario.resetCartRateLimits();
-        await signIn(buyer, locale, 'buyer', `/${locale}`);
+        await openPage(buyer, locale, '');
         await expect(
           buyer
             .getByRole('main')

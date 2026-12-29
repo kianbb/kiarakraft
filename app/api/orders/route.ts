@@ -5,10 +5,11 @@ import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { z } from 'zod';
 import { SHIPPING_METHODS, SHIPPING_PRICES } from '@/lib/shipping';
-import { isPublicProduct } from '@/lib/public-product';
+import { availableForCheckout } from '@/lib/product-moderation';
 
 // Validation schema for order creation
 const createOrderSchema = z.object({
+  itemIds: z.array(z.string().max(100)).min(1).max(50).optional(),
   addressId: z.string().max(50),
   shippingMethod: z.enum(SHIPPING_METHODS),
 });
@@ -41,7 +42,7 @@ export const POST = withRateLimit(
         );
       }
 
-      const { addressId, shippingMethod } = validation.data;
+      const { addressId, shippingMethod, itemIds } = validation.data;
       const shippingPrice = SHIPPING_PRICES[shippingMethod];
 
       // Validate address belongs to user
@@ -58,7 +59,10 @@ export const POST = withRateLimit(
         where: { userId: user.id },
         include: {
           items: {
-            include: { product: true },
+            // A listing made public again after the checkout page loaded
+            // must not be added to the buyer's purchase without consent.
+            where: itemIds ? { id: { in: itemIds } } : undefined,
+            orderBy: { productId: 'asc' },
           },
         },
       });
@@ -96,40 +100,35 @@ export const POST = withRateLimit(
           })
         );
 
-        // Validate all products exist and are available
-        const validationIssues: string[] = [];
-        for (let i = 0; i < cartItems.length; i++) {
-          const item = cartItems[i];
-          const product = currentProducts[i];
-
-          if (!product) {
-            validationIssues.push(`Product ${item.productId} not found`);
-            continue;
-          }
-
-          if (!isPublicProduct(product)) {
-            validationIssues.push(`Product ${product.title} is not available`);
-          }
-
-          if (product.stock < item.quantity) {
-            validationIssues.push(`Insufficient stock for ${product.title}`);
-          }
+        const purchasable = cartItems.flatMap((item, index) => {
+          const product = currentProducts[index];
+          return product && availableForCheckout(product)
+            ? [{ item, product }]
+            : [];
+        });
+        const issues = purchasable.length
+          ? purchasable
+              .filter(({ item, product }) => product.stock < item.quantity)
+              .map(({ item, product }) => ({
+                productId: item.productId,
+                title: product.title,
+                requested: item.quantity,
+                available: product.stock,
+                reason: 'insufficient_stock',
+              }))
+          : cartItems.map(item => ({
+              productId: item.productId,
+              title: item.snapshotTitle,
+              reason: 'inactive',
+            }));
+        if (issues.length) {
+          throw new Error(JSON.stringify({ type: 'validation', issues }));
         }
 
-        if (validationIssues.length > 0) {
-          throw new Error(
-            JSON.stringify({
-              type: 'validation',
-              issues: validationIssues,
-            })
-          );
-        }
-
-        // Calculate totals using CURRENT prices from database
-        const subtotal = cartItems.reduce((total, item, index) => {
-          const currentPrice = currentProducts[index].priceToman;
-          return total + currentPrice * item.quantity;
-        }, 0);
+        const subtotal = purchasable.reduce(
+          (sum, { item, product }) => sum + product.priceToman * item.quantity,
+          0
+        );
 
         const total = subtotal + shippingPrice;
 
@@ -162,23 +161,25 @@ export const POST = withRateLimit(
         });
 
         // Create order items with current prices
-        for (let i = 0; i < cartItems.length; i++) {
-          const item = cartItems[i];
-          const currentProduct = currentProducts[i];
-
+        for (const { item, product } of purchasable) {
           await tx.orderItem.create({
             data: {
               orderId: newOrder.id,
               productId: item.productId,
               quantity: item.quantity,
-              unitPriceToman: currentProduct.priceToman, // Use current price from database
+              unitPriceToman: product.priceToman,
+              snapshotTitle: item.snapshotTitle,
+              snapshotImageUrl: item.snapshotImageUrl,
             },
           });
         }
 
-        // Clear cart
+        // Leave unavailable and newly added rows in the cart.
         await tx.cartItem.deleteMany({
-          where: { cartId: cart.id },
+          where: {
+            cartId: cart.id,
+            id: { in: purchasable.map(({ item }) => item.id) },
+          },
         });
 
         return newOrder;

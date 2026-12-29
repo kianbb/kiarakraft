@@ -6,7 +6,10 @@ import type { PaymentAdapter } from '@/lib/payments/adapter';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, paymentRateLimit } from '@/lib/rateLimit';
 import { collectPreflightIssues } from '@/lib/orderPreflight';
-import { cancelOrderAndRestoreCart } from '@/lib/paymentsPreflight';
+import {
+  cancelOrderAndRestoreCart,
+  lockPendingOrder,
+} from '@/lib/paymentsPreflight';
 import { parseOrderId } from '@/lib/validation';
 import { checkPaymentPatterns } from '@/lib/payment-monitor';
 import * as Sentry from '@sentry/nextjs';
@@ -90,6 +93,7 @@ export const POST = withRateLimit(
       const insufficient = collectPreflightIssues(
         items.map(it => ({
           productId: it.productId,
+          snapshotTitle: it.snapshotTitle,
           quantity: it.quantity,
           product: {
             title: it.product?.title || 'Unknown',
@@ -105,12 +109,14 @@ export const POST = withRateLimit(
         // If preflight fails, auto-cancel the pending order and restore the user's cart
         const flags = await prisma.$transaction(async tx =>
           cancelOrderAndRestoreCart(
-            tx as unknown as import('@/lib/paymentsPreflight').MinimalTx,
+            tx,
             user.id,
             orderId,
             items.map(it => ({
               productId: it.productId,
               quantity: it.quantity,
+              snapshotTitle: it.snapshotTitle,
+              snapshotImageUrl: it.snapshotImageUrl,
             }))
           )
         );
@@ -121,26 +127,6 @@ export const POST = withRateLimit(
             details: insufficient,
             ...flags,
           },
-          { status: 409 }
-        );
-      }
-
-      // Check if payment already exists and the order is still pending
-      const [existingPayment, freshOrder] = await Promise.all([
-        prisma.payment.findUnique({ where: { orderId } }),
-        prisma.order.findUnique({ where: { id: orderId } }),
-      ]);
-
-      if (existingPayment) {
-        return NextResponse.json(
-          { error: 'Payment already exists for this order' },
-          { status: 400 }
-        );
-      }
-
-      if (!freshOrder || freshOrder.status !== 'PENDING') {
-        return NextResponse.json(
-          { error: 'Order no longer pending' },
           { status: 409 }
         );
       }
@@ -193,16 +179,33 @@ export const POST = withRateLimit(
         );
       }
 
-      // Save payment record
-      await prisma.payment.create({
-        data: {
-          orderId,
-          gateway: adapter.gateway,
-          status: 'PENDING',
-          amountToman: order.totalToman,
-          authority: result.authority || null,
-        },
+      const inserted = await prisma.$transaction(async tx => {
+        const locked = await lockPendingOrder(tx, user.id, orderId);
+        if (!locked || locked.totalToman !== order.totalToman) return false;
+        if (
+          await tx.payment.findUnique({
+            where: { orderId },
+            select: { id: true },
+          })
+        )
+          return false;
+        await tx.payment.create({
+          data: {
+            orderId,
+            gateway: adapter.gateway,
+            status: 'PENDING',
+            amountToman: locked.totalToman,
+            authority: result.authority || null,
+          },
+        });
+        return true;
       });
+      if (!inserted) {
+        return NextResponse.json(
+          { error: 'Order or payment changed' },
+          { status: 409 }
+        );
+      }
 
       return NextResponse.json({ redirectUrl: result.redirectUrl });
     } catch (error) {
