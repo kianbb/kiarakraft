@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
+import { mainlyPersian } from '@/lib/persian-text';
 import {
   savedTranslationsOnly,
   translateProductFields,
@@ -93,7 +94,9 @@ export async function generateMetadata({
     const saved = p.translations?.find(row => row.locale === 'en');
     if (saved) {
       title = saved.title;
-      description = saved.description;
+      description = mainlyPersian(saved.description)
+        ? tHome('hero.description')
+        : saved.description;
     } else if (slug === 'handmade-ceramic-bowl') {
       title = tHome('sampleProducts.ceramicBowl.title');
       description = tHome('sampleProducts.ceramicBowl.description');
@@ -189,19 +192,23 @@ export default async function Page({ params }: { params: Params }) {
     sellerBio: product.seller.bio ?? undefined,
   };
 
-  // A saved English listing can legitimately include Persian craft terms.
-  if (locale === 'en' && !(savedTranslationsOnly && saved)) {
-    if (product.slug === 'handmade-ceramic-bowl') {
+  if (locale === 'en') {
+    const useSaved = savedTranslationsOnly && saved;
+    if (!useSaved && product.slug === 'handmade-ceramic-bowl') {
       localized.title = tHome('sampleProducts.ceramicBowl.title');
       localized.description = tHome('sampleProducts.ceramicBowl.description');
-    } else if (product.slug === 'silver-turquoise-necklace') {
+    } else if (!useSaved && product.slug === 'silver-turquoise-necklace') {
       localized.title = tHome('sampleProducts.silverNecklace.title');
       localized.description = tHome(
         'sampleProducts.silverNecklace.description'
       );
     }
-    // Final guard: hide Persian-only description/title if translation still not available
-    const hasFa = (s?: string) => /[\u0600-\u06FF]/.test(s || '');
+    // Final guard: hide Persian text if no translation is available. A saved
+    // English listing may include Persian craft terms, so only a mainly
+    // Persian field counts as untranslated there.
+    const hasFa = useSaved
+      ? mainlyPersian
+      : (text: string) => /[\u0600-\u06FF]/.test(text);
     if (hasFa(localized.description)) {
       localized.description = '';
     }
@@ -211,9 +218,7 @@ export default async function Page({ params }: { params: Params }) {
         .map(w => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' ');
     }
-  }
 
-  if (locale === 'en') {
     // Ensure category is localized even if DB name is Persian
     // Category label should be localized regardless of seed data
     if (product.category?.slug) {

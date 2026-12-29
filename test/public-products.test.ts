@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
 import { loadRoute } from './helpers/load-route';
+import { mainlyPersian } from '../lib/persian-text';
 import { prisma } from '../lib/prisma';
 import { ProductJsonLd } from '../components/seo/JsonLd';
 import { GET as listProducts } from '../app/api/products/route';
@@ -120,6 +121,7 @@ async function checkSavedTranslations() {
       },
     },
     '@/lib/public-product': { publicProductSelect },
+    '@/lib/persian-text': { mainlyPersian },
     '@/lib/product-ratings': { getApprovedProductRatings: () => new Map() },
     '@/lib/translator': {
       savedTranslationsOnly: true,
@@ -152,6 +154,17 @@ async function checkSavedTranslations() {
   assert.equal(rendered?.description, translations[0].description);
   assert.equal(metadata.title, translations[0].title);
   assert.equal(metadata.description, translations[0].description);
+
+  // An old saved row can hold a Persian title beside an English description.
+  translations = [{ ...translations[0], title: 'کاسه سفالی' }];
+  await page.default(props);
+  assert.equal(rendered?.title, 'Pottery');
+  assert.equal(rendered?.description, 'Handmade سفال bowl');
+  translations = [{ ...translations[0], description: 'کاسه سفالی دست‌ساز' }];
+  await page.default(props);
+  assert.equal(rendered?.description, '');
+  const untranslated = await page.generateMetadata(props);
+  assert.equal(untranslated.description, 'hero.description');
 
   translations = [];
   await page.default(props);

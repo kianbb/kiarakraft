@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mainlyPersian } from '../persian-text';
 import { validateImageUrl } from '../security-utils';
 
 const actor = z.string().regex(/^(?!service:)[A-Za-z0-9:_-]{1,200}$/);
@@ -27,19 +28,12 @@ export const translationInput = z
   })
   .refine(input => input.from !== input.to);
 
-// Check each field independently. Digits and punctuation give no language
-// evidence, and an English description may include a Persian craft term.
-function mainlyPersian(value: string) {
-  const letters = value.match(/\p{L}/gu) ?? [];
-  const persian = letters.filter(letter => /\p{Script=Arabic}/u.test(letter));
-  return persian.length > letters.length / 2;
-}
-
 export const translationOutput = ({
   from,
   to,
   texts,
 }: z.infer<typeof translationInput>) =>
+  // Check each field independently.
   z
     .strictObject({
       translations: z.array(text.max(20000)).length(texts.length),
