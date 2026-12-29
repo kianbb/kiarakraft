@@ -111,7 +111,7 @@ export function ExploreFilters({
     router.push(newUrl);
   };
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     updateFilters({ q: searchTerm });
   };

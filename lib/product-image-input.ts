@@ -90,7 +90,7 @@ function hasMatchingSignature(buffer: Buffer, format: string): boolean {
 // The PNG decoder may expose only the default image for APNG. Inspect the
 // bounded chunk list so accepting a single decoded frame cannot admit APNG.
 function isStaticPng(buffer: Buffer): boolean {
-  for (let offset = 8; offset + 12 <= buffer.length; ) {
+  for (let offset = 8; offset + 12 <= buffer.length;) {
     const length = buffer.readUInt32BE(offset);
     const end = offset + length + 12;
     if (end > buffer.length) return false;

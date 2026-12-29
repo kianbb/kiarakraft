@@ -69,8 +69,7 @@ export async function uploadPrivateDocument(
     await new Promise<void>((resolve, reject) => {
       const agent = new Agent({ keepAlive: false, rejectUnauthorized: true });
       let stream:
-        | ReturnType<typeof cloudinary.uploader.upload_stream>
-        | undefined;
+        ReturnType<typeof cloudinary.uploader.upload_stream> | undefined;
       const timer = setTimeout(() => {
         stream?.destroy();
         agent.destroy();

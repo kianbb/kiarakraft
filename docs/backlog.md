@@ -36,3 +36,9 @@ One task: apply the shared publication rule in `lib/product-moderation.ts` every
 - Search reads publication state and images in separate queries; read them from one snapshot.
 - Order history (`GET /api/orders/[id]`) shows the live gallery for listings in review; use the order snapshot.
 - `POST /api/orders` without `itemIds` (checkout pages opened before a deploy) still drops unavailable items; reject the whole order as before.
+
+## Dependencies (from the December dependency batch)
+
+- `pg` warns about concurrent queries on one client in checkout and fulfilment integration tests; `pg` 9 removes that behaviour. Serialize those queries or give each its own client before upgrading.
+- `npm audit` (development only) reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6) through older tooling; production audit is clean.
+- Deferred majors: Prisma 8, TypeScript 7, the next ESLint major. Each is its own task with an isolated rehearsal.

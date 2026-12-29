@@ -66,7 +66,7 @@ export function AddressSelector({
     return () => controller.abort();
   }, [fetchAddresses]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     try {
       const url = editingAddress

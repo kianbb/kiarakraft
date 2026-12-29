@@ -1,12 +1,7 @@
 import { AIBudgetError, reserveAICall } from '@/lib/ai-budget';
 
 export type ProductCategory =
-  | 'ceramics'
-  | 'textiles'
-  | 'jewelry'
-  | 'woodwork'
-  | 'painting'
-  | string;
+  'ceramics' | 'textiles' | 'jewelry' | 'woodwork' | 'painting' | string;
 
 function buildPrompt(
   title: string,
