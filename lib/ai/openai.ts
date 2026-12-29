@@ -20,14 +20,20 @@ export function openAIModel(
   transport = fetch
 ) {
   const { model, apiKey, price } = config;
-  let sent = false;
+  let started = false;
+  let dispatched = false;
   const openai = createOpenAI({
     apiKey,
     baseURL,
     fetch: async (url, init) => {
-      if (sent || url !== endpoint || typeof init?.body !== 'string')
+      if (
+        started ||
+        url !== endpoint ||
+        !init?.signal ||
+        typeof init.body !== 'string'
+      )
         throw new Error('Unexpected provider request');
-      sent = true;
+      started = true;
       const request = JSON.parse(init.body);
       if (
         request.model !== model ||
@@ -54,8 +60,17 @@ export function openAIModel(
           'LIMIT_EXCEEDED',
           'Generation exceeds the request reservation'
         );
+      // A count can finish after the gateway timed out and released the hold.
+      // Check cancellation and mark dispatch synchronously before handing off.
+      init.signal.throwIfAborted();
+      dispatched = true;
       return transport(url, { ...init, redirect: 'error' });
     },
   });
-  return openai.responses(model);
+  return {
+    model: openai.responses(model),
+    get dispatched() {
+      return dispatched;
+    },
+  };
 }

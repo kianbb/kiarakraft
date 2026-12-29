@@ -10,6 +10,7 @@ import {
   type AISettlement,
 } from '../lib/ai-budget';
 import { createGateway } from '../lib/ai/gateway';
+import { openAIModel } from '../lib/ai/openai';
 import { env, response } from './helpers/ai-model';
 
 async function run() {
@@ -47,7 +48,7 @@ async function run() {
     });
     const gateway = createGateway({
       env: { ...env, AI_MODEL_TRIAGE: env.AI_MODEL_TRANSLATE },
-      model: () => model,
+      model: () => ({ model, dispatched: true }),
       timeoutMs: 5000,
       reserve: async request => {
         const reservation = await reserve(request);
@@ -82,10 +83,41 @@ async function run() {
     await assert.rejects(settleAICall(reservations[0], settlement), {
       code: 'TRACKING_FAILED',
     });
-    // The remaining allowance fits exactly one reservation. While it is
-    // usage is unknown the gateway must retain the entire reservation.
+    // Exactly one reservation fits. An over-cap preflight must leave room
+    // for the next attempt, even when both use the same actor and month.
+    const oversized = createGateway({
+      env,
+      reserve,
+      settle: settleAICall,
+      timeoutMs: 5000,
+      model: (config, amount) =>
+        openAIModel(config, amount, async () =>
+          Response.json({
+            object: 'response.input_tokens',
+            input_tokens: 1_000_000,
+          })
+        ),
+    });
+    assert.deepEqual(await oversized.triageListing(input), {
+      ok: false,
+      code: 'LIMIT_EXCEEDED',
+    });
+    const released = await prisma.aIUsage.findFirstOrThrow({
+      where: { actorId: userId, service: 'release:text:triageListing' },
+    });
+    assert.equal(released.cost, 0);
+    assert.equal(released.success, false);
+    // Unknown billing after dispatch must still consume the entire hold.
     const next = await reserve({ userId, kind: 'text', purpose: 'next' });
     assert.equal(next.userMonthlyReservedUsd, 0.0504);
+    assert.equal(
+      Math.round(
+        (next.globalMonthlyReservedUsd -
+          reservations[0].globalMonthlyReservedUsd) *
+          1_000_000
+      ),
+      400
+    );
     await settleAICall(next, {
       ...settlement,
       success: false,
@@ -104,7 +136,7 @@ async function run() {
       code: 'LIMIT_EXCEEDED',
     });
     assert.equal(model.doGenerateCalls.length, 1);
-    assert.equal(await prisma.aIUsage.count({ where: { actorId: userId } }), 4);
+    assert.equal(await prisma.aIUsage.count({ where: { actorId: userId } }), 6);
   } finally {
     await prisma.aIUsage.deleteMany({ where: { actorId: userId } });
     await prisma.user.delete({ where: { id: userId } });

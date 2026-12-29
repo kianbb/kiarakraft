@@ -37,7 +37,7 @@ function fixture(
   const records: (AISettlement & { id: string })[] = [];
   const gateway = createGateway({
     env,
-    model: () => model,
+    model: () => ({ model, dispatched: true }),
     timeoutMs: 1000,
     reserve: async ({ userId, purpose, kind }) => {
       assert.ok(userId);
@@ -125,6 +125,7 @@ async function run() {
   assert.deepEqual(malformed.records, [
     {
       id: '1',
+      dispatched: true,
       provider: 'openai',
       model: env.AI_MODEL_TRANSLATE,
       promptVersion: 'translate.v1',
@@ -308,6 +309,39 @@ async function run() {
   });
   assert.deepEqual(paths, ['/v1/responses/input_tokens']);
 
+  assert.equal(limited.records[0].dispatched, false);
+  assert.equal(limited.records[0].costUsd, 0);
+
+  // Even if the transport ignores cancellation and returns a valid count
+  // later, no generation may start after the reservation was released.
+  for (const cancelAt of ['count', 'generation']) {
+    const abort = new AbortController();
+    const sent: string[] = [];
+    const interrupted = fixture(undefined, {
+      model: (config, amount) =>
+        openAIModel(config, amount, async url => {
+          const phase = String(url).endsWith('/input_tokens')
+            ? 'count'
+            : 'generation';
+          sent.push(phase);
+          if (phase === cancelAt) abort.abort();
+          return Response.json({
+            object: 'response.input_tokens',
+            input_tokens: 100,
+          });
+        }),
+    });
+    assert.deepEqual(
+      await interrupted.gateway.translate(translation, abort.signal),
+      { ok: false, code: 'CANCELLED' }
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    const dispatched = cancelAt === 'generation';
+    assert.deepEqual(sent, dispatched ? ['count', 'generation'] : ['count']);
+    assert.equal(interrupted.records[0].dispatched, dispatched);
+    assert.equal(interrupted.records[0].costUsd, dispatched ? null : 0);
+  }
+
   const assessment = {
     status: 'APPROVED',
     confidence: 80,
@@ -362,7 +396,15 @@ async function run() {
   assert.deepEqual(requests, ['/v1/responses/input_tokens', '/v1/responses']);
   assert.equal(triage.records[0].costUsd, 0.00002);
 
-  const batch = fixture();
+  const replies = [
+    ['Bowl'], // Partial batch
+    ['Bowl', 'کاسه سفالی دست‌ساز ۱۲۳۴ (blue)'],
+    ['کاسه', 'A handmade ceramic bowl'],
+    ['Bowl', 'A handmade سفال bowl'],
+  ];
+  const batch = fixture(async () =>
+    response({ translations: replies.shift() })
+  );
   const translator = loadRoute<typeof import('../lib/translator')>(
     'lib/translator.ts',
     {
@@ -372,15 +414,44 @@ async function run() {
     },
     { env: { TRANSLATOR_PROVIDER: 'openai' } }
   );
-  assert.equal(await translator.translateText('سفال', translation), 'pottery');
-  await assert.rejects(
-    translator.translateProductForJob(listing, new AbortController().signal),
-    /AI request failed/
-  );
+  assert.equal(await translator.translateText('سفال', translation), 'سفال');
+  const fields = await translator.translateProductFields(listing, 'fa', 'en');
+  assert.equal(fields.title, listing.title);
+  assert.equal(fields.description, listing.description);
+  assert.equal(batch.reservations.length, 0);
+  const signal = new AbortController().signal;
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(
+      translator.translateProductForJob(listing, signal),
+      /AI request failed/
+    );
+    assert.equal(batch.records[i].success, false);
+  }
+  const translated = await translator.translateProductForJob(listing, signal);
+  assert.ok(translated && 'title' in translated);
+  assert.equal(translated.title, 'Bowl');
+  assert.equal(translated.description, 'A handmade سفال bowl');
   assert.equal(
-    batch.records[1].success,
-    false,
-    'A partial batch must never be saved'
+    batch.reservations.length,
+    4,
+    'Only the job retries invalid translations'
+  );
+  const names = ['Kiara Kraft', 'SKU-۱۲۳ ۴۵۶'];
+  const unchanged = fixture(async () => response({ translations: names }));
+  assert.equal(
+    (await unchanged.gateway.translate({ ...translation, texts: names })).ok,
+    true
+  );
+  const reverse = fixture(async () => response({ translations: ['سفال'] }));
+  assert.equal(
+    (
+      await reverse.gateway.translate({
+        from: 'en',
+        to: 'fa',
+        texts: ['pottery'],
+      })
+    ).ok,
+    true
   );
   console.log(
     '✓ AI gateway schemas, guarded generation, retries, timeout, cancellation, settlement and caller routing passed'

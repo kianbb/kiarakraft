@@ -53,7 +53,13 @@ export function requireAIResult<T>(
 
 type Dependencies = {
   env: Record<string, string | undefined>;
-  model: (config: TaskConfig, reservedUsd: number) => LanguageModel;
+  model: (
+    config: TaskConfig,
+    reservedUsd: number
+  ) => {
+    model: LanguageModel;
+    readonly dispatched: boolean;
+  };
   reserve: typeof reserveAICall;
   settle: typeof settleAICall;
   timeoutMs: number;
@@ -110,14 +116,16 @@ export function createGateway({
       const abortSignal = signal
         ? AbortSignal.any([signal, deadline.signal])
         : deadline.signal;
+      let generation: ReturnType<typeof model> | undefined;
       let usage: LanguageModelUsage | undefined;
       let result: AIResult<T>;
       let retry = false;
       try {
         abortSignal.throwIfAborted();
+        generation = model(config, reservation.reservedUsd);
         const response = await Promise.race([
           generateText({
-            model: model(config, reservation.reservedUsd),
+            model: generation.model,
             system,
             messages: [{ role: 'user', content }],
             output: Output.object({ schema, name: task }),
@@ -165,6 +173,7 @@ export function createGateway({
 
       const inputTokens = count.safeParse(usage?.inputTokens).data ?? null;
       const outputTokens = count.safeParse(usage?.outputTokens).data ?? null;
+      const dispatched = generation?.dispatched ?? false;
       const cost =
         inputTokens !== null && outputTokens !== null
           ? costUsd(price, inputTokens, outputTokens)
@@ -179,7 +188,8 @@ export function createGateway({
           promptVersion: prompt,
           inputTokens,
           outputTokens,
-          costUsd: cost,
+          dispatched,
+          costUsd: dispatched ? cost : 0,
           latencyMs: Math.round(performance.now() - started),
           success: result.ok,
         });
@@ -219,7 +229,7 @@ export function createGateway({
         'translate',
         'service:translation',
         JSON.stringify(parsed.data),
-        translationOutput(parsed.data.texts.length),
+        translationOutput(parsed.data),
         signal
       );
     },

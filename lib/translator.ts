@@ -7,6 +7,7 @@ import {
 type Provider = 'azure' | 'openai' | 'mock';
 
 const PROVIDER = (process.env.TRANSLATOR_PROVIDER || 'azure') as Provider;
+export const savedTranslationsOnly = PROVIDER === 'openai';
 const DAILY_CHAR_LIMIT = parseInt(
   process.env.TRANSLATOR_DAILY_CHAR_LIMIT || '1000000'
 ); // 1M/day default
@@ -40,26 +41,15 @@ export async function translateText(
   text: string,
   { from, to }: TranslateOptions
 ): Promise<string> {
-  if (!text || from === to) return text;
+  // Storefront calls must never start an LLM request or use the job's quota.
+  if (!text || from === to || PROVIDER !== 'azure') return text;
 
   const key = cacheKey(text, from, to);
   const cached = cache.get(key);
   if (cached) return cached;
 
-  if (
-    (PROVIDER !== 'azure' && PROVIDER !== 'openai') ||
-    !reserveCharacters(text.length)
-  )
-    return text;
-  let translated: string;
-  if (PROVIDER === 'openai') {
-    const { translate } = await import('./ai/gateway');
-    const result = await translate({ texts: [text], from, to });
-    if (!result.ok) return text;
-    translated = result.data.translations[0];
-  } else {
-    translated = await translateAzureText(text, to, from);
-  }
+  if (!reserveCharacters(text.length)) return text;
+  const translated = await translateAzureText(text, to, from);
 
   // Never cache a fallback as a successful translation; it must be retryable
   // after a budget/provider outage. Source text can legitimately be unchanged.

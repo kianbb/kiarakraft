@@ -27,10 +27,27 @@ export const translationInput = z
   })
   .refine(input => input.from !== input.to);
 
-export const translationOutput = (length: number) =>
-  z.strictObject({
-    translations: z.array(text.max(20000)).length(length),
-  });
+// Check each field independently. Digits and punctuation give no language
+// evidence, and an English description may include a Persian craft term.
+function mainlyPersian(value: string) {
+  const letters = value.match(/\p{L}/gu) ?? [];
+  const persian = letters.filter(letter => /\p{Script=Arabic}/u.test(letter));
+  return persian.length > letters.length / 2;
+}
+
+export const translationOutput = ({
+  from,
+  to,
+  texts,
+}: z.infer<typeof translationInput>) =>
+  z
+    .strictObject({
+      translations: z.array(text.max(20000)).length(texts.length),
+    })
+    .refine(
+      ({ translations }) =>
+        from !== 'fa' || to !== 'en' || !translations.some(mainlyPersian)
+    );
 
 export const triageInput = z.strictObject({
   userId: actor,

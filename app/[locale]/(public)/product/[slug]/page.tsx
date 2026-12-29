@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
-import { translateProductFields } from '@/lib/translator';
+import {
+  savedTranslationsOnly,
+  translateProductFields,
+} from '@/lib/translator';
 import { Badge } from '@/components/ui/badge';
 import { ProductRating } from '@/components/products/ProductRating';
 import { AddToCartButton } from '@/components/products/AddToCartButton';
@@ -62,6 +65,10 @@ export async function generateMetadata({
         title: true,
         description: true,
         images: { select: { url: true } },
+        translations:
+          locale === 'en' && savedTranslationsOnly
+            ? publicProductSelect.translations
+            : false,
       },
     }),
     getTranslations({ locale, namespace: 'product' }),
@@ -83,7 +90,11 @@ export async function generateMetadata({
   let title = p?.title ?? tProduct('notFound');
   let description = p?.description ?? tProduct('notFoundDescription');
   if (locale === 'en') {
-    if (slug === 'handmade-ceramic-bowl') {
+    const saved = p.translations?.find(row => row.locale === 'en');
+    if (saved) {
+      title = saved.title;
+      description = saved.description;
+    } else if (slug === 'handmade-ceramic-bowl') {
       title = tHome('sampleProducts.ceramicBowl.title');
       description = tHome('sampleProducts.ceramicBowl.description');
     } else if (slug === 'silver-turquoise-necklace') {
@@ -142,31 +153,13 @@ export default async function Page({ params }: { params: Params }) {
   ]);
   const rating = ratings.get(product.id);
 
-  // Localized fields for demo products (DB currently Persian).
-  // Try to load persisted EN translation if available (works after migration)
-  let translatedTitle: string | undefined;
-  let translatedDescription: string | undefined;
-  if (locale === 'en') {
-    try {
-      type ProductTranslationClient = {
-        productTranslation: {
-          findUnique: (args: {
-            where: { productId_locale: { productId: string; locale: string } };
-          }) => Promise<{ title: string; description: string } | null>;
-        };
-      };
-      const tr = await (
-        db as unknown as ProductTranslationClient
-      ).productTranslation.findUnique({
-        where: { productId_locale: { productId: product.id, locale: 'en' } },
-      });
-      if (tr) {
-        translatedTitle = tr.title;
-        translatedDescription = tr.description;
-      }
-    } catch {}
-
-    // If no persisted EN translation exists, attempt on-the-fly translation as a graceful fallback
+  const saved =
+    locale === 'en'
+      ? product.translations.find(row => row.locale === 'en')
+      : undefined;
+  let translatedTitle = saved?.title;
+  let translatedDescription = saved?.description;
+  if (locale === 'en' && !savedTranslationsOnly) {
     if (!translatedTitle || !translatedDescription) {
       const hasPersian =
         /[\u0600-\u06FF]/.test(product.title) ||
@@ -196,7 +189,8 @@ export default async function Page({ params }: { params: Params }) {
     sellerBio: product.seller.bio ?? undefined,
   };
 
-  if (locale === 'en') {
+  // A saved English listing can legitimately include Persian craft terms.
+  if (locale === 'en' && !(savedTranslationsOnly && saved)) {
     if (product.slug === 'handmade-ceramic-bowl') {
       localized.title = tHome('sampleProducts.ceramicBowl.title');
       localized.description = tHome('sampleProducts.ceramicBowl.description');
@@ -217,6 +211,9 @@ export default async function Page({ params }: { params: Params }) {
         .map(w => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' ');
     }
+  }
+
+  if (locale === 'en') {
     // Ensure category is localized even if DB name is Persian
     // Category label should be localized regardless of seed data
     if (product.category?.slug) {

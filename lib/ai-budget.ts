@@ -269,7 +269,7 @@ export function createAIBudgetGuard(
     reserve(db, request, validate(request, source));
 }
 
-// Reservations remain consumed until a measured settlement is persisted.
+// Reservations remain consumed until a settlement or release is persisted.
 // These configured reservation quotas are not a provider-invoice guarantee:
 // request pricing/usage must be reconciled before choosing or enabling limits.
 export async function reserveAICall(
@@ -281,6 +281,7 @@ export async function reserveAICall(
 }
 
 export type AISettlement = {
+  dispatched: boolean;
   provider: string;
   model: string;
   promptVersion: string;
@@ -299,13 +300,14 @@ export async function settleAICall(
 ) {
   const { prisma } = await import('./prisma');
   const { id, actorId, purpose, kind } = reservation;
+  const service = usage.dispatched ? 'usage' : 'release';
   try {
     const count = await prisma.$executeRaw`
       INSERT INTO "AIUsage" (
         id, "userId", "actorId", service, cost, timestamp, "reservationId",
         provider, model, task, "promptVersion", "inputTokens", "outputTokens", "latencyMs", success
       )
-      SELECT ${randomUUID()}, "userId", "actorId", ${`usage:${kind}:${purpose}`},
+      SELECT ${randomUUID()}, "userId", "actorId", ${`${service}:${kind}:${purpose}`},
         COALESCE(${usage.costUsd}::float8, cost), timestamp, id,
         ${usage.provider}, ${usage.model}, ${purpose}, ${usage.promptVersion},
         ${usage.inputTokens}, ${usage.outputTokens}, ${usage.latencyMs}, ${usage.success}
