@@ -92,13 +92,13 @@ export default function NewProductPage() {
     return null;
   }
 
-  const handleProductCreate = async (data: ProductForm, withAI: boolean) => {
+  const onSubmit = async (data: ProductForm) => {
     setCreating(true);
     try {
       const response = await fetch('/api/seller/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...data, useAI: withAI }),
+        body: JSON.stringify({ ...data, useAI: false }),
       });
 
       if (response.ok) {
@@ -139,11 +139,6 @@ export default function NewProductPage() {
     } finally {
       setCreating(false);
     }
-  };
-
-  // Default form submission (for Enter key)
-  const onSubmit = (data: ProductForm) => {
-    handleProductCreate(data, true); // Default to with AI
   };
 
   const categories = [
@@ -310,33 +305,9 @@ export default function NewProductPage() {
                 {t('cancel')}
               </Button>
             </Link>
-            <div className="flex-1 flex gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={creating}
-                onClick={() => {
-                  handleSubmit(data => handleProductCreate(data, false))();
-                }}
-                className="flex-1"
-              >
-                {creating
-                  ? t('creating')
-                  : t('createProductNoAI') || 'Submit without AI'}
-              </Button>
-              <Button
-                type="button"
-                disabled={creating}
-                onClick={() => {
-                  handleSubmit(data => handleProductCreate(data, true))();
-                }}
-                className="flex-1 bg-primary hover:bg-primary/90"
-              >
-                {creating
-                  ? t('creating')
-                  : t('createProductWithAI') || 'Submit with AI ✨'}
-              </Button>
-            </div>
+            <Button type="submit" disabled={creating} className="flex-1">
+              {creating ? t('creating') : t('createProduct')}
+            </Button>
           </div>
         </form>
       </div>

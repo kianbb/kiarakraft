@@ -1,0 +1,24 @@
+name: Run due background jobs
+
+on:
+  workflow_dispatch:
+  # Enable at deployment once the repository secrets are configured.
+  # schedule:
+  #   - cron: '*/15 * * * *'
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Run a bounded batch
+        env:
+          JOBS_RUN_URL: ${{ secrets.JOBS_RUN_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          : "${JOBS_RUN_URL:?Missing JOBS_RUN_URL}" "${CRON_SECRET:?Missing CRON_SECRET}"
+          curl --proto '=https' --fail --silent --show-error --max-time 160 \
+            --request POST --header "Authorization: Bearer $CRON_SECRET" \
+            "$JOBS_RUN_URL"

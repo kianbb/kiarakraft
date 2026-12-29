@@ -45,13 +45,17 @@ export interface NotificationResult {
   channel: NotificationChannel;
   messageId?: string;
   error?: string;
+  skipped?: boolean;
 }
+
+type DeliveryOptions = { signal?: AbortSignal; idempotencyKey?: string };
 
 /**
  * Send notification via email
  */
 async function sendEmailNotification(
-  notification: NotificationData
+  notification: NotificationData,
+  { signal, idempotencyKey }: DeliveryOptions
 ): Promise<NotificationResult> {
   try {
     assertProviderAllowed('email');
@@ -81,10 +85,13 @@ async function sendEmailNotification(
       user
     );
 
+    signal?.throwIfAborted();
     const result = await sendEmail({
       to: user.email,
       subject,
       html,
+      signal,
+      idempotencyKey,
     });
 
     if (!result.success) {
@@ -109,11 +116,13 @@ async function sendEmailNotification(
  * Send notification via web push
  */
 async function sendPushNotification(
-  notification: NotificationData
+  notification: NotificationData,
+  signal?: AbortSignal
 ): Promise<NotificationResult> {
   try {
     assertProviderAllowed('push');
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+      if (signal) return { success: false, channel: 'push', skipped: true };
       throw new Error('Web push not configured - VAPID keys missing');
     }
 
@@ -123,6 +132,7 @@ async function sendPushNotification(
     });
 
     if (subscriptions.length === 0) {
+      if (signal) return { success: false, channel: 'push', skipped: true };
       throw new Error('No push subscriptions found for user');
     }
 
@@ -142,6 +152,7 @@ async function sendPushNotification(
     // Send to all user's subscriptions
     const promises = subscriptions.map(async subscription => {
       try {
+        signal?.throwIfAborted();
         await webpush.sendNotification(
           {
             endpoint: subscription.endpoint,
@@ -150,20 +161,24 @@ async function sendPushNotification(
               auth: subscription.auth,
             },
           },
-          payload
+          payload,
+          signal ? { timeout: 15_000 } : undefined
         );
         return true;
       } catch (error) {
-        console.error(
-          `Push notification failed for subscription ${subscription.id}:`,
-          error
-        );
+        if (!signal) {
+          console.error(
+            `Push notification failed for subscription ${subscription.id}:`,
+            error
+          );
+        }
+        signal?.throwIfAborted();
 
         // Remove invalid subscription
         if (error && typeof error === 'object' && 'statusCode' in error) {
           const statusCode = (error as { statusCode: number }).statusCode;
           if (statusCode === 410 || statusCode === 404) {
-            await prisma.pushSubscription.delete({
+            await prisma.pushSubscription.deleteMany({
               where: { id: subscription.id },
             });
           }
@@ -277,8 +292,8 @@ async function generateEmailContent(
                 <p>${isRTL ? `سلام ${sanitizeText(customerName)}،` : `Hello ${sanitizeText(customerName)},`}</p>
                 <p>${
                   isRTL
-                    ? 'پرداخت سفارش شما با موفقیت انجام شد و سفارش شما در حال پردازش است.'
-                    : 'Your payment has been successfully processed and your order is now being prepared.'
+                    ? 'پرداخت سفارش شما با موفقیت انجام شد.'
+                    : 'We received your payment for this order.'
                 }</p>
                 ${
                   data.orderId
@@ -291,11 +306,6 @@ async function generateEmailContent(
                 `
                     : ''
                 }
-                <p>${
-                  isRTL
-                    ? 'بزودی از وضعیت ارسال سفارش شما مطلع خواهید شد.'
-                    : 'You will be notified when your order ships.'
-                }</p>
               </div>
               <div class="footer">
                 <p>${isRTL ? 'با تشکر' : 'Thank you'} | کیارا کرفت - Kiara Kraft</p>
@@ -321,8 +331,8 @@ async function generateEmailContent(
                 <p>${isRTL ? `سلام ${sanitizeText(customerName)}،` : `Hello ${sanitizeText(customerName)},`}</p>
                 <p>${
                   isRTL
-                    ? 'سفارش شما بسته‌بندی شده و به مقصد ارسال گردیده است.'
-                    : 'Your order has been packaged and shipped to your address.'
+                    ? 'سفارش شما به نشانی شما ارسال شد.'
+                    : 'Your order was shipped to your address.'
                 }</p>
                 ${
                   data.orderId || data.trackingNumber
@@ -335,11 +345,6 @@ async function generateEmailContent(
                 `
                     : ''
                 }
-                <p>${
-                  isRTL
-                    ? 'معمولاً ارسال سفارشات ۱ تا ۳ روز کاری طول می‌کشد.'
-                    : 'Orders typically arrive within 1-3 business days.'
-                }</p>
               </div>
               <div class="footer">
                 <p>${isRTL ? 'با تشکر' : 'Thank you'} | کیارا کرفت - Kiara Kraft</p>
@@ -460,8 +465,8 @@ function generatePushContent(notification: NotificationData): {
       return {
         title: isRTL ? '✅ پرداخت تأیید شد' : '✅ Payment Confirmed',
         body: isRTL
-          ? `سفارش ${sanitizeText(data.orderId || '')} پردازش شد`
-          : `Order ${sanitizeText(data.orderId || '')} is being processed`,
+          ? `پرداخت سفارش ${sanitizeText(data.orderId || '')} تأیید شد.`
+          : `Payment for order ${sanitizeText(data.orderId || '')} was confirmed.`,
         icon,
       };
 
@@ -469,8 +474,8 @@ function generatePushContent(notification: NotificationData): {
       return {
         title: isRTL ? '🚚 سفارش ارسال شد' : '🚚 Order Shipped',
         body: isRTL
-          ? `سفارش شما به ${data.trackingNumber ? `کد رهگیری: ${sanitizeText(data.trackingNumber)}` : 'آدرس شما'} ارسال شد`
-          : `Your order has been shipped${data.trackingNumber ? ` (Tracking: ${sanitizeText(data.trackingNumber)})` : ''}`,
+          ? `سفارش شما ارسال شد.${data.trackingNumber ? ` کد رهگیری: ${sanitizeText(data.trackingNumber)}` : ''}`
+          : `Your order was shipped.${data.trackingNumber ? ` Tracking: ${sanitizeText(data.trackingNumber)}` : ''}`,
         icon,
       };
 
@@ -508,21 +513,24 @@ function generatePushContent(notification: NotificationData): {
  */
 export async function sendNotification(
   notification: NotificationData,
-  channels: NotificationChannel[] = ['email', 'push']
+  channels: NotificationChannel[] = ['email', 'push'],
+  options: DeliveryOptions = {}
 ): Promise<NotificationResult[]> {
+  const { signal } = options;
   const results: NotificationResult[] = [];
 
   // Send via each channel
   for (const channel of channels) {
+    signal?.throwIfAborted();
     let result: NotificationResult;
 
     try {
       switch (channel) {
         case 'email':
-          result = await sendEmailNotification(notification);
+          result = await sendEmailNotification(notification, options);
           break;
         case 'push':
-          result = await sendPushNotification(notification);
+          result = await sendPushNotification(notification, signal);
           break;
         default:
           result = {
@@ -539,7 +547,9 @@ export async function sendNotification(
       };
     }
 
+    signal?.throwIfAborted();
     results.push(result);
+    if (result.skipped) continue;
 
     // Log notification attempt with filtered sensitive data
     await prisma.notificationLog.create({
@@ -551,34 +561,16 @@ export async function sendNotification(
         data: filterSensitiveData(
           notification.data as Record<string, unknown>
         ) as Prisma.InputJsonValue,
-        error: result.error || null,
+        error: result.success
+          ? null
+          : signal
+            ? 'Delivery failed'
+            : result.error || null,
       },
     });
   }
 
   return results;
-}
-
-export function sendFulfillmentNotification(
-  order: { id: string; userId: string },
-  status: 'SHIPPED' | 'DELIVERED',
-  trackingNo?: string | null
-) {
-  setImmediate(async () => {
-    try {
-      await sendNotification({
-        userId: order.userId,
-        type: status === 'SHIPPED' ? 'order_shipped' : 'order_delivered',
-        data: {
-          orderId: order.id,
-          trackingNumber: trackingNo || undefined,
-          locale: 'fa',
-        },
-      });
-    } catch {
-      console.error('Failed to send fulfillment notification');
-    }
-  });
 }
 
 /**

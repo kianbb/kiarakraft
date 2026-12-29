@@ -81,13 +81,15 @@ export async function verifyProductionDatabaseIdentity(
 }
 
 export async function verifyProductionDatabaseTarget(
-  policy: ProductionPolicy
+  policy: ProductionPolicy,
+  verifyGrants?: (client: pg.Client) => Promise<void>
 ): Promise<void> {
   const { pool } = runtimeDatabaseOptions({}, policy);
   const client = new pg.Client({ ...pool, query_timeout: 5000 });
   try {
     await client.connect();
     await verifyProductionDatabaseIdentity(client, policy);
+    await verifyGrants?.(client);
   } catch {
     throw new DeploymentPolicyError(
       'Production database identity or role permissions could not be verified'

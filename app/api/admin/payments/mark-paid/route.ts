@@ -1,3 +1,4 @@
+import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -5,7 +6,7 @@ import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
 import { parseOrderId } from '@/lib/validation';
-import { sendNotification } from '@/lib/notifications';
+import { enqueueNotification } from '@/lib/jobs/notification-enqueue';
 import { decrementOrderableStock } from '@/lib/orderStock';
 import {
   claimOfflinePaymentOrder,
@@ -19,6 +20,7 @@ export const POST = withRateLimit(
   withCSRF(async function (request: NextRequest) {
     try {
       const session = await auth();
+      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
       if (!session?.user?.role || session.user.role !== 'ADMIN') {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
@@ -89,41 +91,18 @@ export const POST = withRateLimit(
             where: { orderId: fresh.orderId },
           });
           await decrementOrderableStock(tx, items);
+          await enqueueNotification(
+            tx,
+            { event: 'order_paid', orderId },
+            `order_paid:${orderId}`
+          );
           return true;
         },
         { isolationLevel: 'Serializable' }
       );
 
       if (!captured) return NextResponse.json({ ok: true, already: true });
-
-      // Send notification (best-effort)
-      setImmediate(async () => {
-        try {
-          const orderForNotification = await prisma.order.findUnique({
-            where: { id: orderId },
-            include: {
-              user: { select: { id: true, email: true } },
-            },
-          });
-
-          if (orderForNotification) {
-            await sendNotification({
-              userId: orderForNotification.user.id,
-              type: 'order_paid',
-              data: {
-                orderId: orderForNotification.id,
-                locale: 'fa',
-              },
-            });
-          }
-        } catch (notificationError) {
-          console.error(
-            'Error sending order paid notification (admin):',
-            notificationError
-          );
-          Sentry.captureException(notificationError);
-        }
-      });
+      scheduleJobs();
 
       return NextResponse.json({ ok: true });
     } catch (error) {

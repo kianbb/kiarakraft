@@ -47,6 +47,7 @@ async function checkReturnTransitions(
     {
       'next/server': { NextResponse },
       zod: { z },
+      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/auth': { auth: async () => ({ user: { id: userId, role } }) },
       '@/lib/csrf': { withCSRF: (handler: ReturnHandler) => handler },
       '@/lib/json-input': jsonInput,

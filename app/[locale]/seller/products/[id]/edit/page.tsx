@@ -204,7 +204,7 @@ export default function EditProductPage() {
     return null;
   }
 
-  const handleProductUpdate = async (data: ProductForm, withAI: boolean) => {
+  const onSubmit = async (data: ProductForm) => {
     setUpdating(true);
     try {
       // Map form fields to API fields
@@ -230,7 +230,7 @@ export default function EditProductPage() {
       const response = await fetch(`/api/seller/products/${productId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...apiData, useAI: withAI }),
+        body: JSON.stringify({ ...apiData, useAI: false }),
       });
 
       if (response.ok) {
@@ -244,11 +244,6 @@ export default function EditProductPage() {
     } finally {
       setUpdating(false);
     }
-  };
-
-  // Default form submission (for Enter key)
-  const onSubmit = (data: ProductForm) => {
-    handleProductUpdate(data, true); // Default to with AI
   };
 
   const categories = [
@@ -432,33 +427,9 @@ export default function EditProductPage() {
                 {t('cancel')}
               </Button>
             </Link>
-            <div className="flex-1 flex gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={updating}
-                onClick={() => {
-                  handleSubmit(data => handleProductUpdate(data, false))();
-                }}
-                className="flex-1"
-              >
-                {updating
-                  ? t('updating')
-                  : t('updateProductNoAI') || 'Update without AI'}
-              </Button>
-              <Button
-                type="button"
-                disabled={updating}
-                onClick={() => {
-                  handleSubmit(data => handleProductUpdate(data, true))();
-                }}
-                className="flex-1 bg-primary hover:bg-primary/90"
-              >
-                {updating
-                  ? t('updating')
-                  : t('updateProductWithAI') || 'Update with AI ✨'}
-              </Button>
-            </div>
+            <Button type="submit" disabled={updating} className="flex-1">
+              {updating ? t('updating') : t('updateProduct')}
+            </Button>
           </div>
         </form>
       </div>

@@ -16,14 +16,10 @@ updates:
       include: 'scope'
     # Ignore pre-release versions and major updates
     ignore:
-      # Ignore all pre-release versions (alpha, beta, rc, canary, next, etc.)
+      # Ignore major updates. Dependabot never proposes pre-release versions
+      # unless the current version is already a pre-release.
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
-      # Specifically ignore beta versions of common packages
-      - dependency-name: 'next-auth'
-        versions: ['*-beta*', '*-alpha*', '*-rc*', '*-canary*']
-      - dependency-name: 'next'
-        versions: ['*-canary*', '*-rc*']
       # Ignore eslint-config-next major bumps (often requires config changes)
       - dependency-name: 'eslint-config-next'
         update-types: ['version-update:semver-major']

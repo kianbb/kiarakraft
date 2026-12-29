@@ -125,8 +125,17 @@ function setup(
       adminRateLimit: {},
       withRateLimit: (_: unknown, handler: Handler) => handler,
     },
-    '@/lib/notifications': {
-      sendNotification: () => assert.fail('Provider may not run in this test'),
+    '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
+    '@/lib/jobs/notification-enqueue': {
+      enqueueNotification: async (
+        client: unknown,
+        payload: { orderId: string; event: string }
+      ) => {
+        assert.equal(client, tx);
+        assert.equal(payload.orderId, orderId);
+        assert.equal(payload.event, 'order_paid');
+        events.push('notification');
+      },
       sendFulfillmentNotification: () =>
         assert.fail('Provider may not run in this test'),
     },
@@ -164,25 +173,17 @@ function setup(
     },
   };
   const context = { params: Promise.resolve({ id: orderId }) };
-  const loaderOptions = {
-    setImmediate: () => {
-      events.push('notification');
-    },
-  };
   const { POST } = loadRoute<{ POST: Handler }>(
     'app/api/admin/payments/mark-paid/route.ts',
-    dependencies,
-    loaderOptions
+    dependencies
   );
   const { PATCH: paymentPatch } = loadRoute<{ PATCH: Handler }>(
     'app/api/admin/payments/route.ts',
-    dependencies,
-    loaderOptions
+    dependencies
   );
   const { PATCH: orderPatch } = loadRoute<{ PATCH: Handler }>(
     'app/api/admin/orders/[id]/status/route.ts',
-    dependencies,
-    loaderOptions
+    dependencies
   );
   return {
     events,

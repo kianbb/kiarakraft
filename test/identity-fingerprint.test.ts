@@ -109,6 +109,7 @@ function harness(
           ) => ({ data, status: options?.status ?? 200 }),
         },
       },
+      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/auth': {
         auth: async () => {
           state.authentications++;
