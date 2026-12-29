@@ -13,9 +13,9 @@ async function run() {
   ];
   let writes = 0;
   const database = {
-    async $transaction(callback: (tx: unknown) => Promise<void>) {
+    async $transaction<T>(callback: (tx: unknown) => Promise<T>) {
       const pending = rows.map(row => ({ ...row }));
-      await callback({
+      const result = await callback({
         product: { update: async () => ({ revision: 1 }) },
         productEnhancementSuggestion: {
           deleteMany: async () => ({ count: 0 }),
@@ -55,6 +55,7 @@ async function run() {
         },
       });
       rows.splice(0, rows.length, ...pending);
+      return result;
     },
   } as unknown as Pick<PrismaClient, '$transaction'>;
   await assert.rejects(

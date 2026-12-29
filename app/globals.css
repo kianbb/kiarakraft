@@ -99,6 +99,21 @@
   }
 }
 
+html:has([data-admin-content]) {
+  scroll-padding-block-start: calc(var(--spacing-16) + 1px + var(--spacing-4));
+}
+
+@media (width < 48rem) {
+  html:has([data-admin-content]) {
+    scroll-padding-block-start: var(--spacing-4);
+  }
+
+  /* On narrow admin screens, the navbar and its menu take up space above the controls. */
+  html:has([data-admin-content]) [data-site-navbar] {
+    position: static;
+  }
+}
+
 /* RTL support */
 [dir='rtl'] {
   text-align: right;

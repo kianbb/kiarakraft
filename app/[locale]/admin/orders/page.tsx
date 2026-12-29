@@ -36,46 +36,106 @@ export default async function AdminOrdersPage({
   ]);
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{t('ordersManagement')}</h1>
       <div className="overflow-x-auto rounded border">
-        <table className="min-w-full text-sm">
-          <thead className="bg-muted text-start">
-            <tr>
-              <th className="p-3">{t('orderId')}</th>
-              <th className="p-3">{t('customer')}</th>
-              <th className="p-3">{t('status')}</th>
-              <th className="p-3">{orderText('paymentStatus')}</th>
-              <th className="p-3">{orderText('total')}</th>
-              <th className="p-3">{t('orderActions')}</th>
+        <table role="table" className="block w-full text-sm lg:table">
+          <thead
+            role="rowgroup"
+            className="sr-only bg-muted text-start lg:not-sr-only lg:table-header-group"
+          >
+            <tr role="row">
+              <th scope="col" className="p-3">
+                {t('orderId')}
+              </th>
+              <th scope="col" className="p-3">
+                {t('customer')}
+              </th>
+              <th scope="col" className="p-3">
+                {t('status')}
+              </th>
+              <th scope="col" className="p-3">
+                {orderText('paymentStatus')}
+              </th>
+              <th scope="col" className="p-3">
+                {orderText('total')}
+              </th>
+              <th scope="col" className="p-3">
+                {t('orderActions')}
+              </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="block lg:table-row-group">
             {orders.map(o => (
-              <tr key={o.id} className="border-t">
-                <td className="p-3 font-mono">
+              <tr
+                key={o.id}
+                role="row"
+                className="grid grid-cols-2 gap-3 border-t p-4 text-start wrap-anywhere first:border-t-0 lg:table-row"
+              >
+                <td role="cell" className="col-span-full align-top lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-muted-foreground lg:hidden"
+                  >
+                    {t('orderId')}
+                  </span>
                   {o.shipping ? (
                     <Link
                       href={`/${locale}/admin/shipping?order=${encodeURIComponent(o.id)}`}
-                      className="text-primary underline"
+                      className="font-mono text-primary underline"
                     >
-                      {o.id}
+                      <bdi>{o.id}</bdi>
                     </Link>
                   ) : (
-                    o.id
+                    <bdi className="font-mono">{o.id}</bdi>
                   )}
                 </td>
-                <td className="p-3">{o.user.name || o.user.email}</td>
-                <td className="p-3">{o.status}</td>
-                <td className="p-3">
-                  {o.payment ? `${o.payment.gateway}:${o.payment.status}` : '—'}
+                <td role="cell" className="col-span-full align-top lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-muted-foreground lg:hidden"
+                  >
+                    {t('customer')}
+                  </span>
+                  <bdi>{o.user.name || o.user.email}</bdi>
                 </td>
-                <td className="p-3">
+                <td role="cell" className="align-top lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-muted-foreground lg:hidden"
+                  >
+                    {t('status')}
+                  </span>
+                  <bdi>{o.status}</bdi>
+                </td>
+                <td role="cell" className="align-top lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-muted-foreground lg:hidden"
+                  >
+                    {orderText('paymentStatus')}
+                  </span>
+                  <bdi>
+                    {o.payment
+                      ? `${o.payment.gateway}:${o.payment.status}`
+                      : '—'}
+                  </bdi>
+                </td>
+                <td role="cell" className="col-span-full align-top lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-muted-foreground lg:hidden"
+                  >
+                    {orderText('total')}
+                  </span>
                   {o.totalToman.toLocaleString(
                     locale === 'fa' ? 'fa-IR' : 'en-US'
                   )}
                 </td>
-                <td className="p-3">
+                <td
+                  role="cell"
+                  className="col-span-full align-top empty:hidden lg:p-3 lg:empty:table-cell"
+                >
                   {o.payment &&
                     o.payment.gateway === 'OFFLINE' &&
                     o.payment.status !== 'PAID' && (

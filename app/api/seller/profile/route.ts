@@ -85,6 +85,7 @@ export const PUT = withRateLimit(
 
       // V3-S1: Server-side validation (handle required pattern if provided)
       const schema = z.object({
+        name: z.string().trim().min(1).max(100).optional(),
         handle: z
           .string()
           .min(3)
@@ -132,45 +133,40 @@ export const PUT = withRateLimit(
         }
       }
 
-      // Update user name if provided
-      if (data.displayName) {
-        await prisma.user.update({
-          where: { id: user.id },
-          select: { id: true },
-          data: {
-            name: data.displayName,
+      const fallbackHandle = `shop-${user.id.slice(0, 8)}`;
+      const contact = {
+        bio: data.bio,
+        avatarUrl: data.avatarUrl,
+        bannerUrl: data.bannerUrl,
+        phone: data.phone,
+        address: data.address,
+        website: data.website,
+      };
+      const updatedProfile = await prisma.$transaction(async tx => {
+        if (data.name !== undefined) {
+          await tx.user.update({
+            where: { id: user.id },
+            select: { id: true },
+            data: { name: data.name },
+          });
+        }
+        return tx.sellerProfile.upsert({
+          where: { userId: user.id },
+          select: sellerSelfProfileSelect,
+          create: {
+            userId: user.id,
+            handle: data.handle || fallbackHandle,
+            shopName: data.shopName || 'My Shop',
+            displayName: data.displayName || data.shopName || 'Seller',
+            ...contact,
+          },
+          update: {
+            handle: data.handle,
+            shopName: data.shopName || undefined,
+            displayName: data.displayName || undefined,
+            ...contact,
           },
         });
-      }
-
-      // Update or create seller profile
-      const fallbackHandle = `shop-${user.id.slice(0, 8)}`;
-      const updatedProfile = await prisma.sellerProfile.upsert({
-        where: { userId: user.id },
-        select: sellerSelfProfileSelect,
-        create: {
-          userId: user.id,
-          handle: data.handle || fallbackHandle,
-          shopName: data.shopName || 'My Shop',
-          displayName: data.displayName || user.name || 'Seller',
-          bio: data.bio,
-          avatarUrl: data.avatarUrl,
-          bannerUrl: data.bannerUrl,
-          phone: data.phone,
-          address: data.address,
-          website: data.website,
-        },
-        update: {
-          ...(data.handle !== undefined && { handle: data.handle }),
-          ...(data.shopName && { shopName: data.shopName }),
-          ...(data.displayName && { displayName: data.displayName }),
-          bio: data.bio,
-          avatarUrl: data.avatarUrl,
-          bannerUrl: data.bannerUrl,
-          phone: data.phone,
-          address: data.address,
-          website: data.website,
-        },
       });
 
       // Revalidate caches related to this seller (storefront + their products)
@@ -185,7 +181,7 @@ export const PUT = withRateLimit(
       const profileData = {
         id: user.id,
         email: user.email,
-        name: data.displayName || user.name,
+        name: data.name ?? user.name,
         createdAt: user.createdAt,
         sellerProfile: updatedProfile,
       };

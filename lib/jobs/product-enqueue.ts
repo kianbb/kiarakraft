@@ -1,9 +1,10 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
+import { revalidateProductPublication } from '@/lib/cache';
 import { createHash } from 'node:crypto';
 import { scheduleJobs } from './schedule';
 import type { Prisma, PrismaClient, Product } from '@prisma/client';
 import { enqueue } from './enqueue';
-import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import { GALLERY_REVIEW_REASON, PRODUCT_ENHANCEMENT_ENABLED } from './policy';
 import { parsePayload } from './registry';
 
 export function productSourceHash({
@@ -65,19 +66,30 @@ export async function reviseProductImages(
   productId: string,
   sellerId: string
 ) {
-  const { revision } = await tx.product.update({
+  const product = await tx.product.update({
     where: { id: productId, sellerId },
     data: { revision: { increment: 1 } },
-    select: { revision: true },
+    select: { id: true, slug: true, revision: true, eligibilityStatus: true },
   });
+  const unpublished = product.eligibilityStatus === 'APPROVED' ? product : null;
+  if (unpublished) {
+    await tx.product.update({
+      where: { id: productId, sellerId },
+      data: {
+        eligibilityStatus: 'REVIEW',
+        eligibilityConfidence: null,
+        eligibilityReasons: GALLERY_REVIEW_REASON,
+      },
+    });
+  }
   await tx.productEnhancementSuggestion.deleteMany({ where: { productId } });
-  if (isStagingDeployment()) return false;
+  if (isStagingDeployment()) return { queued: false, unpublished };
   const keys = productKeys(productId);
   const jobs = await tx.job.findMany({
     where: {
       dedupeKey: { in: Object.values(keys) },
       status: { in: ['PENDING', 'RUNNING'] },
-      sourceRevision: revision - 1,
+      sourceRevision: product.revision - 1,
     },
     select: { type: true, payload: true },
   });
@@ -89,12 +101,27 @@ export async function reviseProductImages(
     const payload = parsePayload(job.type, job.payload);
     await enqueue(job.type, payload, {
       tx,
-      sourceRevision: revision,
+      sourceRevision: product.revision,
       dedupeKey: keys[job.type],
     });
     queued = true;
   }
-  return queued;
+  return { queued, unpublished };
+}
+
+export async function finishImageRevision({
+  queued,
+  unpublished,
+}: Awaited<ReturnType<typeof reviseProductImages>>) {
+  if (queued) scheduleJobs();
+  if (unpublished) {
+    try {
+      await revalidateProductPublication(unpublished);
+    } catch (error) {
+      // A cache failure must never trigger cleanup of a committed image upload.
+      console.warn('Gallery publication cache revalidation failed:', error);
+    }
+  }
 }
 
 export async function withImageRevision<T>(
@@ -103,10 +130,10 @@ export async function withImageRevision<T>(
   sellerId: string,
   write: (tx: Prisma.TransactionClient) => Promise<T>
 ) {
-  const { queued, result } = await db.$transaction(async tx => {
-    const queued = await reviseProductImages(tx, productId, sellerId);
-    return { queued, result: await write(tx) };
+  const { revision, result } = await db.$transaction(async tx => {
+    const revision = await reviseProductImages(tx, productId, sellerId);
+    return { revision, result: await write(tx) };
   });
-  if (queued) scheduleJobs();
+  await finishImageRevision(revision);
   return result;
 }

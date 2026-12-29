@@ -2,6 +2,7 @@ import '../scripts/dev/guard-test.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma';
+import type { Prisma } from '@prisma/client';
 import { loadRoute } from './helpers/load-route';
 import * as progress from '../lib/progress-messages';
 import * as productInput from '../lib/product-input';
@@ -20,6 +21,7 @@ import {
   decideProductReview,
   reviewPageQuery,
 } from '../lib/product-moderation';
+import { publicProductWhere } from '../lib/public-product';
 
 async function run() {
   const prefix = 'job-' + randomUUID();
@@ -733,11 +735,78 @@ async function run() {
       })
     );
     assert.equal((await readProduct()).eligibilityStatus, 'APPROVED');
+
+    const visible = () =>
+      prisma.product.findFirst({
+        where: { id: productId, ...publicProductWhere },
+        select: { revision: true },
+      });
+    const changeGallery = (
+      change: (tx: Prisma.TransactionClient) => Promise<unknown>
+    ) =>
+      prisma.$transaction(async tx => {
+        await reviseProductImages(tx, productId, product.sellerId);
+        await change(tx);
+      });
+    await assert.rejects(
+      changeGallery(async () => {
+        throw new Error('synthetic gallery write failure');
+      }),
+      /synthetic gallery write failure/
+    );
+    assert.equal((await visible())?.revision, revised.revision);
+
+    const addedImage = `${productId}-second-photo`;
+    for (const change of [
+      (tx: Prisma.TransactionClient) =>
+        tx.listingImage.create({
+          data: {
+            id: addedImage,
+            productId,
+            url: '/synthetic-detail.png',
+            sortOrder: 1,
+          },
+        }),
+      (tx: Prisma.TransactionClient) =>
+        tx.listingImage.update({
+          where: { id: addedImage, productId },
+          data: { sortOrder: 2 },
+        }),
+      (tx: Prisma.TransactionClient) =>
+        tx.listingImage.delete({
+          where: { id: addedImage, productId },
+        }),
+    ]) {
+      const approved = await visible();
+      assert.ok(approved);
+      await changeGallery(change);
+      assert.equal(await visible(), null);
+      const queued = await prisma.product.findFirstOrThrow({
+        where: { ...reviewPageQuery(1).where, id: productId },
+      });
+      assert.equal(queued.revision, approved.revision + 1);
+      assert.equal(queued.eligibilityConfidence, null);
+      assert.equal(queued.eligibilityReasons, policy.GALLERY_REVIEW_REASON);
+      assert.equal(
+        await decideProductReview(prisma, {
+          ...decision,
+          revision: approved.revision,
+        }),
+        undefined
+      );
+      assert.ok(
+        await decideProductReview(prisma, {
+          ...decision,
+          revision: queued.revision,
+        })
+      );
+      assert.equal((await visible())?.revision, queued.revision);
+    }
     console.log(
       'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, seller copy preservation, disabled enhancement, invalid payloads, UTC and retention passed'
     );
     console.log(
-      'Image revisions require a fresh moderation decision before publication'
+      'Gallery add, reorder and removal withdraw approval until re-review. Failed edits preserve publication.'
     );
   } finally {
     await prisma.rateLimit.deleteMany({

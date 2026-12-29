@@ -18,118 +18,237 @@ for (const locale of locales) {
   test(`${locale} seller lists, operator publishes, buyer orders and operator fulfils`, async ({
     scenario,
   }) => {
-    const seller = await scenario.newPage();
-    const operator = await scenario.newPage();
-    const buyer = await scenario.newPage();
-    const { slug, editPath } =
-      await test.step('A new seller registers, completes manual onboarding and submits a listing', async () => {
-        await onboardSeller(seller, operator, scenario, locale);
+    test.setTimeout(240_000);
+    const [seller, operator, buyer] = await test.step(
+      'Open seller, operator and buyer sessions',
+      async () => {
+        const seller = await scenario.newPage();
+        const operator = await scenario.newPage();
+        const buyer = await scenario.newPage();
+        return [seller, operator, buyer] as const;
+      },
+      { timeout: 15_000 }
+    );
+    const shop = await test.step(
+      'Register the seller and complete manual onboarding',
+      () => onboardSeller(seller, operator, scenario, locale),
+      { timeout: 30_000 }
+    );
+    const { slug, editPath, productId } = await test.step(
+      'Upload photos and submit the listing',
+      async () => {
         await scenario.addEarlierReviews();
         return createListing(seller, scenario, locale);
-      });
+      },
+      { timeout: 25_000 }
+    );
 
-    await test.step('Operator pages through the queue, re-reviews a changed listing, and records a rejection before approval', async () => {
-      const productPath = `/product/${slug}`;
-      await buyer.goto(`/${locale}${productPath}`);
-      await expect(buyer.getByTestId('404-page')).toBeAttached();
-
-      const queueRoute = '/admin/moderation';
-      await openPage(operator, locale, queueRoute);
-      const listing = operator.getByRole('article').filter({
-        has: operator.getByRole('heading', {
-          name: scenario.title,
-          exact: true,
-        }),
-      });
-      const pager = operator.getByRole('navigation', {
-        name: t.admin.productModeration,
-        exact: true,
-      });
-      const next = pager.getByRole('link', { name: t.admin.next, exact: true });
-      await expect(listing).toHaveCount(0);
-      await expect(next).toBeVisible();
-      while ((await next.isVisible()) && !(await listing.isVisible())) {
-        const href = await next.getAttribute('href');
-        if (!href)
-          throw new Error('Moderation next page is missing its destination.');
-        await next.click();
-        await expect(operator).toHaveURL(href);
-      }
-      await expect(
-        listing.getByRole('img', { name: 'synthetic-bowl.png', exact: true })
-      ).toBeVisible();
-      await expect(
-        listing.getByRole('img', {
-          name: 'synthetic-bowl-detail.png',
-          exact: true,
-        })
-      ).toBeVisible();
-      const queue = queueRoute + new URL(operator.url()).search;
-      const approve = listing.getByRole('button', {
-        name: t.admin.approve,
-        exact: true,
-      });
-
-      await updateListing(
-        seller,
-        locale,
-        editPath,
-        'The seller updated this synthetic listing during moderation.'
-      );
-      await scenario.waitForReview(slug);
-      await approve.click();
-      await expect(
-        operator
-          .getByRole('alert')
-          .filter({ hasText: t.admin.moderationChanged })
-      ).toBeVisible();
-      await buyer.goto(`/${locale}${productPath}`);
-      await expect(buyer.getByTestId('404-page')).toBeAttached();
-
-      const reason = 'Please clarify the synthetic listing description.';
-      await openPage(operator, locale, queue);
-      await listing
-        .getByLabel(t.admin.moderationReason, { exact: true })
-        .fill(reason);
-      await listing
-        .getByRole('button', { name: t.admin.reject, exact: true })
-        .click();
-      await expect(
-        operator.getByText(t.admin.moderationRejected, { exact: true })
-      ).toBeVisible();
-      await expect(listing).toHaveCount(0);
-      await openPage(seller, locale, '/seller/products');
-      const sellerListing = seller.getByRole('article').filter({
-        has: seller.getByRole('heading', { name: scenario.title, exact: true }),
-      });
-      await sellerListing
-        .getByRole('button', {
-          name: t.seller.eligibility_rejected,
-          exact: true,
-        })
-        .click();
-      await expect(
-        seller.getByRole('dialog').getByText(reason, { exact: true })
-      ).toBeVisible();
-
-      await updateListing(
-        seller,
-        locale,
-        editPath,
-        'The synthetic bowl was shaped by hand and glazed in the test studio.'
-      );
-      await scenario.waitForReview(slug);
-      await openPage(operator, locale, queue);
-      await approve.click();
-      await expect(listing).toHaveCount(0);
-      await openPage(buyer, locale, `/product/${slug}`);
-      await expect(
-        buyer.getByRole('heading', { name: scenario.title, exact: true })
-      ).toBeVisible();
+    const productPath = `/product/${slug}`;
+    const queueRoute = '/admin/moderation';
+    const listing = operator.getByRole('article').filter({
+      has: operator.getByRole('heading', { name: scenario.title, exact: true }),
     });
+    const approve = listing.getByRole('button', {
+      name: t.admin.approve,
+      exact: true,
+    });
+    const sellerListing = seller.getByRole('article').filter({
+      has: seller.getByRole('heading', { name: scenario.title, exact: true }),
+    });
+    const queue = await test.step(
+      'Find the unpublished listing and its gallery in the moderation queue',
+      async () => {
+        await buyer.goto(`/${locale}${productPath}`);
+        await expect(buyer.getByTestId('404-page')).toBeAttached();
 
-    const orderId =
-      await test.step('Buyer searches the storefront and places an offline order', async () => {
+        await openPage(operator, locale, queueRoute);
+        const pager = operator.getByRole('navigation', {
+          name: t.admin.productModeration,
+          exact: true,
+        });
+        const next = pager.getByRole('link', {
+          name: t.admin.next,
+          exact: true,
+        });
+        await expect(listing).toHaveCount(0);
+        await expect(next).toBeVisible();
+        while ((await next.isVisible()) && !(await listing.isVisible())) {
+          const href = await next.getAttribute('href');
+          if (!href)
+            throw new Error('Moderation next page is missing its destination.');
+          await next.click();
+          await expect(operator).toHaveURL(href);
+        }
+        await expect(
+          listing.getByRole('img', { name: 'synthetic-bowl.png', exact: true })
+        ).toBeVisible();
+        await expect(
+          listing.getByRole('img', {
+            name: 'synthetic-bowl-detail.png',
+            exact: true,
+          })
+        ).toBeVisible();
+        return queueRoute + new URL(operator.url()).search;
+      },
+      { timeout: 20_000 }
+    );
+
+    await test.step(
+      'Reject a stale approval and record a rejection before publishing the resubmission',
+      async () => {
+        await updateListing(
+          seller,
+          locale,
+          editPath,
+          'The seller updated this synthetic listing during moderation.'
+        );
+        await scenario.waitForReview(slug);
+        await approve.click();
+        await expect(
+          operator
+            .getByRole('alert')
+            .filter({ hasText: t.admin.moderationChanged })
+        ).toBeVisible();
+        await buyer.goto(`/${locale}${productPath}`);
+        await expect(buyer.getByTestId('404-page')).toBeAttached();
+
+        const reason = 'Please clarify the synthetic listing description.';
+        await openPage(operator, locale, queue);
+        await listing
+          .getByLabel(t.admin.moderationReason, { exact: true })
+          .fill(reason);
+        await listing
+          .getByRole('button', { name: t.admin.reject, exact: true })
+          .click();
+        await expect(
+          operator.getByText(t.admin.moderationRejected, { exact: true })
+        ).toBeVisible();
+        await expect(listing).toHaveCount(0);
+        await openPage(seller, locale, '/seller/products');
+        await sellerListing
+          .getByRole('button', {
+            name: t.seller.eligibility_rejected,
+            exact: true,
+          })
+          .click();
+        await expect(
+          seller.getByRole('dialog').getByText(reason, { exact: true })
+        ).toBeVisible();
+
+        await updateListing(
+          seller,
+          locale,
+          editPath,
+          'The synthetic bowl was shaped by hand and glazed in the test studio.'
+        );
+        await scenario.waitForReview(slug);
+        await openPage(operator, locale, queue);
+        await approve.click();
+        await expect(listing).toHaveCount(0);
+        await openPage(buyer, locale, `/product/${slug}`);
+        await expect(
+          buyer.getByRole('heading', { name: scenario.title, exact: true })
+        ).toBeVisible();
+      },
+      { timeout: 35_000 }
+    );
+
+    await test.step(
+      'Verify the storefront and structured data use the public seller name',
+      async () => {
+        const shopLink = buyer.getByRole('link', {
+          name: shop.displayName,
+          exact: true,
+        });
+        await expect(shopLink).toHaveAttribute(
+          'href',
+          `/${locale}/shop/${shop.handle}`
+        );
+        await expect(
+          buyer.getByText(shop.fullName, { exact: true })
+        ).toHaveCount(0);
+        const readStructuredProduct = () =>
+          buyer
+            .locator('script[type="application/ld+json"]')
+            .evaluateAll(scripts =>
+              scripts
+                .map(script => JSON.parse(script.textContent ?? '{}'))
+                .find(data => data['@type'] === 'Product')
+            );
+        await expect.poll(readStructuredProduct).toMatchObject({
+          brand: { name: shop.displayName },
+          offers: { seller: { name: shop.displayName } },
+        });
+        expect(JSON.stringify(await readStructuredProduct())).not.toContain(
+          shop.fullName
+        );
+        await shopLink.click();
+        await expect(
+          buyer.getByRole('heading', { name: shop.displayName, exact: true })
+        ).toBeVisible();
+        await expect(
+          buyer.getByText(shop.fullName, { exact: true })
+        ).toHaveCount(0);
+      },
+      { timeout: 15_000 }
+    );
+
+    await test.step(
+      'Reorder the gallery, verify withdrawal, and reapprove the listing',
+      async () => {
+        const sellerApi = `/api/seller/products/${productId}`;
+        const images = await scenario.readListingImages(productId);
+        expect(images).toHaveLength(2);
+        const reorder = await seller.request.patch(`${sellerApi}/images`, {
+          headers: { origin: new URL(seller.url()).origin },
+          data: {
+            order: images
+              .toReversed()
+              .map(({ id }, sortOrder) => ({ id, sortOrder })),
+          },
+          maxRedirects: 0,
+          timeout: 10_000,
+        });
+        expect(
+          reorder.status(),
+          `PATCH ${sellerApi}/images should accept the gallery order`
+        ).toBe(200);
+        await buyer.goto(`/${locale}${productPath}`);
+        await expect(buyer.getByTestId('404-page')).toBeAttached();
+        await openPage(buyer, locale, `/shop/${shop.handle}`);
+        await expect(
+          buyer.locator(`a[href="/${locale}${productPath}"]`)
+        ).toHaveCount(0);
+        await openPage(seller, locale, '/seller/products');
+        await sellerListing
+          .getByRole('button', {
+            name: t.seller.eligibility_review,
+            exact: true,
+          })
+          .click();
+        await expect(
+          seller
+            .getByRole('dialog')
+            .getByText(t.seller.galleryReviewDescription)
+        ).toBeVisible();
+        await openPage(operator, locale, queue);
+        await expect(
+          listing.getByText(t.admin.galleryReviewReason)
+        ).toBeVisible();
+        await expect(listing.getByRole('img').first()).toHaveAttribute(
+          'alt',
+          'synthetic-bowl-detail.png'
+        );
+        await approve.click();
+        await expect(listing).toHaveCount(0);
+        await openPage(buyer, locale, productPath);
+      },
+      { timeout: 25_000 }
+    );
+
+    await test.step(
+      'Find the listing in the storefront and add it to the cart',
+      async () => {
         await scenario.resetCartRateLimits();
         await signIn(buyer, locale, 'buyer', `/${locale}`);
         await expect(
@@ -168,6 +287,13 @@ for (const locale of locales) {
         await expect(
           buyer.getByRole('main').getByRole('link', { name: scenario.title })
         ).toBeVisible();
+      },
+      { timeout: 20_000 }
+    );
+
+    const orderId = await test.step(
+      'Place an offline order and open its receipt',
+      async () => {
         await buyer
           .getByRole('link', { name: t.cart.proceedToCheckout })
           .click();
@@ -228,62 +354,74 @@ for (const locale of locales) {
           buyer.getByText(scenario.title, { exact: true })
         ).toBeVisible();
         return orderId;
-      });
+      },
+      { timeout: 25_000 }
+    );
 
-    await test.step('Operator records offline payment, ships and delivers the order', async () => {
-      await openPage(operator, locale, '/admin/orders');
-      const order = operator
-        .getByRole('row')
-        .filter({ has: operator.getByText(orderId, { exact: true }) });
-      await expect(order.getByText('OFFLINE:PENDING')).toBeVisible();
-      operator.once('dialog', dialog => dialog.accept());
-      await order.getByRole('button', { name: t.admin.markAsPaid }).click();
-      await expect(order.getByText('OFFLINE:PAID')).toBeVisible();
-      await scenario.expectNotification(orderId, 'order_paid');
-
-      await order.getByRole('link', { name: orderId, exact: true }).click();
-      await expect(operator).toHaveURL(
-        url =>
-          url.pathname === `/${locale}/admin/shipping` &&
-          url.searchParams.get('order') === orderId
-      );
-      const shipment = operator.locator('div.rounded-lg.border').filter({
-        has: operator.getByText(orderId.slice(-8), { exact: true }),
-      });
-      const tracking = `SYNTHETIC-${scenario.search}`;
-      for (const status of ['SHIPPED', 'DELIVERED'] as const) {
-        await shipment
-          .getByRole('button', { name: t.admin.editShipment, exact: true })
-          .click();
-        await shipment.getByLabel(t.admin.status, { exact: true }).click();
-        await operator
-          .getByRole('option', {
-            name: t.admin.shippingStatus[status],
-            exact: true,
-          })
-          .click();
-        await shipment
-          .getByLabel(t.admin.trackingNumber, { exact: true })
-          .fill(tracking);
-        await shipment
-          .getByRole('button', { name: t.admin.save, exact: true })
-          .click();
-        await expect(
-          shipment.getByText(t.admin.shippingStatus[status], { exact: true })
-        ).toBeVisible();
-        await scenario.expectNotification(
-          orderId,
-          `order_${status.toLowerCase()}`
-        );
-      }
-      await openPage(buyer, locale, `/order/${orderId}`);
-      await expect(
-        buyer.getByText(t.order.status_delivered, { exact: true }).first()
-      ).toBeVisible();
-      await expect(
-        buyer.getByText(tracking, { exact: true }).first()
-      ).toBeVisible();
+    const order = operator.getByRole('row').filter({
+      has: operator.getByText(orderId, { exact: true }),
     });
+    await test.step(
+      'Record offline payment',
+      async () => {
+        await openPage(operator, locale, '/admin/orders');
+        await expect(order.getByText('OFFLINE:PENDING')).toBeVisible();
+        operator.once('dialog', dialog => dialog.accept());
+        await order.getByRole('button', { name: t.admin.markAsPaid }).click();
+        await expect(order.getByText('OFFLINE:PAID')).toBeVisible();
+        await scenario.expectNotification(orderId, 'order_paid');
+      },
+      { timeout: 15_000 }
+    );
+
+    await test.step(
+      'Ship and deliver the order',
+      async () => {
+        await order.getByRole('link', { name: orderId, exact: true }).click();
+        await expect(operator).toHaveURL(
+          url =>
+            url.pathname === `/${locale}/admin/shipping` &&
+            url.searchParams.get('order') === orderId
+        );
+        const shipment = operator.locator('div.rounded-lg.border').filter({
+          has: operator.getByText(orderId.slice(-8), { exact: true }),
+        });
+        const tracking = `SYNTHETIC-${scenario.search}`;
+        for (const status of ['SHIPPED', 'DELIVERED'] as const) {
+          await shipment
+            .getByRole('button', { name: t.admin.editShipment, exact: true })
+            .click();
+          await shipment.getByLabel(t.admin.status, { exact: true }).click();
+          await operator
+            .getByRole('option', {
+              name: t.admin.shippingStatus[status],
+              exact: true,
+            })
+            .click();
+          await shipment
+            .getByLabel(t.admin.trackingNumber, { exact: true })
+            .fill(tracking);
+          await shipment
+            .getByRole('button', { name: t.admin.save, exact: true })
+            .click();
+          await expect(
+            shipment.getByText(t.admin.shippingStatus[status], { exact: true })
+          ).toBeVisible();
+          await scenario.expectNotification(
+            orderId,
+            `order_${status.toLowerCase()}`
+          );
+        }
+        await openPage(buyer, locale, `/order/${orderId}`);
+        await expect(
+          buyer.getByText(t.order.status_delivered, { exact: true }).first()
+        ).toBeVisible();
+        await expect(
+          buyer.getByText(tracking, { exact: true }).first()
+        ).toBeVisible();
+      },
+      { timeout: 30_000 }
+    );
   });
 }
 

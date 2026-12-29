@@ -28,7 +28,7 @@ interface SellerProfileData {
 }
 
 const profileSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name: z.string().trim().min(1, 'Name is required').max(100),
   bio: z.string().optional(),
   phone: z.string().optional(),
   address: z.string().optional(),
@@ -135,7 +135,7 @@ export default function SellerProfilePage() {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          displayName: data.name === profile.name ? undefined : data.name,
+          name: data.name === profile.name ? undefined : data.name,
           bio: data.bio,
           phone: data.phone,
           address: data.address,

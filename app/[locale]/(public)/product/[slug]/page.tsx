@@ -195,18 +195,6 @@ export default async function Page({ params }: { params: Params }) {
     sellerBio: product.seller.bio ?? undefined,
   };
 
-  // For English locale, use handle as shop name if the shop name is in Persian
-  // This provides consistency across locales
-  if (locale === 'en' && localized.sellerDisplayName) {
-    const hasPersian = /[\u0600-\u06FF]/.test(localized.sellerDisplayName);
-    if (hasPersian && product.seller.handle) {
-      // Use the handle (e.g., 'kian-store') as a readable English alternative
-      localized.sellerDisplayName = product.seller.handle
-        .split('-')
-        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-    }
-  }
   if (locale === 'en') {
     if (product.slug === 'handmade-ceramic-bowl') {
       localized.title = tHome('sampleProducts.ceramicBowl.title');

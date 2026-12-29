@@ -66,6 +66,7 @@ export default function Navbar() {
   if (!isHydrated) {
     return (
       <nav
+        data-site-navbar
         className="bg-background border-b border-border sticky top-0 z-50"
         role="navigation"
         aria-label="Main navigation"
@@ -107,6 +108,7 @@ export default function Navbar() {
 
   return (
     <nav
+      data-site-navbar
       className="bg-background border-b border-border sticky top-0 z-50"
       role="navigation"
       aria-label="Main navigation"

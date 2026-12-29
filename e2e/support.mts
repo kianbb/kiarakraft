@@ -45,6 +45,8 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
+  readSellerShop: () => Promise<{ handle: string; displayName: string }>;
+  readListingImages: (productId: string) => Promise<Array<{ id: string }>>;
   waitForReview: (slug: string) => Promise<void>;
   newPage: () => Promise<Page>;
   resetCartRateLimits: () => Promise<void>;
@@ -113,6 +115,28 @@ export const test = base.extend<{ scenario: Scenario }>({
           search,
           sellerEmail,
           resetCartRateLimits,
+          readSellerShop: async () => {
+            const { rows } = await db.query<{
+              handle: string;
+              displayName: string;
+            }>(
+              `SELECT s.handle, s."displayName" FROM "SellerProfile" s JOIN "User" u ON u.id=s."userId"
+               WHERE u.email=$1 AND u.role='SELLER'`,
+              [sellerEmail]
+            );
+            assert.equal(rows.length, 1, 'Expected the synthetic seller shop.');
+            return rows[0];
+          },
+          readListingImages: async productId => {
+            const { rows } = await db.query<{ id: string }>(
+              `SELECT i.id FROM "ListingImage" i JOIN "Product" p ON p.id=i."productId"
+               JOIN "SellerProfile" s ON s.id=p."sellerId" JOIN "User" u ON u.id=s."userId"
+               WHERE p.id=$1 AND p.title=$2 AND u.email=$3 AND u.role='SELLER'
+               ORDER BY i."sortOrder", i.id`,
+              [productId, title, sellerEmail]
+            );
+            return rows;
+          },
           addEarlierReviews: async () => {
             const inserted = await db.query(
               `INSERT INTO "Product" (id, "sellerId", title, slug, description, "priceToman", "eligibilityStatus", "createdAt", "updatedAt")
@@ -338,23 +362,20 @@ export const test = base.extend<{ scenario: Scenario }>({
   },
 });
 
-async function expectResponse(response: Response | null, status?: number) {
+function expectResponse(response: Response | null, status?: number) {
   if (!response) throw new Error('Navigation did not return an HTTP response.');
   if (status === undefined ? response.ok() : response.status() === status)
     return;
 
-  const body = await response
-    .json()
-    .then(value => JSON.stringify(value))
-    .catch(() => 'No JSON response body');
+  // A response event provides status before Chromium can reliably supply a body.
   const { pathname } = new URL(response.url());
   throw new Error(
-    `${response.request().method()} ${pathname} returned HTTP ${response.status()}: ${body}`
+    `${response.request().method()} ${pathname} returned HTTP ${response.status()}${status === undefined ? '' : ` (expected ${status})`}`
   );
 }
 
 export async function openPage(page: Page, locale: Locale, route = '') {
-  await expectResponse(await page.goto(`/${locale}${route}`), 200);
+  expectResponse(await page.goto(`/${locale}${route}`), 200);
   await expect(page.locator('html')).toHaveAttribute('lang', locale);
   await expect(page.locator('html')).toHaveAttribute(
     'dir',
@@ -424,7 +445,7 @@ export async function addToCart(page: Page, locale: Locale) {
       })
       .click(),
   ]);
-  await expectResponse(added);
+  expectResponse(added);
 }
 
 export async function fillSeededCart(
@@ -449,15 +470,14 @@ export async function onboardSeller(
     password: randomBytes(18).toString('base64url') + 'Aa7!',
   };
   const shopName = `Synthetic studio ${scenario.search}`;
+  const displayName = 'Synthetic Maker';
   await openPage(page, locale, '/auth/register');
   const form = page.getByRole('main').locator('form');
   await form.getByLabel(t.auth.name, { exact: true }).fill('Synthetic Seller');
   await form.getByLabel(t.auth.email, { exact: true }).fill(credentials.email);
   await form.getByLabel(t.auth.role, { exact: true }).selectOption('SELLER');
   await form.getByLabel(t.auth.shopName, { exact: true }).fill(shopName);
-  await form
-    .getByLabel(t.auth.displayName, { exact: true })
-    .fill('Synthetic Maker');
+  await form.getByLabel(t.auth.displayName, { exact: true }).fill(displayName);
   try {
     await form
       .getByLabel(t.auth.password, { exact: true })
@@ -478,7 +498,7 @@ export async function onboardSeller(
     ),
     form.getByRole('button', { name: t.auth.register, exact: true }).click(),
   ]);
-  await expectResponse(registered);
+  expectResponse(registered);
   await expect(page).toHaveURL(`/${locale}/auth/login`);
   await signIn(page, locale, credentials, `/${locale}/seller/onboarding`);
   await expect(
@@ -488,6 +508,8 @@ export async function onboardSeller(
     .getByRole('link', { name: t.seller.updateProfile, exact: true })
     .click();
   const bio = 'I make synthetic ceramics for the local browser tests.';
+  const fullName = 'Synthetic Private Account Name';
+  await page.getByLabel(t.seller.fullName, { exact: true }).fill(fullName);
   const website = page.getByLabel(t.seller.website, { exact: true });
   await expect(website).toHaveValue('');
   await page.getByLabel(t.seller.bio, { exact: true }).fill(bio);
@@ -501,10 +523,15 @@ export async function onboardSeller(
       .getByRole('button', { name: t.seller.updateProfile, exact: true })
       .click(),
   ]);
-  await expectResponse(saved);
-  await expectResponse(await page.reload(), 200);
+  expectResponse(saved);
+  expectResponse(await page.reload(), 200);
+  await expect(page.getByLabel(t.seller.fullName, { exact: true })).toHaveValue(
+    fullName
+  );
   await expect(page.getByLabel(t.seller.bio, { exact: true })).toHaveValue(bio);
   await expect(website).toHaveValue('');
+  const shop = await scenario.readSellerShop();
+  expect(shop.displayName).toBe(displayName);
 
   await signIn(operator, locale, 'admin', `/${locale}/admin/sellers`);
   await operator.getByPlaceholder(t.admin.searchSellers).fill(shopName);
@@ -525,13 +552,14 @@ export async function onboardSeller(
     ),
     operator.getByRole('button', { name: t.admin.verify, exact: true }).click(),
   ]);
-  await expectResponse(verified);
+  expectResponse(verified);
   await expect(
     operator.getByRole('heading', { name: t.admin.reviewSeller })
   ).toHaveCount(0);
   await expect(
     operator.getByText(t.admin.statusVerified, { exact: true })
   ).toBeVisible();
+  return { ...shop, fullName };
 }
 
 export async function updateListing(
@@ -553,7 +581,7 @@ export async function updateListing(
     ),
     page.getByRole('button', { name: t.updateProduct, exact: true }).click(),
   ]);
-  await expectResponse(updated);
+  expectResponse(updated);
   await expect(page).toHaveURL(`/${locale}/seller/products`);
 }
 
@@ -615,7 +643,7 @@ export async function createListing(
     input.setInputFiles(files),
   ]);
   for (const uploaded of uploads) {
-    await expectResponse(uploaded);
+    expectResponse(uploaded);
     expect(uploaded.request().method()).toBe('POST');
     expect(uploaded.request().headers()['content-type']).toMatch(
       /^multipart\/form-data;\s*boundary=/i
@@ -654,7 +682,7 @@ export async function createListing(
       .getByRole('button', { name: t.seller.createProduct, exact: true })
       .click(),
   ]);
-  await expectResponse(response);
+  expectResponse(response);
   await expect(page).toHaveURL(`/${locale}/seller/products`);
   const listing = page.getByRole('article').filter({
     has: page.getByRole('heading', { name: scenario.title, exact: true }),
@@ -676,7 +704,10 @@ export async function createListing(
     exact: true,
   });
   const editPath = await editLink.getAttribute('href');
-  if (!editPath || !editPath.startsWith(`/${locale}/seller/products/`))
+  const productId = editPath?.match(
+    new RegExp(`^/${locale}/seller/products/([^/?#]+)/edit$`)
+  )?.[1];
+  if (!editPath || !productId)
     throw new Error('The seller listing did not link to its editor.');
-  return { slug, editPath };
+  return { slug, editPath, productId };
 }

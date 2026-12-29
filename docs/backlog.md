@@ -8,6 +8,10 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Desktop navigation: no gap between the logo and "Home". Source: audit screenshots, PR #348.
 - Persian pages show the footer address ("Tehran, Iran") in English. Source: audit screenshots, PR #348.
 
+## Moderation
+
+- Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).
+
 ## Background jobs (from Codex review of PR #347)
 
 - Production job tick: the GitHub Actions `jobs-tick` workflow needs approved machine access through Vercel deployment protection, and should require a 2xx response. Schedule with the production deployment.

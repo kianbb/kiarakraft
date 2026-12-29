@@ -1069,6 +1069,34 @@ async function main() {
       email: 'synthetic@example.invalid',
       createdAt: verifiedAt,
     };
+    const profileWrites = {
+      user: {
+        update: async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: { name: string };
+        }) => {
+          assert.equal(where.id, profileUser.id);
+          profileUser.name = data.name;
+        },
+      },
+      sellerProfile: {
+        upsert: async (query: {
+          where: { userId: string };
+          select: Record<string, boolean>;
+          create: { displayName: string };
+          update: { displayName?: string };
+        }) => {
+          assert.equal(query.where.userId, profileUser.id);
+          assert.notEqual(query.create.displayName, profileUser.name);
+          if (query.update.displayName !== undefined)
+            storedProfile.displayName = query.update.displayName;
+          return projectProfile(query.select);
+        },
+      },
+    };
     const profileRoute = loadRoute<{
       GET: () => Promise<Response>;
       PUT: (r: Request) => Promise<Response>;
@@ -1084,6 +1112,9 @@ async function main() {
         },
         '@/lib/prisma': {
           prisma: {
+            $transaction: async (
+              callback: (tx: typeof profileWrites) => unknown
+            ) => callback(profileWrites),
             user: {
               findUnique: async (query: {
                 where: { email: string };
@@ -1104,16 +1135,6 @@ async function main() {
                   }),
                 };
               },
-              update: async () => ({}),
-            },
-            sellerProfile: {
-              upsert: async (query: {
-                where: { userId: string };
-                select: Record<string, boolean>;
-              }) => {
-                assert.equal(query.where.userId, profileUser.id);
-                return projectProfile(query.select);
-              },
             },
           },
         },
@@ -1129,19 +1150,35 @@ async function main() {
       },
       { globals }
     );
-    for (const result of [
-      await profileRoute.GET(),
-      await profileRoute.PUT(
+    const original = await profileRoute.GET();
+    assert.equal(original.status, 200);
+    assert.deepEqual(await original.json(), { ...profileUser, sellerProfile });
+    const updateProfile = (data: Record<string, string>) =>
+      profileRoute.PUT(
         new Request('http://local.invalid', {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ displayName: 'Synthetic seller' }),
+          body: JSON.stringify(data),
         })
-      ),
-    ]) {
-      assert.equal(result.status, 200);
-      assert.deepEqual(await result.json(), { ...profileUser, sellerProfile });
-    }
+      );
+    const fullName = 'Synthetic Private Full Name';
+    const accountChange = await updateProfile({ name: fullName });
+    assert.equal(accountChange.status, 200);
+    assert.equal(profileUser.name, fullName);
+    assert.deepEqual(await accountChange.json(), {
+      ...profileUser,
+      sellerProfile,
+    });
+    const displayName = 'Synthetic Public Maker';
+    const publicChange = await updateProfile({ displayName });
+    assert.equal(publicChange.status, 200);
+    assert.equal(profileUser.name, fullName);
+    const updated = {
+      ...profileUser,
+      sellerProfile: { ...sellerProfile, displayName },
+    };
+    assert.deepEqual(await publicChange.json(), updated);
+    assert.deepEqual(await (await profileRoute.GET()).json(), updated);
     assert.equal(storedProfile.docsFolder, 'private-preserved-folder');
     groups++;
 

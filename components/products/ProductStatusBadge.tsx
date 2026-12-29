@@ -20,6 +20,7 @@ import { badgeVariants } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react';
 import { ProductWithRelations } from '@/types/database';
+import { GALLERY_REVIEW_REASON } from '@/lib/jobs/policy';
 import { useHydrated } from '@/lib/use-hydrated';
 
 interface ProductStatusBadgeProps {
@@ -407,7 +408,12 @@ export function ProductStatusBadge({
                 <DialogTitle>{t('productReviewStatus')}</DialogTitle>
                 {currentProduct.eligibilityStatus === 'REVIEW' && (
                   <DialogDescription>
-                    {t('manualReviewDescription')}
+                    {t(
+                      currentProduct.eligibilityReasons ===
+                        GALLERY_REVIEW_REASON
+                        ? 'galleryReviewDescription'
+                        : 'manualReviewDescription'
+                    )}
                   </DialogDescription>
                 )}
               </DialogHeader>

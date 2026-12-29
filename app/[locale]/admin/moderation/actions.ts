@@ -1,10 +1,9 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { AuditAction, createAuditLog } from '@/lib/audit-log';
-import { revalidateProduct } from '@/lib/cache';
+import { revalidateProductPublication } from '@/lib/cache';
 import {
   decideProductReview,
   moderationPageNumber,
@@ -45,11 +44,6 @@ export async function reviewProduct(locale: string, formData: FormData) {
     },
     success: true,
   });
-  await revalidateProduct(product.id);
-  for (const language of ['fa', 'en']) {
-    revalidatePath(`/${language}`);
-    revalidatePath(`/${language}/product/${product.slug}`);
-    revalidatePath(`/${language}/admin/moderation`);
-  }
+  await revalidateProductPublication(product);
   redirect(rejected ? queue + '&notice=rejected' : queue);
 }

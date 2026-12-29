@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { auth } from '@/lib/auth';
+import { GALLERY_REVIEW_REASON } from '@/lib/jobs/policy';
 import {
   MODERATION_PAGE_SIZE,
   moderationPageNumber,
@@ -64,9 +65,12 @@ export default async function ProductModerationPage({
             return (
               <article
                 key={product.id}
-                className="space-y-4 rounded-lg border p-4"
+                className="space-y-4 rounded-lg border p-4 wrap-anywhere"
               >
                 <h2 className="text-xl font-semibold">{product.title}</h2>
+                {product.eligibilityReasons === GALLERY_REVIEW_REASON && (
+                  <p>{t('galleryReviewReason')}</p>
+                )}
                 {product.images.length > 0 && (
                   <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {product.images.map(image => (
@@ -89,7 +93,12 @@ export default async function ProductModerationPage({
                 <form action={submitDecision}>
                   {fields}
                   <input type="hidden" name="decision" value="approve" />
-                  <Button type="submit">{t('approve')}</Button>
+                  <Button
+                    type="submit"
+                    className="h-auto min-h-10 max-w-full whitespace-normal"
+                  >
+                    {t('approve')}
+                  </Button>
                 </form>
                 <form action={submitDecision} className="space-y-2">
                   {fields}
@@ -104,7 +113,11 @@ export default async function ProductModerationPage({
                     maxLength={1000}
                     className="block w-full rounded-md border border-input bg-background p-2"
                   />
-                  <Button type="submit" variant="destructive">
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    className="h-auto min-h-10 max-w-full whitespace-normal"
+                  >
                     {t('reject')}
                   </Button>
                 </form>

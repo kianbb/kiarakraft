@@ -180,6 +180,16 @@ jobs:
           fi
           npm run test:e2e
 
+      - name: Upload browser failure results
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: browser-e2e-results
+          path: .local/e2e-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   codeql:
     runs-on: ubuntu-latest
     timeout-minutes: 15

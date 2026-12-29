@@ -12,5 +12,5 @@ export default async function AdminLayout({
     redirect('/');
   }
 
-  return <>{children}</>;
+  return <div data-admin-content>{children}</div>;
 }

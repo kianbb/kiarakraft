@@ -30,7 +30,6 @@ const audited: unknown[] = [];
 const { reviewProduct } = loadRoute<
   typeof import('../app/[locale]/admin/moderation/actions')
 >('app/[locale]/admin/moderation/actions.ts', {
-  'next/cache': { revalidatePath() {} },
   'next/navigation': {
     notFound: () => {
       throw new Error('not found');
@@ -49,7 +48,7 @@ const { reviewProduct } = loadRoute<
       audited.push(entry);
     },
   },
-  '@/lib/cache': { revalidateProduct: async () => {} },
+  '@/lib/cache': { revalidateProductPublication: async () => {} },
   '@/lib/product-moderation': moderation,
   '@/lib/prisma': { prisma: { product } },
 });

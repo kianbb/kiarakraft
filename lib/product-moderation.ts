@@ -26,6 +26,7 @@ export function reviewPageQuery(page: number) {
     select: {
       id: true,
       revision: true,
+      eligibilityReasons: true,
       title: true,
       description: true,
       images: {
