@@ -40,6 +40,7 @@
     "out",
     "dist",
     "build",
-    "coverage"
+    "coverage",
+    "eval"
   ]
 }
