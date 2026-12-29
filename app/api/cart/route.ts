@@ -1,5 +1,5 @@
 import { listingLocale } from '@/lib/listing-title';
-import { lockCartProduct } from '@/lib/orderStock';
+import { lockListingSnapshot } from '@/lib/orderStock';
 import { readJsonObject } from '@/lib/json-input';
 import { log } from '@/lib/log';
 import { NextRequest, NextResponse } from 'next/server';
@@ -141,7 +141,7 @@ export const POST = withRateLimit(
             );
           }
 
-          const currentProduct = await lockCartProduct(tx, productId);
+          const currentProduct = await lockListingSnapshot(tx, productId);
           if (!currentProduct) return null;
 
           if (currentProduct.stock < quantity) {

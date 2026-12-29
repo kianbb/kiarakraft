@@ -1,11 +1,14 @@
 import { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
-import { getUserWishlist } from '@/lib/actions/wishlist';
+import {
+  getUserWishlist,
+  removeFromWishlistAction,
+} from '@/lib/actions/wishlist';
 import { prisma } from '@/lib/db';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
-import { isPublicProduct } from '@/lib/public-product';
 import { ProductCard } from '@/components/products/ProductCard';
 import { Heart, ShoppingBag } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 
@@ -30,12 +33,11 @@ export async function generateMetadata({
 export default async function WishlistPage({ params }: WishlistPageProps) {
   const { locale } = await params;
   const t = await getTranslations('wishlist');
-  const wishlistItems = await getUserWishlist();
+  const cart = await getTranslations('cart');
+  const wishlistItems = await getUserWishlist(locale);
   const ratings = await getApprovedProductRatings(
     prisma.review,
-    wishlistItems
-      .filter(item => isPublicProduct(item.product))
-      .map(item => item.product.id)
+    wishlistItems.flatMap(item => (item.unavailable ? [] : [item.productId]))
   );
 
   const isRTL = locale === 'fa';
@@ -115,7 +117,38 @@ export default async function WishlistPage({ params }: WishlistPageProps) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
             {wishlistItems.map(item => {
-              // Transform wishlist item to match ProductCard interface
+              if (item.unavailable) {
+                const productId = item.productId;
+                return (
+                  <article key={item.id} className="rounded-lg border p-4">
+                    {item.imageUrl && (
+                      <Image
+                        src={item.imageUrl}
+                        width={80}
+                        height={80}
+                        className="mb-3 size-20 rounded-lg object-cover"
+                        alt=""
+                      />
+                    )}
+                    {item.title && (
+                      <h2 className="font-semibold wrap-anywhere">
+                        {item.title}
+                      </h2>
+                    )}
+                    <p>{cart('unavailable')}</p>
+                    <form
+                      action={async () => {
+                        'use server';
+                        await removeFromWishlistAction([productId]);
+                      }}
+                    >
+                      <Button variant="outline" size="sm" className="mt-2">
+                        {cart('remove')}
+                      </Button>
+                    </form>
+                  </article>
+                );
+              }
               const product = {
                 ...item.product,
                 rating: ratings.get(item.product.id),

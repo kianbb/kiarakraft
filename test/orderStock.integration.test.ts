@@ -416,7 +416,7 @@ async function run() {
         data: { stock: 6, active: true, isTest: false, eligibilityStatus },
       });
       const cartProduct = await prisma.$transaction(tx =>
-        orderStock.lockCartProduct(tx, product.id)
+        orderStock.lockListingSnapshot(tx, product.id)
       );
       assert.equal(
         Boolean(cartProduct),

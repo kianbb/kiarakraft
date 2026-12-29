@@ -7,6 +7,7 @@ import {
   toBuyerShipping,
 } from '@/lib/order-read';
 import { sellerSelfProfileSelect } from '@/lib/seller-profile-read';
+import { readWishlist } from '@/lib/wishlist';
 
 /**
  * Export user data for privacy compliance (GDPR Article 20)
@@ -74,14 +75,7 @@ export async function GET() {
       }),
 
       // Wishlist items
-      db.wishlistItem.findMany({
-        where: { userId: session.user.id },
-        include: {
-          product: {
-            select: { title: true, slug: true },
-          },
-        },
-      }),
+      readWishlist(db, session.user.id),
 
       // Return requests
       db.returnRequest.findMany({
@@ -164,8 +158,15 @@ export async function GET() {
         totalReviews: reviews?.length || 0,
       },
       wishlist: {
-        items: wishlist || [],
-        totalItems: wishlist?.length || 0,
+        items: wishlist.map(item => {
+          if (item.unavailable) return item;
+          const { product, ...saved } = item;
+          return {
+            ...saved,
+            product: { title: product.title, slug: product.slug },
+          };
+        }),
+        totalItems: wishlist.length,
       },
       returns: {
         requests: returns || [],

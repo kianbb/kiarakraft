@@ -9,7 +9,7 @@ export function listingLocale(url: string) {
   return new URL(url).searchParams.get('locale') === 'en' ? 'en' : 'fa';
 }
 
-type TitleProduct = Parameters<typeof canPurchase>[0] & {
+type TitleProduct = {
   title: string;
   translations: { locale: string; title: string }[];
 };
@@ -39,7 +39,9 @@ export function recordedTitle(snapshot: TitleSnapshot, locale: string) {
 }
 
 export function orderItemTitle(
-  item: TitleSnapshot & { product: TitleProduct },
+  item: TitleSnapshot & {
+    product: TitleProduct & Parameters<typeof canPurchase>[0];
+  },
   locale: string
 ) {
   if (locale === 'en' && item.snapshotTitleEn) return item.snapshotTitleEn;
