@@ -27,3 +27,12 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Negation matching crosses sentences: "Made in Shiraz. Unknown dimensions." passes. Keep negation within the claim's sentence.
 - Preflight failures (token-count endpoint rejecting a model or key) are reported as invalid drafts. Report them separately and stop the run.
 - Treat "uncertain" attributes and self-reported uncertainty as passes in the faithfulness score (see decision 0001).
+
+## Checkout and review consistency (from final reviews of PR #348)
+
+One task: apply the shared publication rule in `lib/product-moderation.ts` everywhere a listing or its gallery is read.
+
+- Wishlist reads show the live gallery of listings in review; use the publication filter.
+- Search reads publication state and images in separate queries; read them from one snapshot.
+- Order history (`GET /api/orders/[id]`) shows the live gallery for listings in review; use the order snapshot.
+- `POST /api/orders` without `itemIds` (checkout pages opened before a deploy) still drops unavailable items; reject the whole order as before.
