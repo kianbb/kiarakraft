@@ -1,6 +1,9 @@
+import * as listingTitle from '../lib/listing-title';
+import * as cart from '../lib/cart';
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
+import * as preflight from '../lib/orderPreflight';
 import * as shipping from '../lib/shipping';
 import * as moderation from '../lib/product-moderation';
 import { loadRoute } from './helpers/load-route';
@@ -42,6 +45,7 @@ async function placeOrder(
       },
     },
     orderItem: { create: async () => ({}) },
+    productTranslation: { findMany: async () => [] },
     cartItem: { deleteMany: async () => ({ count: 1 }) },
   };
   const prisma = {
@@ -50,7 +54,9 @@ async function placeOrder(
     cart: {
       findUnique: async () => ({
         id: 'synthetic-cart',
-        items: [{ productId: product.id, quantity: 2, product }],
+        items: [
+          { id: 'synthetic-line', productId: product.id, quantity: 2, product },
+        ],
       }),
     },
     $transaction: async (callback: (value: typeof tx) => Promise<unknown>) => {
@@ -61,6 +67,8 @@ async function placeOrder(
   type Handler = (request: unknown) => Promise<{ status: number }>;
   const dependencies: Record<string, unknown> = {
     '@/lib/json-input': jsonInput,
+    '@/lib/listing-title': listingTitle,
+    '@/lib/cart': cart,
     'next/server': {
       NextResponse: {
         json: (data: unknown, options?: { status?: number }) => ({
@@ -79,6 +87,7 @@ async function placeOrder(
     },
     '@/lib/csrf': { withCSRF: (handler: Handler) => handler },
     '@/lib/shipping': shipping,
+    '@/lib/orderPreflight': preflight,
     '@/lib/product-moderation': moderation,
     zod: { z },
   };

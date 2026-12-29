@@ -1,3 +1,4 @@
+import { listingTitleTranslations, orderItemTitle } from '@/lib/listing-title';
 import { auth } from '@/lib/auth';
 import { redirect, notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
@@ -43,6 +44,7 @@ async function getOrderById(orderId: string, userId: string) {
         include: {
           product: {
             include: {
+              translations: listingTitleTranslations,
               images: {
                 orderBy: { sortOrder: 'asc' },
                 take: 1,
@@ -279,7 +281,7 @@ export default async function OrderDetailPage({
                     {item.product.images[0] && (
                       <OptimizedImage
                         src={item.product.images[0].url}
-                        alt={item.product.title}
+                        alt={orderItemTitle(item, locale) ?? '—'}
                         fill
                         className="object-cover"
                         sizes="80px"
@@ -292,7 +294,7 @@ export default async function OrderDetailPage({
                       href={`/${locale}/product/${item.product.slug}`}
                       className="font-medium hover:text-blue-600"
                     >
-                      {item.product.title}
+                      {orderItemTitle(item, locale) ?? '—'}
                     </Link>
                     <p className="text-sm text-gray-600 mt-1">
                       {t('seller')}: {item.product.seller.displayName}

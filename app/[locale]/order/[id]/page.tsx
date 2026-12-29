@@ -51,7 +51,9 @@ export default function OrderConfirmationPage() {
 
   const fetchOrder = useCallback(
     (signal?: AbortSignal) => {
-      return fetch(`/api/orders/${params.id}`, { signal })
+      return fetch(`/api/orders/${params.id}?locale=${params.locale}`, {
+        signal,
+      })
         .then(async response => {
           if (signal?.aborted) return;
           if (response.ok) {
@@ -71,7 +73,7 @@ export default function OrderConfirmationPage() {
           if (!signal?.aborted) setLoading(false);
         });
     },
-    [params.id, router]
+    [params.id, params.locale, router]
   );
 
   useEffect(() => {

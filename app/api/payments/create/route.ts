@@ -1,3 +1,4 @@
+import { listingLocale } from '@/lib/listing-title';
 import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -10,6 +11,7 @@ import { collectPreflightIssues } from '@/lib/orderPreflight';
 import {
   cancelOrderAndRestoreCart,
   lockPendingOrder,
+  lockOrderProducts,
 } from '@/lib/paymentsPreflight';
 import { parseOrderId } from '@/lib/validation';
 import { checkPaymentPatterns } from '@/lib/payment-monitor';
@@ -94,43 +96,14 @@ export const POST = withRateLimit(
         },
       });
 
-      const insufficient = collectPreflightIssues(
-        items.map(it => ({
-          productId: it.productId,
-          snapshotTitle: it.snapshotTitle,
-          quantity: it.quantity,
-          product: {
-            title: it.product?.title || 'Unknown',
-            stock: it.product?.stock ?? 0,
-            active: it.product?.active ?? false,
-            isTest: it.product?.isTest ?? true,
-            eligibilityStatus: it.product?.eligibilityStatus ?? 'PENDING',
-          },
-        }))
-      );
-
+      const locale = listingLocale(request.url);
+      const insufficient = collectPreflightIssues(items, locale);
       if (insufficient.length > 0) {
-        // If preflight fails, auto-cancel the pending order and restore the user's cart
-        const flags = await prisma.$transaction(async tx =>
-          cancelOrderAndRestoreCart(
-            tx,
-            user.id,
-            orderId,
-            items.map(it => ({
-              productId: it.productId,
-              quantity: it.quantity,
-              snapshotTitle: it.snapshotTitle,
-              snapshotImageUrl: it.snapshotImageUrl,
-            }))
-          )
+        const flags = await prisma.$transaction(tx =>
+          cancelOrderAndRestoreCart(tx, user.id, orderId, items)
         );
-
         return NextResponse.json(
-          {
-            error: 'insufficient_stock',
-            details: insufficient,
-            ...flags,
-          },
+          { error: 'insufficient_stock', details: insufficient, ...flags },
           { status: 409 }
         );
       }
@@ -182,16 +155,30 @@ export const POST = withRateLimit(
         );
       }
 
-      const inserted = await prisma.$transaction(async tx => {
+      const conflict = await prisma.$transaction(async tx => {
         const locked = await lockPendingOrder(tx, user.id, orderId);
-        if (!locked || locked.totalToman !== order.totalToman) return false;
+        const changed = { error: 'Order or payment changed' };
+        if (!locked || locked.totalToman !== order.totalToman) return changed;
         if (
           await tx.payment.findUnique({
             where: { orderId },
             select: { id: true },
           })
         )
-          return false;
+          return changed;
+
+        const current = await lockOrderProducts(tx, orderId);
+        if (!current.length || current.length !== items.length) return changed;
+        const issues = collectPreflightIssues(current, locale);
+        if (issues.length) {
+          const flags = await cancelOrderAndRestoreCart(
+            tx,
+            user.id,
+            orderId,
+            current
+          );
+          return { error: 'insufficient_stock', details: issues, ...flags };
+        }
         await tx.payment.create({
           data: {
             orderId,
@@ -201,13 +188,10 @@ export const POST = withRateLimit(
             authority: result.authority || null,
           },
         });
-        return true;
+        return null;
       });
-      if (!inserted) {
-        return NextResponse.json(
-          { error: 'Order or payment changed' },
-          { status: 409 }
-        );
+      if (conflict) {
+        return NextResponse.json(conflict, { status: 409 });
       }
 
       return NextResponse.json({ redirectUrl: result.redirectUrl });

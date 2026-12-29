@@ -10,6 +10,7 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 ## Moderation
 
+- In order history (`GET /api/orders/[id]`), use the order snapshot for non-public listings and a placeholder for older orders without one. The live gallery can expose unreviewed photos. Source: serious-only Codex review of PR #348 (P2).
 - Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).
 
 ## Background jobs (from Codex review of PR #347)

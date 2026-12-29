@@ -124,6 +124,16 @@ function checkListingTransitions() {
       eligibilityStatus
     );
     assert.equal(
+      moderation.checkoutIssue({ ...product, stock: 2 }, 2),
+      purchase[i] ? null : 'inactive',
+      eligibilityStatus
+    );
+    assert.equal(
+      moderation.checkoutIssue({ ...product, stock: 1 }, 2),
+      purchase[i] ? 'insufficient_stock' : 'inactive',
+      eligibilityStatus
+    );
+    assert.equal(
       matches(moderation.purchaseProductWhere),
       purchase[i],
       eligibilityStatus

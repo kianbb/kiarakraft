@@ -1,3 +1,4 @@
+import { listingLocale } from '@/lib/listing-title';
 import { lockCartProduct } from '@/lib/orderStock';
 import { readJsonObject } from '@/lib/json-input';
 import { log } from '@/lib/log';
@@ -9,56 +10,62 @@ import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, cartRateLimit } from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
 
-export const GET = withRateLimit(cartRateLimit, async function GET() {
-  try {
-    const session = await auth();
+export const GET = withRateLimit(
+  cartRateLimit,
+  async function GET(request: NextRequest) {
+    try {
+      const session = await auth();
 
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    // Attach user context for observability
-    Sentry.setUser({ email: session.user.email });
+      if (!session?.user?.email) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+      // Attach user context for observability
+      Sentry.setUser({ email: session.user.email });
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    }
-
-    // Get or create cart for user
-    let cart = await prisma.cart.findUnique({
-      where: { userId: user.id },
-    });
-
-    if (!cart) {
-      cart = await prisma.cart.create({
-        data: { userId: user.id },
+      const user = await prisma.user.findUnique({
+        where: { email: session.user.email },
       });
-    }
 
-    // Keep publication and the separately loaded gallery on the same snapshot.
-    const cartItems = await prisma.$transaction(
-      tx =>
-        tx.cartItem.findMany({
-          where: { cartId: cart.id },
-          select: cartItemSelect,
-        }),
-      { isolationLevel: 'RepeatableRead' }
-    );
-    return NextResponse.json(cartItems.map(cartLine), {
-      headers: { 'Cache-Control': 'private, no-store' },
-    });
-  } catch (error) {
-    log.error('cart.fetch_failed', { error });
-    Sentry.captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to fetch cart' },
-      { status: 500 }
-    );
+      if (!user) {
+        return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      }
+
+      // Get or create cart for user
+      let cart = await prisma.cart.findUnique({
+        where: { userId: user.id },
+      });
+
+      if (!cart) {
+        cart = await prisma.cart.create({
+          data: { userId: user.id },
+        });
+      }
+
+      // Keep publication and the separately loaded gallery on the same snapshot.
+      const cartItems = await prisma.$transaction(
+        tx =>
+          tx.cartItem.findMany({
+            where: { cartId: cart.id },
+            select: cartItemSelect,
+          }),
+        { isolationLevel: 'RepeatableRead' }
+      );
+      return NextResponse.json(
+        cartItems.map(item => cartLine(item, listingLocale(request.url))),
+        {
+          headers: { 'Cache-Control': 'private, no-store' },
+        }
+      );
+    } catch (error) {
+      log.error('cart.fetch_failed', { error });
+      Sentry.captureException(error);
+      return NextResponse.json(
+        { error: 'Failed to fetch cart' },
+        { status: 500 }
+      );
+    }
   }
-});
+);
 
 export const POST = withRateLimit(
   cartRateLimit,
@@ -149,10 +156,12 @@ export const POST = withRateLimit(
           if (newQuantity > currentProduct.stock) {
             throw new Error('Insufficient stock for requested quantity');
           }
-          const { snapshotTitle, snapshotImageUrl } = currentProduct;
+          const { snapshotTitle, snapshotTitleEn, snapshotImageUrl } =
+            currentProduct;
           const data = {
             quantity: newQuantity,
             snapshotTitle,
+            snapshotTitleEn,
             snapshotImageUrl,
           };
           return existing
@@ -168,7 +177,9 @@ export const POST = withRateLimit(
         });
         if (!cartItem)
           return NextResponse.json({ error: 'Not found' }, { status: 404 });
-        return NextResponse.json(cartLine(cartItem));
+        return NextResponse.json(
+          cartLine(cartItem, listingLocale(request.url))
+        );
       } catch (error) {
         if (error instanceof Error && error.message.includes('stock')) {
           return NextResponse.json({ error: error.message }, { status: 400 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
@@ -26,6 +26,7 @@ import {
 
 export default function CheckoutPage() {
   const { data: session, status } = useSession();
+  const buyerId = session?.user?.id;
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations('checkout');
@@ -34,7 +35,13 @@ export default function CheckoutPage() {
 
   // State
   const [lines, setLines] = useState<CartLine[]>([]);
-  const cartItems = lines.filter(item => !item.unavailable);
+  const [changedItems, setChangedItems] = useState<string[]>([]);
+  const revised = changedItems.length > 0;
+  const revisionNotice = useRef<HTMLDivElement>(null);
+  const [cartLoadFailed, setCartLoadFailed] = useState(false);
+  const cartItems = lines
+    .filter(item => !item.unavailable)
+    .filter(item => !revised || item.quantity <= item.product.stock);
   const [loading, setLoading] = useState(true);
   const [currentStep, setCurrentStep] = useState(1);
   const [placing, setPlacing] = useState(false);
@@ -58,35 +65,40 @@ export default function CheckoutPage() {
     }>
   >([]);
 
-  const fetchCart = useCallback((signal?: AbortSignal) => {
-    return fetch('/api/cart', { signal })
-      .then(async response => {
-        if (signal?.aborted) return;
-        if (response.ok) {
-          const data = await response.json();
-          if (signal?.aborted) return;
+  const fetchCart = useCallback(
+    (signal: AbortSignal) => {
+      return fetch(`/api/cart?locale=${locale}`, { signal })
+        .then(async response => {
+          if (!response.ok) throw new Error('Cart unavailable');
+          const data: CartLine[] = await response.json();
+          if (signal.aborted) return;
           setLines(data);
-        }
-      })
-      .catch(() => {
-        if (signal?.aborted) return;
-        console.error('Error fetching cart');
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
+          setCartLoadFailed(false);
+        })
+        .catch(() => {
+          if (!signal.aborted) setCartLoadFailed(true);
+        })
+        .finally(() => {
+          if (!signal.aborted) setLoading(false);
+        });
+    },
+    [locale]
+  );
 
   useEffect(() => {
     if (status === 'loading') return;
-    if (!session) {
-      router.push('/auth/login');
+    if (!buyerId) {
+      router.push(`/${locale}/auth/login`);
       return;
     }
     const controller = new AbortController();
     void fetchCart(controller.signal);
     return () => controller.abort();
-  }, [session, status, router, fetchCart]);
+  }, [buyerId, status, locale, router, fetchCart]);
+
+  useEffect(() => {
+    if (revised) revisionNotice.current?.focus();
+  }, [changedItems, revised]);
 
   const calculateSubtotal = () => {
     return cartItems.reduce((total: number, item) => {
@@ -144,7 +156,7 @@ export default function CheckoutPage() {
 
     try {
       // Create order first
-      const orderResponse = await fetch('/api/orders', {
+      const orderResponse = await fetch(`/api/orders?locale=${locale}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -158,9 +170,16 @@ export default function CheckoutPage() {
 
       if (!orderResponse.ok) {
         if (orderResponse.status === 409) {
-          const err = await orderResponse.json();
-          if (Array.isArray(err?.details)) setPreflightIssues(err.details);
-          alert(t('paymentPreflightIssues'));
+          const { itemIds, revisedCart } = await orderResponse.json();
+          const affected = new Set<string>(itemIds);
+          // Name the affected lines from the buyer's previous selection,
+          // never from a listing which may now be private.
+          const titles = cartItems
+            .filter(item => affected.has(item.id))
+            .map(item => item.product.title);
+          setChangedItems(titles.length ? titles : [cart('unavailable')]);
+          setCartLoadFailed(!Array.isArray(revisedCart));
+          setLines(Array.isArray(revisedCart) ? revisedCart : []);
           return;
         }
         alert(t('orderFailed'));
@@ -170,13 +189,16 @@ export default function CheckoutPage() {
       const order = await orderResponse.json();
 
       // Create payment and get redirect URL
-      const paymentResponse = await fetch('/api/payments/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId: order.id,
-        }),
-      });
+      const paymentResponse = await fetch(
+        `/api/payments/create?locale=${locale}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: order.id,
+          }),
+        }
+      );
 
       if (paymentResponse.ok) {
         const { redirectUrl } = await paymentResponse.json();
@@ -236,6 +258,42 @@ export default function CheckoutPage() {
     );
   }
 
+  const changeNotice = revised && (
+    <div
+      ref={revisionNotice}
+      role="alert"
+      tabIndex={-1}
+      className="scroll-mt-24 rounded-md border border-amber-400 bg-amber-50 p-4 text-amber-950"
+    >
+      <p className="font-semibold">{t('cartChanged')}</p>
+      <ul className="my-2 list-disc ps-5">
+        {changedItems.map((title, index) => (
+          <li key={index}>{title}</li>
+        ))}
+      </ul>
+      {cartItems.length > 0 && <p>{t('reviewChanges')}</p>}
+      <Link className="underline" href={`/${locale}/cart`}>
+        {t('goToCart')}
+      </Link>
+    </div>
+  );
+
+  if (cartLoadFailed) {
+    return (
+      <div className="container mx-auto py-8 px-4 space-y-4">
+        {changeNotice}
+        <div role="alert">
+          <p>{t('cartLoadFailed')}</p>
+          {!revised && (
+            <Link className="underline" href={`/${locale}/cart`}>
+              {t('goToCart')}
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (cartItems.length === 0) {
     return (
       <div className="min-h-screen py-8">
@@ -244,7 +302,8 @@ export default function CheckoutPage() {
           <h1 className="text-2xl font-bold mb-4">
             {lines.length ? cart('noneAvailable') : t('emptyCart')}
           </h1>
-          {lines.length > 0 && (
+          {changeNotice}
+          {!revised && lines.length > 0 && (
             <Link className="underline" href={`/${locale}/cart`}>
               {t('goToCart')}
             </Link>
@@ -424,7 +483,7 @@ export default function CheckoutPage() {
               <Button
                 variant="outline"
                 onClick={handlePrevStep}
-                disabled={currentStep === 1}
+                disabled={placing || currentStep === 1}
               >
                 <ChevronLeft className="w-4 h-4 mr-1" />
                 {common('previous')}
@@ -438,7 +497,7 @@ export default function CheckoutPage() {
                   {common('next')}
                   <ChevronRight className="w-4 h-4 ml-1" />
                 </Button>
-              ) : (
+              ) : !revised ? (
                 <Button
                   onClick={handlePlaceOrder}
                   disabled={
@@ -447,13 +506,15 @@ export default function CheckoutPage() {
                 >
                   {placing ? t('placing') : t('placeOrder')}
                 </Button>
-              )}
+              ) : null}
             </div>
           </div>
 
           {/* Order Summary */}
           <div className="lg:sticky lg:top-8 space-y-6">
             <h2 className="text-xl font-semibold">{t('orderSummary')}</h2>
+
+            {changeNotice}
 
             {/* Items */}
             <div className="space-y-3">
@@ -509,6 +570,15 @@ export default function CheckoutPage() {
                 <span>{formatPrice(calculateTotal())}</span>
               </div>
             </div>
+            {revised && currentStep === 3 && (
+              <Button
+                className="w-full"
+                onClick={handlePlaceOrder}
+                disabled={placing}
+              >
+                {placing ? t('placing') : t('confirmRevisedOrder')}
+              </Button>
+            )}
           </div>
         </div>
       </div>

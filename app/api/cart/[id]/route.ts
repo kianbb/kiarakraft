@@ -1,3 +1,4 @@
+import { listingLocale } from '@/lib/listing-title';
 import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -85,11 +86,14 @@ export async function PUT(
         data: {
           quantity,
           snapshotTitle: product.snapshotTitle,
+          snapshotTitleEn: product.snapshotTitleEn,
           snapshotImageUrl: product.snapshotImageUrl,
         },
         select: cartItemSelect,
       });
-      return NextResponse.json(cartLine(updatedItem));
+      return NextResponse.json(
+        cartLine(updatedItem, listingLocale(request.url))
+      );
     });
   } catch (error) {
     console.error('Error updating cart item:', error);

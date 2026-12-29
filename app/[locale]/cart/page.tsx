@@ -22,24 +22,27 @@ export default function CartPage() {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
 
-  const fetchCart = useCallback((signal?: AbortSignal) => {
-    return fetch('/api/cart', { signal })
-      .then(async response => {
-        if (signal?.aborted) return;
-        if (response.ok) {
-          const data = await response.json();
+  const fetchCart = useCallback(
+    (signal?: AbortSignal) => {
+      return fetch(`/api/cart?locale=${locale}`, { signal })
+        .then(async response => {
           if (signal?.aborted) return;
-          setCartItems(data);
-        }
-      })
-      .catch(() => {
-        if (signal?.aborted) return;
-        console.error('Error fetching cart');
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
+          if (response.ok) {
+            const data = await response.json();
+            if (signal?.aborted) return;
+            setCartItems(data);
+          }
+        })
+        .catch(() => {
+          if (signal?.aborted) return;
+          console.error('Error fetching cart');
+        })
+        .finally(() => {
+          if (!signal?.aborted) setLoading(false);
+        });
+    },
+    [locale]
+  );
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -55,7 +58,7 @@ export default function CartPage() {
   const updateQuantity = async (itemId: string, newQuantity: number) => {
     setUpdating(itemId);
     try {
-      const response = await fetch(`/api/cart/${itemId}`, {
+      const response = await fetch(`/api/cart/${itemId}?locale=${locale}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ quantity: newQuantity }),

@@ -296,7 +296,7 @@ export const test = base.extend<{ scenario: Scenario }>({
           }
           for (const item of items) {
             await db.query(
-              'INSERT INTO "CartItem" (id, "cartId", "productId", quantity, "snapshotTitle", "snapshotImageUrl") VALUES ($1,$2,$3,$4,$5,$6)',
+              'INSERT INTO "CartItem" (id, "cartId", "productId", quantity, "snapshotTitle", "snapshotImageUrl", "snapshotTitleEn") VALUES ($1,$2,$3,$4,$5,$6,$7)',
               [
                 item.id,
                 item.cartId,
@@ -304,6 +304,7 @@ export const test = base.extend<{ scenario: Scenario }>({
                 item.quantity,
                 item.snapshotTitle,
                 item.snapshotImageUrl,
+                item.snapshotTitleEn,
               ]
             );
           }

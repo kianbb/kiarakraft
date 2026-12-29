@@ -6,6 +6,7 @@ import {
   messages,
   onboardSeller,
   openPage,
+  seededBowl,
   signIn,
   test,
   updateListing,
@@ -323,9 +324,17 @@ for (const locale of locales) {
       { timeout: 20_000 }
     );
 
-    const orderId = await test.step(
-      'Place an offline order and open its receipt',
+    await test.step(
+      'Review two items and remove one in another tab before submitting',
       async () => {
+        scenario.useSeededCart();
+        await openPage(buyer, locale, `/product/${seededBowl}`);
+        await addToCart(buyer, locale);
+        await openPage(buyer, locale, '/cart');
+        const seedLink = `a[href="/${locale}/product/${seededBowl}"]`;
+        const seedTitle =
+          locale === 'en' ? 'Synthetic Ceramic Bowl' : 'کاسه سفالی نمونه';
+        await expect(buyer.locator(seedLink)).toHaveText(seedTitle);
         await buyer
           .getByRole('link', { name: t.cart.proceedToCheckout })
           .click();
@@ -353,8 +362,52 @@ for (const locale of locales) {
         await expect(
           buyer.getByRole('combobox', { name: t.checkout.paymentMethod })
         ).toHaveText(t.checkout.cashOnDelivery);
+        await expect(buyer.getByText(seedTitle, { exact: true })).toBeVisible();
+        const cartTab = await buyer.context().newPage();
+        await openPage(cartTab, locale, '/cart');
+        await cartTab
+          .getByRole('button', {
+            name: t.cart.remove + ' — ' + seedTitle,
+            exact: true,
+          })
+          .click();
+        await expect(cartTab.locator(seedLink)).toHaveCount(0);
+        await cartTab.close();
+        const [conflict] = await Promise.all([
+          buyer.waitForResponse(
+            response =>
+              new URL(response.url()).pathname === '/api/orders' &&
+              response.request().method() === 'POST'
+          ),
+          buyer
+            .getByRole('button', { name: t.checkout.placeOrder, exact: true })
+            .click(),
+        ]);
+        expect(conflict.status()).toBe(409);
+        const notice = buyer
+          .getByRole('alert')
+          .filter({ hasText: t.checkout.cartChanged });
+        await expect(notice).toContainText(seedTitle);
+        await expect(notice).toContainText(t.checkout.reviewChanges);
+        await expect(buyer.getByText(seedTitle, { exact: true })).toHaveCount(
+          1
+        );
+        await expect(
+          buyer.getByText(scenario.title, { exact: true })
+        ).toBeVisible();
+        await expect(buyer).toHaveURL(`/${locale}/checkout`);
+      },
+      { timeout: 25_000 }
+    );
+
+    const orderId = await test.step(
+      'Confirm the revised offline order and open its receipt',
+      async () => {
         await buyer
-          .getByRole('button', { name: t.checkout.placeOrder, exact: true })
+          .getByRole('button', {
+            name: t.checkout.confirmRevisedOrder,
+            exact: true,
+          })
           .click();
         await expect(buyer).toHaveURL(
           url =>

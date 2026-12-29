@@ -1,10 +1,10 @@
-// Helper to handle payment preflight failure: cancel order and restore cart from order items
-// Kept small and dependency-light for easy testing.
+import type { PreflightProduct } from './orderPreflight';
 
 export type OrderItemSnapshot = {
   productId: string;
   quantity: number;
   snapshotTitle?: string | null;
+  snapshotTitleEn?: string | null;
   snapshotImageUrl?: string | null;
 };
 
@@ -47,6 +47,40 @@ export async function lockPendingOrder(
   return order;
 }
 
+// Lock in the same product order as checkout. A withdrawal or stock change
+// must either be visible here or wait until the transfer has been recorded.
+export async function lockOrderProducts(
+  tx: Pick<MinimalTx, '$queryRaw'>,
+  orderId: string
+) {
+  const rows = await tx.$queryRaw<
+    (OrderItemSnapshot & Omit<PreflightProduct, 'id'>)[]
+  >`
+    SELECT i."productId", i.quantity, i."snapshotTitle", i."snapshotTitleEn", i."snapshotImageUrl",
+           p.title, p.stock, p.active, p."isTest", p."eligibilityStatus"
+    FROM "OrderItem" i JOIN "Product" p ON p.id = i."productId"
+    WHERE i."orderId" = ${orderId}
+    ORDER BY p.id FOR UPDATE OF p
+  `;
+  return rows.map(
+    ({
+      productId,
+      quantity,
+      snapshotTitle,
+      snapshotTitleEn,
+      snapshotImageUrl,
+      ...product
+    }) => ({
+      productId,
+      quantity,
+      snapshotTitle,
+      snapshotTitleEn,
+      snapshotImageUrl,
+      product,
+    })
+  );
+}
+
 export async function cancelOrderAndRestoreCart(
   tx: MinimalTx,
   userId: string,
@@ -81,6 +115,7 @@ export async function cancelOrderAndRestoreCart(
         productId: it.productId,
         quantity: it.quantity,
         snapshotTitle: it.snapshotTitle,
+        snapshotTitleEn: it.snapshotTitleEn,
         snapshotImageUrl: it.snapshotImageUrl,
       },
     });

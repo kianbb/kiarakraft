@@ -6,7 +6,28 @@ import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { z } from 'zod';
 import { SHIPPING_METHODS, SHIPPING_PRICES } from '@/lib/shipping';
+import { cartItemSelect, cartLine, type CartLine } from '@/lib/cart';
+import {
+  listingLocale,
+  listingTitleTranslations,
+  snapshotListingTitle,
+} from '@/lib/listing-title';
 import { availableForCheckout } from '@/lib/product-moderation';
+import {
+  collectPreflightIssues,
+  type PreflightIssue,
+} from '@/lib/orderPreflight';
+
+class CartConflict extends Error {
+  constructor(
+    readonly itemIds: string[],
+    readonly details: PreflightIssue[] = [],
+    readonly cartId?: string,
+    readonly selectedIds?: string[]
+  ) {
+    super('Stock validation failed');
+  }
+}
 
 // Validation schema for order creation
 const createOrderSchema = z.object({
@@ -46,6 +67,7 @@ export const POST = withRateLimit(
       }
 
       const { addressId, shippingMethod, itemIds } = validation.data;
+      const locale = listingLocale(request.url);
       const shippingPrice = SHIPPING_PRICES[shippingMethod];
 
       // Validate address belongs to user
@@ -71,6 +93,7 @@ export const POST = withRateLimit(
       });
 
       if (!cart || cart.items.length === 0) {
+        if (itemIds) throw new CartConflict(itemIds);
         return NextResponse.json({ error: 'Cart is empty' }, { status: 400 });
       }
 
@@ -103,33 +126,39 @@ export const POST = withRateLimit(
           })
         );
 
-        const purchasable = cartItems.flatMap((item, index) => {
-          const product = currentProducts[index];
-          return product && availableForCheckout(product)
-            ? [{ item, product }]
-            : [];
-        });
-        const issues = purchasable.length
-          ? purchasable
-              .filter(({ item, product }) => product.stock < item.quantity)
-              .map(({ item, product }) => ({
-                productId: item.productId,
-                title: product.title,
-                requested: item.quantity,
-                available: product.stock,
-                reason: 'insufficient_stock',
-              }))
-          : cartItems.map(item => ({
-              productId: item.productId,
-              title: item.snapshotTitle,
-              reason: 'inactive',
-            }));
-        if (issues.length) {
-          throw new Error(JSON.stringify({ type: 'validation', issues }));
+        const selected = cartItems.map((item, index) => ({
+          ...item,
+          product: currentProducts[index],
+        }));
+        // Legacy callers omit itemIds and only order available lines. An
+        // explicit selection must succeed in full, even if a line disappeared.
+        const lines = itemIds
+          ? selected
+          : selected.filter(
+              ({ product }) => product && availableForCheckout(product)
+            );
+        if (!lines.length) {
+          throw new CartConflict(
+            selected.map(item => item.id),
+            collectPreflightIssues(selected, locale),
+            cart.id
+          );
         }
+        const issues = collectPreflightIssues(lines, locale);
+        const blocked = new Set(issues.map(issue => issue.productId));
+        const validIds = new Set(
+          lines
+            .filter(item => !blocked.has(item.productId))
+            .map(item => item.id)
+        );
+        const affected = (itemIds ?? lines.map(item => item.id)).filter(
+          id => !validIds.has(id)
+        );
+        if (affected.length)
+          throw new CartConflict(affected, issues, cart.id, itemIds);
 
-        const subtotal = purchasable.reduce(
-          (sum, { item, product }) => sum + product.priceToman * item.quantity,
+        const subtotal = lines.reduce(
+          (sum, item) => sum + item.product.priceToman * item.quantity,
           0
         );
 
@@ -137,11 +166,7 @@ export const POST = withRateLimit(
 
         // Validate total amount (prevent overflow and unrealistic amounts)
         if (!Number.isFinite(total) || total <= 0 || total > 1000000000) {
-          throw new Error(
-            JSON.stringify({
-              type: 'invalid_total',
-            })
-          );
+          return null;
         }
         // Create order
         const newOrder = await tx.order.create({
@@ -163,49 +188,87 @@ export const POST = withRateLimit(
           },
         });
 
-        // Create order items with current prices
-        for (const { item, product } of purchasable) {
+        const translations = await tx.productTranslation.findMany({
+          where: {
+            ...listingTitleTranslations.where,
+            productId: { in: lines.map(item => item.productId) },
+          },
+          select: { ...listingTitleTranslations.select, productId: true },
+        });
+        // Capture titles and prices while the products are still locked.
+        for (const item of lines) {
           await tx.orderItem.create({
             data: {
               orderId: newOrder.id,
               productId: item.productId,
               quantity: item.quantity,
-              unitPriceToman: product.priceToman,
-              snapshotTitle: item.snapshotTitle,
+              unitPriceToman: item.product.priceToman,
+              ...snapshotListingTitle({
+                ...item.product,
+                translations: translations.filter(
+                  row => row.productId === item.productId
+                ),
+              }),
               snapshotImageUrl: item.snapshotImageUrl,
             },
           });
         }
 
-        // Leave unavailable and newly added rows in the cart.
-        await tx.cartItem.deleteMany({
-          where: {
-            cartId: cart.id,
-            id: { in: purchasable.map(({ item }) => item.id) },
-          },
-        });
+        // Roll back the entire order if a concurrent cart edit won the race.
+        const changed: string[] = [];
+        for (const item of lines) {
+          const removed = await tx.cartItem.deleteMany({
+            where: { cartId: cart.id, id: item.id, quantity: item.quantity },
+          });
+          if (!removed.count) changed.push(item.id);
+        }
+        if (changed.length)
+          throw new CartConflict(changed, [], cart.id, itemIds);
 
         return newOrder;
       });
 
+      if (!order) {
+        return NextResponse.json(
+          { error: 'Invalid order total' },
+          { status: 400 }
+        );
+      }
       return NextResponse.json(order);
     } catch (error) {
-      // Handle custom validation errors
-      if (error instanceof Error && error.message.startsWith('{')) {
-        try {
-          const errorData = JSON.parse(error.message);
-          if (errorData.type === 'validation') {
-            return NextResponse.json(
-              { error: 'Stock validation failed', details: errorData.issues },
-              { status: 409 }
+      if (error instanceof CartConflict) {
+        let revisedCart: CartLine[] | null = [];
+        if (error.cartId) {
+          try {
+            const rows = await prisma.$transaction(
+              tx =>
+                tx.cartItem.findMany({
+                  where: {
+                    cartId: error.cartId,
+                    id: error.selectedIds
+                      ? { in: error.selectedIds }
+                      : undefined,
+                  },
+                  select: cartItemSelect,
+                }),
+              { isolationLevel: 'RepeatableRead' }
             );
-          } else if (errorData.type === 'invalid_total') {
-            return NextResponse.json(
-              { error: 'Invalid order total' },
-              { status: 400 }
+            revisedCart = rows.map(row =>
+              cartLine(row, listingLocale(request.url))
             );
+          } catch {
+            revisedCart = null;
           }
-        } catch {}
+        }
+        return NextResponse.json(
+          {
+            error: error.message,
+            itemIds: error.itemIds,
+            details: error.details,
+            revisedCart,
+          },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
+        );
       }
 
       console.error('Error creating order:', error);

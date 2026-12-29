@@ -1,4 +1,9 @@
 import type { Prisma } from '@prisma/client';
+import {
+  listingTitleTranslations,
+  recordedTitle,
+  translatedTitle,
+} from './listing-title';
 import { availableForCheckout } from './product-moderation';
 
 export const cartItemSelect = {
@@ -6,6 +11,7 @@ export const cartItemSelect = {
   productId: true,
   quantity: true,
   snapshotTitle: true,
+  snapshotTitleEn: true,
   snapshotImageUrl: true,
   product: {
     select: {
@@ -13,6 +19,7 @@ export const cartItemSelect = {
       isTest: true,
       eligibilityStatus: true,
       title: true,
+      translations: listingTitleTranslations,
       slug: true,
       priceToman: true,
       stock: true,
@@ -28,25 +35,21 @@ export const cartItemSelect = {
 
 type CartRow = Prisma.CartItemGetPayload<{ select: typeof cartItemSelect }>;
 
-export function cartLine({
-  id,
-  quantity,
-  productId,
-  product,
-  snapshotTitle,
-  snapshotImageUrl,
-}: CartRow) {
+export function cartLine(row: CartRow, locale = 'fa') {
+  const { id, quantity, productId, product, snapshotImageUrl } = row;
+  const savedTitle = recordedTitle(row, locale);
   if (!availableForCheckout(product)) {
     // Never substitute live listing fields, even for pre-migration carts.
     return {
       id,
       quantity,
       unavailable: true,
-      title: snapshotTitle,
+      title: savedTitle,
       imageUrl: snapshotImageUrl,
     } as const;
   }
-  const { title, slug, priceToman, stock, seller, images } = product;
+  const title = translatedTitle(product, locale) ?? savedTitle ?? product.title;
+  const { slug, priceToman, stock, seller, images } = product;
   return {
     id,
     quantity,

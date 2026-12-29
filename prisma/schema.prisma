@@ -142,6 +142,7 @@ model CartItem {
   productId        String
   quantity         Int             @default(1)
   snapshotTitle    String?
+  snapshotTitleEn  String?
   snapshotImageUrl String?
   cart             Cart            @relation(fields: [cartId], references: [id])
   product          Product         @relation(fields: [productId], references: [id])
@@ -185,6 +186,7 @@ model OrderItem {
   productId        String
   unitPriceToman   Int
   snapshotTitle    String?
+  snapshotTitleEn  String?
   snapshotImageUrl String?
   quantity         Int
   order            Order           @relation(fields: [orderId], references: [id])

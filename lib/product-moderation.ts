@@ -28,10 +28,22 @@ export function canPurchase(
   );
 }
 
-export function availableForCheckout(
-  product: Pick<Product, 'active' | 'isTest' | 'eligibilityStatus' | 'stock'>
+type CheckoutProduct = Pick<
+  Product,
+  'active' | 'isTest' | 'eligibilityStatus' | 'stock'
+>;
+
+export function checkoutIssue(
+  product: CheckoutProduct | undefined,
+  quantity: number
 ) {
-  return canPurchase(product) && product.stock > 0;
+  if (!product || !canPurchase(product)) return 'inactive';
+  if (product.stock < quantity) return 'insufficient_stock';
+  return null;
+}
+
+export function availableForCheckout(product: CheckoutProduct) {
+  return checkoutIssue(product, 1) === null;
 }
 
 // These source states are also predicates on the conditional writes, so a
