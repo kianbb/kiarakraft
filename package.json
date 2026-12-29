@@ -104,7 +104,7 @@
     "postcss": "^8",
     "prettier": "^3.7.4",
     "prisma": "7.10.1",
-    "tailwindcss": "^4.1.16",
+    "tailwindcss": "^4.3.5",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   },
