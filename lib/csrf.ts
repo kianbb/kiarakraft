@@ -60,7 +60,9 @@ export function validateCSRF(request: NextRequest): boolean {
     try {
       originHost = normalizeHost(new URL(origin).host);
     } catch {
-      console.warn('CSRF: Invalid origin URL format:', origin);
+      // Never log the header value: it can carry tokens (for example a
+      // password-reset link in a relative Referer).
+      console.warn('CSRF: Invalid origin URL format');
       return false; // Reject invalid URLs immediately
     }
   }
@@ -69,7 +71,7 @@ export function validateCSRF(request: NextRequest): boolean {
     try {
       refererHost = normalizeHost(new URL(referer).host);
     } catch {
-      console.warn('CSRF: Invalid referer URL format:', referer);
+      console.warn('CSRF: Invalid referer URL format');
       return false; // Reject invalid URLs immediately
     }
   }
