@@ -62,6 +62,7 @@ function setup(
         payment.status = data.status;
       },
     },
+    event: { create: async () => events.push('event') },
     orderShipping: { findUnique: async () => null },
     order: {
       update: async ({
@@ -234,6 +235,7 @@ async function run() {
   assert.deepEqual(first.events, [
     'lock',
     'claim',
+    'event',
     'payment',
     'stock',
     'notification',
@@ -245,6 +247,7 @@ async function run() {
   assert.deepEqual(first.events, [
     'lock',
     'claim',
+    'event',
     'payment',
     'stock',
     'notification',
@@ -273,11 +276,18 @@ async function run() {
       data: { paymentId, orderId },
     })
   );
-  assert.deepEqual(withReason.events, ['lock', 'claim', 'payment', 'stock']);
+  assert.deepEqual(withReason.events, [
+    'lock',
+    'claim',
+    'event',
+    'payment',
+    'stock',
+  ]);
   assert.equal((await withReason.markWithReason()).status, 409);
   assert.deepEqual(withReason.events, [
     'lock',
     'claim',
+    'event',
     'payment',
     'stock',
     'lock',

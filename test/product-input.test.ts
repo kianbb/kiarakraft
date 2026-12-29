@@ -1,3 +1,4 @@
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import {
   isStagingDeployment,
@@ -94,6 +95,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
       state.operations.push('lock');
       return [product];
     },
+    event: { create: async () => ({}) },
     cartItem: { deleteMany: async () => state.operations.push('cart') },
     wishlistItem: { deleteMany: async () => state.operations.push('wishlist') },
     review: { deleteMany: async () => state.operations.push('reviews') },
@@ -178,6 +180,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
         user: { email: 'synthetic@example.test', role: 'SELLER' },
       }),
     },
+    '@/lib/events': events,
     '@/lib/prisma': { prisma },
     '@/lib/product-input': productInput,
     '@/lib/translator': { translateProductFields: provider },

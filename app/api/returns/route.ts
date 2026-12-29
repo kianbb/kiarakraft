@@ -2,6 +2,7 @@ import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { recordEvent } from '@/lib/events';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { withCSRF } from '@/lib/csrf';
@@ -205,14 +206,24 @@ export const POST = withCSRF(async function (request: NextRequest) {
     }
 
     // Create the return request
-    const returnRequest = await prisma.returnRequest.create({
-      data: {
-        orderId: validatedData.orderId,
-        orderItemId: validatedData.orderItemId,
-        userId: session.user.id,
-        reason: validatedData.reason,
-        status: 'REQUESTED',
-      },
+    const returnRequest = await prisma.$transaction(async tx => {
+      const created = await tx.returnRequest.create({
+        data: {
+          orderId: order.id,
+          orderItemId: orderItem.id,
+          userId: session.user.id,
+          reason: validatedData.reason,
+          status: 'REQUESTED',
+        },
+      });
+      await recordEvent(tx, {
+        type: 'RETURN_REQUESTED',
+        actorRole: 'BUYER',
+        actorId: session.user.id,
+        orderId: order.id,
+        productId: orderItem.productId,
+      });
+      return created;
     });
 
     return NextResponse.json(returnRequest, { status: 201 });

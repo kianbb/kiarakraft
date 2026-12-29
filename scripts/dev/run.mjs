@@ -102,6 +102,7 @@ async function main() {
         'rate-limit-privacy',
         'seller-documents',
         'jobs',
+        'events',
       ]) {
         await run(
           process.execPath,

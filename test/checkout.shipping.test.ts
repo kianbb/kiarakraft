@@ -1,6 +1,7 @@
 import * as listingTitle from '../lib/listing-title';
 import * as cart from '../lib/cart';
 import * as jsonInput from '../lib/json-input';
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import * as preflight from '../lib/orderPreflight';
@@ -44,6 +45,7 @@ async function placeOrder(
         createdShipping.push(data);
       },
     },
+    event: { create: async () => ({}) },
     orderItem: { create: async () => ({}) },
     productTranslation: { findMany: async () => [] },
     cartItem: { deleteMany: async () => ({ count: 1 }) },
@@ -80,6 +82,7 @@ async function placeOrder(
     '@/lib/auth': {
       auth: async () => ({ user: { email: 'buyer@example.invalid' } }),
     },
+    '@/lib/events': events,
     '@/lib/prisma': { prisma },
     '@/lib/rateLimit': {
       orderRateLimit: {},

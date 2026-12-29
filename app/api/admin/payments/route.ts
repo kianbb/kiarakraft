@@ -206,7 +206,7 @@ export const PATCH = withRateLimit(
             };
           }
 
-          await claimOfflinePaymentOrder(tx, payment);
+          await claimOfflinePaymentOrder(tx, payment, user.id);
 
           // Update payment status with detailed audit trail
           await tx.payment.update({

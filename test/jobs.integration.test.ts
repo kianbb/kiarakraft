@@ -1,4 +1,5 @@
 import '../scripts/dev/guard-test.mjs';
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma';
@@ -20,7 +21,11 @@ import type { JobHandlers } from '../lib/jobs/registry';
 import * as moderation from '../lib/product-moderation';
 import { publicProductWhere } from '../lib/public-product';
 
-const { decideProductReview, reviewPageQuery } = moderation;
+const { reviewPageQuery } = moderation;
+const decideReview = (
+  db: typeof prisma,
+  input: Parameters<typeof moderation.decideProductReview>[1]
+) => moderation.decideProductReview(db, input, { actorId: 'kk_local_admin' });
 
 async function run() {
   const prefix = 'job-' + randomUUID();
@@ -326,6 +331,7 @@ async function run() {
       'lib/jobs/products.ts',
       {
         '@/lib/prisma': { prisma },
+        '@/lib/events': events,
         '@/lib/ai-budget': {},
         '@/lib/cache': {},
         '@/lib/product-moderation': moderation,
@@ -576,6 +582,7 @@ async function run() {
         prisma: {
           user: {
             findUnique: async () => ({
+              id: 'kk_local_seller',
               sellerProfile: { id: product.sellerId, verified: true },
             }),
           },
@@ -586,6 +593,7 @@ async function run() {
       '@/lib/jobs/product-enqueue': productJobs,
       '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
       '@/lib/product-input': productInput,
+      '@/lib/events': events,
       '@/lib/product-moderation': moderation,
       '@/lib/cache': { revalidateProduct: async () => {} },
       '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
@@ -739,7 +747,7 @@ async function run() {
       decision: 'approve',
       reason: '',
     } as const;
-    assert.equal(await decideProductReview(prisma, decision), undefined);
+    assert.equal(await decideReview(prisma, decision), undefined);
     assert.equal((await readProduct()).eligibilityStatus, 'REVIEW');
     const revised = await prisma.product.findFirstOrThrow({
       where: { ...reviewPageQuery(1).where, id: productId },
@@ -747,7 +755,7 @@ async function run() {
     });
     assert.equal(revised.images.length, reviewed.images.length + 1);
     assert.ok(
-      await decideProductReview(prisma, {
+      await decideReview(prisma, {
         ...decision,
         revision: revised.revision,
       })
@@ -806,7 +814,7 @@ async function run() {
       assert.equal(queued.eligibilityConfidence, null);
       assert.equal(queued.eligibilityReasons, moderation.GALLERY_REVIEW_REASON);
       assert.equal(
-        await decideProductReview(prisma, {
+        await decideReview(prisma, {
           ...decision,
           revision: approved.revision,
         }),
@@ -838,14 +846,14 @@ async function run() {
       );
       assert.equal(await visible(), null);
       assert.equal(
-        await decideProductReview(prisma, {
+        await decideReview(prisma, {
           ...decision,
           revision: queued.revision,
         }),
         undefined
       );
       assert.ok(
-        await decideProductReview(prisma, {
+        await decideReview(prisma, {
           ...decision,
           revision: saved.revision,
         })
@@ -862,6 +870,7 @@ async function run() {
     await prisma.rateLimit.deleteMany({
       where: { identifier: JOB_TICK_IDENTIFIER },
     });
+    await prisma.event.deleteMany({ where: { productId } });
     await prisma.job.deleteMany({ where: owned });
     await prisma.productTranslation.deleteMany({ where: { productId } });
     await prisma.listingImage.deleteMany({ where: { productId } });

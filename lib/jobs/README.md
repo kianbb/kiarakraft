@@ -2,7 +2,8 @@
 
 Enqueue inside the business transaction and call `scheduleJobs()` after commit.
 Next.js `after()` runs a small batch. The daily cron recovers expired leases,
-runs due work and removes completed records after 30 days (90 for failures).
+runs due work, removes completed records after 30 days (90 for failures), and
+removes product view events older than 180 days.
 
 Delivery is **at least once**. SMTP fallback and web push can send twice if a
 provider accepts a request before the worker times out. Resend email uses
@@ -24,8 +25,8 @@ minutes. Check the repository's free allowance before enabling it.
 
 ## Release steps
 
-1. Apply the reviewed forward migration `20261122000000_durable_jobs` with the migration role.
-2. Generate the incremental grants with `node scripts/staging/runtime-grants.mjs RUNTIME_ROLE` using the actual restricted role name. Review the SQL and apply it with the authorized provisioning role. Both tables need SELECT, INSERT, UPDATE and DELETE. The two job enums need USAGE. No sequences are involved.
-3. Verify with the runtime login before releasing writers. The guarded build preflight (`node scripts/staging/build.mjs --preflight-only`) checks identity and each job privilege in both staging and production.
+1. Apply the reviewed forward migrations `20261122000000_durable_jobs`, `20261229000300_product_events`, and `20261229000400_event_utc_timestamps` with the migration role.
+2. Generate the incremental grants with `node scripts/staging/runtime-grants.mjs RUNTIME_ROLE` using the actual restricted role name. Review the SQL and apply it with the authorized provisioning role. `Job` and `ProductEnhancementSuggestion` need `SELECT`, `INSERT`, `UPDATE`, and `DELETE`. `Event` needs `SELECT` for metrics, `INSERT` for transactional writes, and `DELETE` for retention. `JobType`, `JobStatus`, `EventType`, and `EventActorRole` need `USAGE`.
+3. Verify with the runtime login before releasing writers. The guarded build preflight (`node scripts/staging/build.mjs --preflight-only`) checks identity and each required job and event privilege in staging and production.
 4. Set `CRON_SECRET` in production. Keep staging and Preview unscheduled.
 5. For the approved production release only, generate the config **before deployment** with `KK_DEPLOYMENT_MODE=production VERCEL_ENV=production node scripts/staging/vercel-config.mjs > .local/vercel.production.json`. Supply that file using the [Vercel CLI local config option](https://vercel.com/docs/cli/global-options#local-config) `--local-config .local/vercel.production.json`. This registers `GET /api/jobs/cron` daily at 03:00 UTC. The shared `vercel.json` has no cron.

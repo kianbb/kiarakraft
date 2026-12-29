@@ -1,4 +1,6 @@
 import * as jsonInput from '../lib/json-input';
+import * as moderation from '../lib/product-moderation';
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import type { ReactElement } from 'react';
@@ -19,6 +21,7 @@ const admin = 'admin-verify@example.invalid';
 const seller = 'seller-verify@example.invalid';
 const shopName = 'Synthetic private shop name';
 const notes = '  Synthetic sensitive verification note  ';
+const adminId = 'synthetic-admin';
 const sellerId = 'synthetic-seller';
 
 async function checkVerification(
@@ -38,10 +41,20 @@ async function checkVerification(
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/log': { log: { info: capture } },
       '@/lib/auth': { auth: async () => ({ user: { email: admin } }) },
+      '@/lib/events': events,
+      '@/lib/product-moderation': moderation,
       '@/lib/prisma': {
         prisma: {
+          $transaction(callback: (tx: unknown) => Promise<unknown>) {
+            return callback(this);
+          },
+          event: { create: async () => ({}) },
           user: {
-            findUnique: async () => ({ email: admin, role: 'ADMIN' }),
+            findUnique: async () => ({
+              id: adminId,
+              email: admin,
+              role: 'ADMIN',
+            }),
           },
           sellerProfile: {
             findUnique: async () => ({
@@ -56,8 +69,9 @@ async function checkVerification(
             },
           },
           product: {
-            updateMany: async () => {
+            updateManyAndReturn: async () => {
               productsActivated = true;
+              return [];
             },
           },
         },

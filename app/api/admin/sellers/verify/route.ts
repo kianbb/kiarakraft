@@ -3,6 +3,8 @@ import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { recordEvent } from '@/lib/events';
+import { canPurchase } from '@/lib/product-moderation';
 import { sendEmail } from '@/lib/email';
 import { log } from '@/lib/log';
 import SellerVerificationEmail from '@/lib/email-templates/SellerVerificationEmail';
@@ -83,23 +85,34 @@ export const POST = withRateLimit(
         verifiedBy: action === 'verify' ? adminUser.email : null,
       };
 
-      const updatedProfile = await prisma.sellerProfile.update({
-        where: { id: sellerId },
-        data: updateData,
-      });
-
-      // If verifying, activate all the seller's products
-      if (action === 'verify') {
-        await prisma.product.updateMany({
-          where: {
-            sellerId: sellerId,
-            active: false,
-          },
-          data: {
-            active: true,
-          },
+      const updatedProfile = await prisma.$transaction(async tx => {
+        const profile = await tx.sellerProfile.update({
+          where: { id: sellerId },
+          data: updateData,
         });
-      }
+        if (action === 'verify') {
+          const activated = await tx.product.updateManyAndReturn({
+            where: { sellerId, active: false },
+            data: { active: true },
+            select: {
+              id: true,
+              active: true,
+              isTest: true,
+              eligibilityStatus: true,
+            },
+          });
+          for (const product of activated.filter(canPurchase)) {
+            await recordEvent(tx, {
+              type: 'LISTING_PUBLISHED',
+              actorRole: 'ADMIN',
+              actorId: adminUser.id,
+              productId: product.id,
+              sellerId,
+            });
+          }
+        }
+        return profile;
+      });
 
       log.info('seller_verification_updated', {
         outcome: action === 'verify' ? 'approved' : 'rejected',

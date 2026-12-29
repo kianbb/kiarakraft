@@ -268,6 +268,7 @@ async function run() {
   const env: Record<string, string> = {};
   let runs = 0;
   let sweeps = 0;
+  let productViewSweeps = 0;
   let comparisons = 0;
   const { runJobsRequest, sweepJobsRequest } = loadRoute<
     typeof import('../lib/jobs/http')
@@ -288,6 +289,10 @@ async function run() {
       '@/lib/deployment-policy': {
         isStagingDeployment: () => env.KK_DEPLOYMENT_MODE === 'staging',
       },
+      '@/lib/events': {
+        deleteExpiredProductViews: async () => ++productViewSweeps,
+      },
+      '@/lib/prisma': { prisma: {} },
       './runner': {
         deleteExpiredJobs: async () => {
           sweeps++;
@@ -338,8 +343,10 @@ async function run() {
     succeeded: 1,
     failed: 1,
     deleted: 3,
+    deletedProductViews: 1,
   });
   assert.equal(sweeps, 1);
+  assert.equal(productViewSweeps, 1);
 
   const callbacks: Array<() => Promise<void>> = [];
   let backgroundRuns = 0;

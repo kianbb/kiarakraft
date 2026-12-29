@@ -2,6 +2,7 @@ import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { recordEvent } from '@/lib/events';
 import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { z } from 'zod';
@@ -225,6 +226,13 @@ export const POST = withRateLimit(
         if (changed.length)
           throw new CartConflict(changed, [], cart.id, itemIds);
 
+        await recordEvent(tx, {
+          type: 'ORDER_PLACED',
+          actorRole: 'BUYER',
+          actorId: user.id,
+          orderId: newOrder.id,
+          locale,
+        });
         return newOrder;
       });
 

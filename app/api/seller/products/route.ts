@@ -1,5 +1,6 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { newListing } from '@/lib/product-moderation';
+import { recordEvent } from '@/lib/events';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -217,6 +218,14 @@ export const POST = withRateLimit(
           });
         }
         if (!manualReview) await enqueueProductJobs(tx, created, useAI);
+        const attribution = {
+          actorRole: 'SELLER',
+          actorId: user.id,
+          productId: created.id,
+          sellerId: created.sellerId,
+        } as const;
+        await recordEvent(tx, { ...attribution, type: 'LISTING_CREATED' });
+        await recordEvent(tx, { ...attribution, type: 'LISTING_SUBMITTED' });
         return tx.product.findUniqueOrThrow({
           where: { id: created.id },
           include: { images: { orderBy: { sortOrder: 'asc' } } },
