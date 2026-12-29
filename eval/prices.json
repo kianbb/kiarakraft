@@ -1,0 +1,28 @@
+{
+  "models": {
+    "gpt-6-luna": {
+      "inputUsdPerMillion": 0.1,
+      "outputUsdPerMillion": 0.5,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checkedOn": "2026-12-29"
+    },
+    "gpt-6.1-terra": {
+      "inputUsdPerMillion": 1.0,
+      "outputUsdPerMillion": 5.0,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checkedOn": "2026-12-29"
+    },
+    "gpt-6.2-sol": {
+      "inputUsdPerMillion": 2.0,
+      "outputUsdPerMillion": 10.0,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checkedOn": "2026-12-29"
+    }
+  },
+  "template": {
+    "inputUsdPerMillion": null,
+    "outputUsdPerMillion": null,
+    "source": "https://developers.openai.com/api/docs/pricing",
+    "checkedOn": null
+  }
+}
