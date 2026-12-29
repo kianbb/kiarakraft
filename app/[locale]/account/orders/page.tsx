@@ -1,4 +1,4 @@
-import { listingTitleTranslations, orderItemTitle } from '@/lib/listing-title';
+import { buyerOrderListingSelect, toBuyerOrderListing } from '@/lib/order-read';
 import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/db';
@@ -14,29 +14,32 @@ interface OrdersPageProps {
   params: Promise<{ locale: string }>;
 }
 
-async function getUserOrders(userId: string) {
-  return await prisma.order.findMany({
-    where: { userId },
-    include: {
-      items: {
+async function getUserOrders(userId: string, locale: string) {
+  const orders = await prisma.$transaction(
+    tx =>
+      tx.order.findMany({
+        where: { userId },
         include: {
-          product: {
+          items: {
             include: {
-              translations: listingTitleTranslations,
-              images: {
-                take: 1,
-                orderBy: { sortOrder: 'asc' },
-              },
+              product: { select: buyerOrderListingSelect },
             },
           },
+          payment: true,
+          shipping: { select: { status: true, trackingNo: true } },
+          address: true,
         },
-      },
-      payment: true,
-      shipping: { select: { status: true, trackingNo: true } },
-      address: true,
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+        orderBy: { createdAt: 'desc' },
+      }),
+    { isolationLevel: 'RepeatableRead' }
+  );
+  return orders.map(order => ({
+    ...order,
+    items: order.items.map(item => ({
+      ...item,
+      product: toBuyerOrderListing(item, locale),
+    })),
+  }));
 }
 
 function getStatusBadge(status: string, t: (key: string) => string) {
@@ -118,7 +121,7 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
   }
 
   const t = await getTranslations('orders');
-  const orders = await getUserOrders(session.user.id);
+  const orders = await getUserOrders(session.user.id, locale);
   const isRTL = locale === 'fa';
 
   return (
@@ -182,16 +185,21 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
                       {order.items.slice(0, 3).map((item, index) => (
                         <div
                           key={item.id}
-                          className="w-12 h-12 rounded-full border-2 border-white overflow-hidden bg-gray-100"
+                          className="relative grid size-12 place-items-center overflow-hidden rounded-full border-2 border-white bg-gray-100"
                           style={{ zIndex: 3 - index }}
                         >
-                          {item.product.images[0] && (
+                          {item.product.images[0] ? (
                             <OptimizedImage
                               src={item.product.images[0].url}
-                              alt={orderItemTitle(item, locale) ?? '—'}
+                              alt={item.product.title}
                               fill
                               className="object-cover"
                               sizes="48px"
+                            />
+                          ) : (
+                            <Package
+                              className="size-4 text-muted-foreground"
+                              aria-hidden="true"
                             />
                           )}
                         </div>
@@ -209,7 +217,7 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
                       <p className="text-sm text-gray-500">
                         {order.items
                           .slice(0, 2)
-                          .map(item => orderItemTitle(item, locale) ?? '—')
+                          .map(item => item.product.title)
                           .join(', ')}
                         {order.items.length > 2 && '...'}
                       </p>

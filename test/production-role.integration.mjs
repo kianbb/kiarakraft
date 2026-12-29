@@ -314,7 +314,15 @@ async function verifyJobWriters(guarded) {
         // the buyer's own activity and the approved fields can be exported.
         const account = loadRoute('app/api/account/data/export/route.ts', {
           ...dependencies,
-          '@/lib/db': { db: tx },
+          '@/lib/db': {
+            db: {
+              ...db,
+              order: tx.order,
+              review: tx.review,
+              returnRequest: tx.returnRequest,
+              event: tx.event,
+            },
+          },
           '@/lib/auth': {
             auth: async () => ({
               user: { id: 'kk_local_buyer', role: 'BUYER' },
@@ -322,6 +330,7 @@ async function verifyJobWriters(guarded) {
           },
           '@/lib/order-read': library('order-read'),
           '@/lib/seller-profile-read': library('seller-profile-read'),
+          '@/lib/wishlist': library('wishlist'),
         });
         const download = await account.GET();
         assert.equal(download.status, 200);

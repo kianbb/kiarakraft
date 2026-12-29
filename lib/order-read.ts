@@ -1,4 +1,6 @@
 import type { Prisma } from '@prisma/client';
+import { listingTitleTranslations, orderItemTitle } from './listing-title';
+import { isPublicProduct } from './public-product';
 
 export const orderReceiptSelect = {
   id: true,
@@ -9,6 +11,47 @@ export const orderReceiptSelect = {
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.OrderSelect;
+
+export const buyerOrderListingSelect = {
+  active: true,
+  isTest: true,
+  eligibilityStatus: true,
+  title: true,
+  slug: true,
+  translations: listingTitleTranslations,
+  images: {
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    take: 1,
+    select: { url: true, alt: true },
+  },
+  seller: { select: { displayName: true } },
+} satisfies Prisma.ProductSelect;
+
+type OrderListing = Parameters<typeof orderItemTitle>[0]['product'] & {
+  images: { url: string; alt: string | null }[];
+};
+
+export function toBuyerOrderListing<Product extends OrderListing>(
+  item: Parameters<typeof orderItemTitle>[0] & {
+    product: Product;
+    productId: string;
+    snapshotImageUrl?: string | null;
+  },
+  locale: string
+) {
+  const title = orderItemTitle(item, locale) ?? '—';
+  if (isPublicProduct(item.product)) {
+    return { ...item.product, title };
+  }
+  return {
+    id: item.productId,
+    title,
+    images: item.snapshotImageUrl
+      ? [{ url: item.snapshotImageUrl, alt: null }]
+      : [],
+    unavailable: true,
+  } as const;
+}
 
 export const buyerShippingSelect = {
   method: true,

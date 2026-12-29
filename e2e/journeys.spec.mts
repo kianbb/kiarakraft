@@ -195,7 +195,7 @@ for (const locale of locales) {
     );
 
     await test.step(
-      'Save the approved listing in the buyer cart',
+      'Save the approved listing in the buyer cart and wishlist',
       async () => {
         await scenario.resetCartRateLimits();
         await signIn(buyer, locale, 'buyer', `/${locale}${productPath}`);
@@ -203,6 +203,10 @@ for (const locale of locales) {
           buyer.getByRole('heading', { name: scenario.title, exact: true })
         ).toBeVisible();
         await addToCart(buyer, locale);
+        await buyer.getByRole('button', { name: 'Add to wishlist' }).click();
+        await expect(
+          buyer.getByRole('button', { name: 'Remove from wishlist' })
+        ).toBeEnabled();
       },
       { timeout: 20000 }
     );
@@ -233,6 +237,19 @@ for (const locale of locales) {
         await expect(
           buyer.locator(`a[href="/${locale}${productPath}"]`)
         ).toHaveCount(0);
+        await openPage(buyer, locale, '/account/wishlist');
+        const saved = buyer
+          .getByRole('article')
+          .filter({ hasText: scenario.title });
+        await expect(
+          saved.getByText(t.cart.unavailable, { exact: true })
+        ).toBeVisible();
+        await expect(saved.locator('img')).toHaveCount(1);
+        await expect(saved.getByRole('link')).toHaveCount(0);
+        await saved
+          .getByRole('button', { name: t.cart.remove, exact: true })
+          .click();
+        await expect(saved).toHaveCount(0);
         await openPage(buyer, locale, '/cart');
         const withdrawn = buyer
           .getByRole('article')

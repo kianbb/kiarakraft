@@ -1,4 +1,3 @@
-import { listingTitleTranslations, orderItemTitle } from '@/lib/listing-title';
 import { auth } from '@/lib/auth';
 import { redirect, notFound } from 'next/navigation';
 import { prisma } from '@/lib/db';
@@ -23,8 +22,10 @@ import { OptimizedImage } from '@/components/ui/optimized-image';
 import { CopyOrderIdButton } from '@/components/order/CopyOrderIdButton';
 import { returnIneligibility } from '@/lib/return-eligibility';
 import {
+  buyerOrderListingSelect,
   buyerShippingSelect,
   buyerShippingTimeline,
+  toBuyerOrderListing,
   toBuyerShipping,
   type BuyerShipping,
 } from '@/lib/order-read';
@@ -33,42 +34,36 @@ interface OrderDetailPageProps {
   params: Promise<{ locale: string; id: string }>;
 }
 
-async function getOrderById(orderId: string, userId: string) {
-  const order = await prisma.order.findFirst({
-    where: {
-      id: orderId,
-      userId,
-    },
-    include: {
-      items: {
+async function getOrderById(orderId: string, userId: string, locale: string) {
+  const order = await prisma.$transaction(
+    tx =>
+      tx.order.findFirst({
+        where: {
+          id: orderId,
+          userId,
+        },
         include: {
-          product: {
+          items: {
             include: {
-              translations: listingTitleTranslations,
-              images: {
-                orderBy: { sortOrder: 'asc' },
-                take: 1,
-              },
-              seller: {
-                select: {
-                  displayName: true,
-                  handle: true,
-                },
-              },
+              product: { select: buyerOrderListingSelect },
+              returnRequest: { select: { status: true } },
             },
           },
-          returnRequest: { select: { status: true } },
+          payment: true,
+          shipping: { select: buyerShippingSelect },
+          address: true,
         },
-      },
-      payment: true,
-      shipping: { select: buyerShippingSelect },
-      address: true,
-    },
-  });
+      }),
+    { isolationLevel: 'RepeatableRead' }
+  );
   if (!order) return null;
-  const { shipping, ...details } = order;
+  const { shipping, items, ...details } = order;
   return {
     ...details,
+    items: items.map(item => ({
+      ...item,
+      product: toBuyerOrderListing(item, locale),
+    })),
     shipping: toBuyerShipping(shipping),
     returnIneligibility: returnIneligibility(order),
   };
@@ -164,7 +159,7 @@ export default async function OrderDetailPage({
     getTranslations({ locale, namespace: 'orders' }),
     getTranslations({ locale, namespace: 'returns' }),
   ]);
-  const order = await getOrderById(id, session.user.id);
+  const order = await getOrderById(id, session.user.id, locale);
   const isRTL = locale === 'fa';
 
   if (!order) {
@@ -277,28 +272,39 @@ export default async function OrderDetailPage({
             <div className="space-y-4">
               {order.items.map(item => (
                 <div key={item.id} className="flex gap-4">
-                  <div className="relative w-20 h-20 rounded-lg overflow-hidden bg-gray-100">
-                    {item.product.images[0] && (
+                  <div className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-gray-100">
+                    {item.product.images[0] ? (
                       <OptimizedImage
                         src={item.product.images[0].url}
-                        alt={orderItemTitle(item, locale) ?? '—'}
+                        alt={item.product.title}
                         fill
                         className="object-cover"
                         sizes="80px"
+                      />
+                    ) : (
+                      <Package
+                        className="size-6 text-muted-foreground"
+                        aria-hidden="true"
                       />
                     )}
                   </div>
 
                   <div className="flex-1">
-                    <Link
-                      href={`/${locale}/product/${item.product.slug}`}
-                      className="font-medium hover:text-blue-600"
-                    >
-                      {orderItemTitle(item, locale) ?? '—'}
-                    </Link>
-                    <p className="text-sm text-gray-600 mt-1">
-                      {t('seller')}: {item.product.seller.displayName}
-                    </p>
+                    {'unavailable' in item.product ? (
+                      <p className="font-medium">{item.product.title}</p>
+                    ) : (
+                      <>
+                        <Link
+                          href={`/${locale}/product/${item.product.slug}`}
+                          className="font-medium hover:text-blue-600"
+                        >
+                          {item.product.title}
+                        </Link>
+                        <p className="text-sm text-gray-600 mt-1">
+                          {t('seller')}: {item.product.seller.displayName}
+                        </p>
+                      </>
+                    )}
                     <div className="flex justify-between items-center mt-2">
                       <div className="flex flex-col gap-1">
                         <p className="text-sm text-gray-500">

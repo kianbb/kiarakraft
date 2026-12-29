@@ -8,6 +8,8 @@ import { prisma } from '../lib/prisma';
 import * as listingTitle from '../lib/listing-title';
 import * as orderRead from '../lib/order-read';
 import * as publicProduct from '../lib/public-product';
+import * as wishlist from '../lib/wishlist';
+import * as sellerProfileRead from '../lib/seller-profile-read';
 import * as returnEligibility from '../lib/return-eligibility';
 import * as cart from '../lib/cart';
 import * as jsonInput from '../lib/json-input';
@@ -26,7 +28,8 @@ async function run() {
   const email = id + '@example.invalid';
   const dependencies = {
     'next/server': { NextResponse },
-    '@/lib/auth': { auth: async () => ({ user: { email } }) },
+    '@/lib/auth': { auth: async () => ({ user: { id, email } }) },
+    '@/lib/db': { db: prisma, prisma },
     '@/lib/events': events,
     '@/lib/prisma': { prisma },
     '@/lib/cart': cart,
@@ -41,6 +44,8 @@ async function run() {
     '@/lib/shipping': shipping,
     '@/lib/validation': validation,
     '@/lib/orderPreflight': preflight,
+    '@/lib/wishlist': wishlist,
+    '@/lib/seller-profile-read': sellerProfileRead,
     '@/lib/paymentsPreflight': payment,
     '@/lib/payment-monitor': {
       checkPaymentPatterns: async () => ({ suspicious: false }),
@@ -74,6 +79,18 @@ async function run() {
   const { GET: receipt } = loadRoute<
     typeof import('../app/api/orders/[id]/route')
   >('app/api/orders/[id]/route.ts', dependencies);
+  const { getUserWishlist, toggleWishlistAction, removeFromWishlistAction } =
+    loadRoute<typeof import('../lib/actions/wishlist')>(
+      'lib/actions/wishlist.ts',
+      {
+        ...dependencies,
+        'next/cache': { revalidatePath() {} },
+        'next/navigation': { redirect: assert.fail },
+      }
+    );
+  const { GET: exportData } = loadRoute<
+    typeof import('../app/api/account/data/export/route')
+  >('app/api/account/data/export/route.ts', dependencies);
   const post = (body: unknown, locale = 'fa') =>
     new NextRequest(`http://127.0.0.1/api/synthetic?locale=${locale}`, {
       method: 'POST',
@@ -143,6 +160,16 @@ async function run() {
       });
       assert.equal((await add(post({ productId, quantity: 2 }))).status, 200);
     }
+    assert.equal((await toggleWishlistAction(withdrawn)).isInWishlist, true);
+    const legacySave = await prisma.wishlistItem.create({
+      data: { userId: id, productId: sale },
+    });
+    const saved = (await getUserWishlist('en')).find(
+      item => item.productId === withdrawn
+    );
+    assert.ok(saved && !saved.unavailable);
+    assert.equal(saved.product.title, 'English ' + withdrawn);
+    assert.equal(saved.product.images[0].url, '/original.png');
     const checkout = (itemIds?: string[], locale = 'fa') =>
       place(post({ addressId: id, shippingMethod: 'PICKUP', itemIds }, locale));
     const englishLines = await read('en');
@@ -158,7 +185,10 @@ async function run() {
     const line = selected.find(item => item.productId === withdrawn)!;
     const other = selected.find(item => item.productId === sale)!;
     assert.ok(line && other);
-    const expectConflict = async (submitted: string[], affected: string[]) => {
+    const expectConflict = async (
+      submitted: string[] | undefined,
+      affected: string[]
+    ) => {
       const result = await checkout(submitted);
       assert.equal(result.status, 409);
       const body = await result.json();
@@ -175,6 +205,7 @@ async function run() {
     for (const stock of [0, 1]) {
       await update(withdrawn, { stock });
       await expectConflict(itemIds, [line.id]);
+      await expectConflict(undefined, [line.id]);
     }
     await update(withdrawn, { stock: 4 });
     await update(withdrawn, {
@@ -189,6 +220,14 @@ async function run() {
     ]) {
       await update(withdrawn, state);
       await expectConflict(itemIds, [line.id]);
+      await expectConflict(undefined, [line.id]);
+      const savedRows = await getUserWishlist('en');
+      assert.equal(savedRows.length, 2);
+      const unavailable = savedRows.find(item => item.productId === withdrawn);
+      assert.ok(unavailable?.unavailable);
+      assert.equal(unavailable.title, 'English ' + withdrawn);
+      assert.equal(unavailable.imageUrl, '/original.png');
+      assert.doesNotMatch(JSON.stringify(unavailable), /private/i);
       const rows = await read();
       assert.equal(rows.length, 2);
       assert.deepEqual(
@@ -206,6 +245,36 @@ async function run() {
       where: { productId_locale: { productId: withdrawn, locale: 'en' } },
       data: { title: 'PRIVATE translation' },
     });
+    await update(sale, { eligibilityStatus: 'REVIEW' });
+    const legacyItem = (await getUserWishlist()).find(
+      item => item.id === legacySave.id
+    );
+    assert.ok(legacyItem?.unavailable);
+    assert.equal(legacyItem.title, null);
+    assert.equal(legacyItem.imageUrl, null);
+    const exported = await exportData();
+    assert.equal(exported.status, 200);
+    const exportedWishlist = (await exported.json()).wishlist;
+    assert.equal(exportedWishlist.totalItems, 2);
+    assert.ok(
+      exportedWishlist.items.every(
+        (item: { unavailable: boolean }) => item.unavailable
+      )
+    );
+    assert.equal(
+      exportedWishlist.items.find(
+        (item: { id: string }) => item.id === saved.id
+      ).imageUrl,
+      '/original.png'
+    );
+    assert.doesNotMatch(JSON.stringify(exportedWishlist), /private/i);
+    assert.equal((await removeFromWishlistAction([withdrawn])).success, true);
+    assert.equal((await toggleWishlistAction(withdrawn)).success, false);
+    assert.equal((await getUserWishlist()).length, 1);
+    await update(sale, { eligibilityStatus: 'APPROVED' });
+    console.log(
+      '✓ Wishlist reads and export keep buyer snapshots and legacy placeholders'
+    );
     const localizedConflict = await checkout(itemIds, 'en');
     assert.equal(localizedConflict.status, 409);
     const localizedBody = await localizedConflict.json();
@@ -226,7 +295,7 @@ async function run() {
     await update(sale, { stock: 4 });
     const order = await (await checkout([other.id])).json();
     console.log(
-      '✓ Stale selections return exactly the affected cart IDs and require a new selection'
+      '✓ Explicit selections and legacy full-cart checkout reject unavailable lines without creating an order'
     );
     assert.equal(order.totalToman, 2400);
     const placed = await prisma.event.findFirstOrThrow({
@@ -303,7 +372,12 @@ async function run() {
     );
     try {
       await entered.promise;
-      await update(sale, { title: 'PRIVATE', eligibilityStatus: 'REVIEW' });
+      await update(sale, {
+        title: 'PRIVATE',
+        description: 'PRIVATE description',
+        eligibilityStatus: 'REVIEW',
+        images: { create: { url: '/private-order.png', sortOrder: -1 } },
+      });
       const second = await initiate();
       assert.equal(second.status, 409);
       const body = await second.json();
@@ -330,23 +404,46 @@ async function run() {
       where: { productId_locale: { productId: sale, locale: 'en' } },
       data: { title: 'PRIVATE translation' },
     });
-    for (const [locale, expected] of [
-      ['en', 'English ' + sale],
-      ['fa', 'Original ' + sale],
-    ]) {
+    const readReceipt = async (locale: string) => {
       const response = await receipt(
         new NextRequest(
           `http://127.0.0.1/api/orders/${order.id}?locale=${locale}`
         ),
-        {
-          params: Promise.resolve({ id: order.id }),
-        }
+        { params: Promise.resolve({ id: order.id }) }
       );
       assert.equal(response.status, 200);
-      const body = await response.json();
-      assert.equal(body.items[0].product.title, expected);
-      assert.doesNotMatch(JSON.stringify(body), /PRIVATE/);
+      return response.json();
+    };
+    for (const [locale, expected] of [
+      ['en', 'English ' + sale],
+      ['fa', 'Original ' + sale],
+    ]) {
+      const body = await readReceipt(locale);
+      assert.deepEqual(body.items[0].product, {
+        id: sale,
+        title: expected,
+        images: [{ url: '/original.png', alt: null }],
+        unavailable: true,
+      });
+      assert.doesNotMatch(JSON.stringify(body), /private/i);
     }
+    await prisma.orderItem.updateMany({
+      where: { orderId: order.id },
+      data: {
+        snapshotTitle: null,
+        snapshotTitleEn: null,
+        snapshotImageUrl: null,
+      },
+    });
+    assert.deepEqual((await readReceipt('en')).items[0].product, {
+      id: sale,
+      title: '—',
+      images: [],
+      unavailable: true,
+    });
+    console.log(
+      '✓ Withdrawn order items use only their recorded titles and cover'
+    );
     assert.equal(restored.imageUrl, '/original.png');
     // No second request is needed to prevent a stale preflight from
     // starting a payment. Change the listing just before the insert.
