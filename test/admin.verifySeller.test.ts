@@ -33,6 +33,7 @@ async function checkVerification(
     'app/api/admin/sellers/verify/route.ts',
     {
       'next/server': { NextResponse },
+      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/auth': { auth: async () => ({ user: { email: admin } }) },
       '@/lib/prisma': {
         prisma: {

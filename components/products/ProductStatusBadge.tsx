@@ -419,6 +419,12 @@ export function ProductStatusBadge({
                   )}
                 </div>
 
+                {currentProduct.eligibilityStatus === 'REVIEW' && (
+                  <p className="text-sm text-center text-muted-foreground">
+                    {t('manualReviewDescription')}
+                  </p>
+                )}
+
                 {/* Progress Bar for PENDING */}
                 {currentProduct.eligibilityStatus === 'PENDING' &&
                 progress &&

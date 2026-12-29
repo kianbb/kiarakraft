@@ -87,6 +87,7 @@ async function main() {
         'identity-fingerprint',
         'rate-limit-privacy',
         'seller-documents',
+        'jobs',
       ]) {
         await run(
           process.execPath,

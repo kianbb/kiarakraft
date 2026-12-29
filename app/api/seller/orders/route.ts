@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -6,6 +7,7 @@ import { sellerOrderSelect, toSellerOrder } from '@/lib/order-read';
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

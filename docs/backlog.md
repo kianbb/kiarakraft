@@ -7,3 +7,11 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Home: the featured category image is broken and shows its alt text. Source: audit screenshots, PR #348.
 - Desktop navigation: no gap between the logo and "Home". Source: audit screenshots, PR #348.
 - Persian pages show the footer address ("Tehran, Iran") in English. Source: audit screenshots, PR #348.
+
+## Background jobs (from Codex review of PR #347)
+
+- Production job tick: the GitHub Actions `jobs-tick` workflow needs approved machine access through Vercel deployment protection, and should require a 2xx response. Schedule with the production deployment.
+- Review approval notifications: approve, reject and re-approve before the worker runs sends two approval notices. Add an approval version to the payload or cancel superseded jobs.
+- Translation allowance: a listing longer than a whole day's character allowance is deferred every day. Treat it as a terminal outcome or split it.
+- Staging: payment, fulfilment and review notifications are enqueued but never drained there. Skip enqueueing in staging or record them as simulated.
+- Legacy English copy: translations written by the 2025 backfill have no `sourceHash`, so they are preserved and can go stale after a seller edits the Persian text. Mark them stale on source edits without deleting possible seller originals; handle with the Phase 4 catalog migration. Source: serious-only Codex review of PR #347 (classed P2).

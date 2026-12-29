@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict';
+import {
+  isStagingDeployment,
+  type DeploymentEnvironment,
+} from '../lib/deployment-policy';
+import * as policy from '../lib/jobs/policy';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as jsxRuntime from 'react/jsx-runtime';
+import { z } from 'zod';
+import en from '../locales/en.json';
+import fa from '../locales/fa.json';
 import crypto from 'node:crypto';
 import * as productInput from '../lib/product-input';
 import * as sanitization from '../lib/input-sanitization';
@@ -44,14 +54,20 @@ type Handler = (
   context?: { params: Promise<{ id: string }> }
 ) => Promise<ResponseValue>;
 
-function harness(mode: 'create' | 'update') {
+function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
   const state = {
     writes: [] as Array<Record<string, unknown>>,
     imageWrites: [] as unknown[],
     productReads: 0,
     categoryReads: 0,
     jobs: 0,
+    scheduled: 0,
+    committed: false,
     providers: 0,
+    operations: [] as string[],
+    invalidations: 0,
+    needsTranslation: undefined as boolean | undefined,
+    wakes: 0,
   };
   const product = {
     id: 'synthetic-product',
@@ -62,6 +78,38 @@ function harness(mode: 'create' | 'update') {
     images: [],
   };
   const prisma = {
+    async $transaction(operation: (tx: unknown) => Promise<unknown>) {
+      const result = await operation(this);
+      state.committed = true;
+      return result;
+    },
+    async $queryRaw(sql: TemplateStringsArray, ...values: string[]) {
+      assert.match(
+        sql.join('?'),
+        /FROM "Product"\s+WHERE "id" = \? AND "sellerId" = \? FOR UPDATE/
+      );
+      assert.deepEqual(values, [product.id, 'synthetic-seller']);
+      state.operations.push('lock');
+      return [product];
+    },
+    cartItem: { deleteMany: async () => state.operations.push('cart') },
+    wishlistItem: { deleteMany: async () => state.operations.push('wishlist') },
+    review: { deleteMany: async () => state.operations.push('reviews') },
+    productEnhancementSuggestion: { deleteMany: async () => ({ count: 0 }) },
+    productTranslation: {
+      findUnique: async () => ({ id: 'existing-english-copy' }),
+      deleteMany: async ({ where }: { where: { locale?: string } }) => {
+        state.operations.push('translations');
+        if (!where.locale) return { count: 1 };
+        state.invalidations++;
+        assert.deepEqual(JSON.parse(JSON.stringify(where)), {
+          productId: product.id,
+          locale: 'en',
+          sourceHash: { not: null, notIn: ['synthetic'] },
+        });
+        return { count: 0 };
+      },
+    },
     user: {
       findUnique: async () => ({
         id: 'synthetic-user',
@@ -75,11 +123,12 @@ function harness(mode: 'create' | 'update') {
       },
     },
     product: {
+      delete: async () => state.operations.push('delete'),
       create: async ({ data }: { data: Record<string, unknown> }) => {
         state.writes.push(data);
         return { ...product, ...data };
       },
-      findUnique: async () => {
+      findUniqueOrThrow: async () => {
         state.productReads++;
         return product;
       },
@@ -88,10 +137,6 @@ function harness(mode: 'create' | 'update') {
         return product;
       },
       update: async ({ data }: { data: Record<string, unknown> }) => {
-        // Keep scheduled background processing paused at its first fake write;
-        // provider behavior is deliberately outside this input-boundary test.
-        if (Object.keys(data).length === 1 && 'eligibilityReasons' in data)
-          return new Promise(() => {});
         state.writes.push(data);
         return {
           ...product,
@@ -102,6 +147,7 @@ function harness(mode: 'create' | 'update') {
       },
     },
     listingImage: {
+      deleteMany: async () => state.operations.push('images'),
       createMany: async ({ data }: { data: unknown }) => {
         state.imageWrites.push(data);
       },
@@ -113,6 +159,10 @@ function harness(mode: 'create' | 'update') {
   };
   const passthrough = (handler: Handler) => handler;
   const dependencies = {
+    '@/lib/jobs/policy': policy,
+    '@/lib/deployment-policy': {
+      isStagingDeployment: () => isStagingDeployment(env),
+    },
     'next/server': {
       NextResponse: {
         json: (
@@ -151,13 +201,30 @@ function harness(mode: 'create' | 'update') {
     '@/lib/progress-messages': {
       getBilingualProgress: () => 'Synthetic processing status',
     },
-    '@vercel/functions': {
-      waitUntil: (_promise: Promise<unknown>) => {
+    '@/lib/jobs/schedule': {
+      scheduleDueJobs() {
+        state.wakes++;
+      },
+      scheduleJobs() {
+        assert.ok(state.committed);
+        state.scheduled++;
+      },
+    },
+    '@/lib/jobs/product-enqueue': {
+      productSourceHash: () => 'synthetic',
+      enqueueProductJobs: async (
+        tx: unknown,
+        _product: unknown,
+        _useAI: boolean,
+        needsTranslation: boolean
+      ) => {
+        state.needsTranslation = needsTranslation;
+        assert.equal(tx, prisma);
         state.jobs++;
       },
     },
   };
-  const route = loadRoute<{ POST: Handler; PUT: Handler }>(
+  const route = loadRoute<{ POST: Handler; PUT: Handler; DELETE: Handler }>(
     mode === 'create'
       ? 'app/api/seller/products/route.ts'
       : 'app/api/seller/products/[id]/route.ts',
@@ -165,6 +232,10 @@ function harness(mode: 'create' | 'update') {
   );
   return {
     state,
+    remove: () =>
+      route.DELETE(new Request('http://localhost', { method: 'DELETE' }), {
+        params: Promise.resolve({ id: product.id }),
+      }),
     async invoke(
       body: unknown,
       options: {
@@ -226,11 +297,109 @@ async function rejected(
     0,
     'invalid input must be rejected before category lookup'
   );
+  assert.equal(test.state.scheduled, 0);
   assert.equal(test.state.jobs, 0, 'invalid input must not schedule AI work');
   assert.equal(test.state.providers, 0);
 }
 
+function checkSellerForms() {
+  for (const [locale, messages] of Object.entries({ en, fa })) {
+    // The Playwright branch looks up this older key by accessible name.
+    assert.equal(
+      messages.seller.createProductNoAI,
+      messages.seller.createProduct
+    );
+    for (const [path, label] of [
+      ['new', messages.seller.createProduct],
+      ['[id]/edit', messages.seller.updateProduct],
+    ] as const) {
+      const noop = () => null;
+      const page = loadRoute<{ default: () => React.ReactElement }>(
+        'app/[locale]/seller/products/' + path + '/page.tsx',
+        {
+          'react/jsx-runtime': jsxRuntime,
+          react: {
+            useState: (value: unknown) => [
+              value === true ? false : (value ?? { id: 'listing' }),
+              noop,
+            ],
+            useEffect: noop,
+            useCallback: (fn: unknown) => fn,
+          },
+          'next-auth/react': {
+            useSession: () => ({
+              data: { user: { role: 'SELLER' } },
+              status: 'authenticated',
+            }),
+          },
+          'next-intl': {
+            useLocale: () => locale,
+            useTranslations: (name: 'seller' | 'categories') => (key: string) =>
+              (messages[name] as Record<string, unknown>)[key],
+          },
+          'next/navigation': {
+            useRouter: noop,
+            useParams: () => ({ id: 'listing' }),
+          },
+          'react-hook-form': {
+            useForm: () => ({
+              register: noop,
+              handleSubmit: noop,
+              formState: { errors: {} },
+            }),
+          },
+          '@hookform/resolvers/zod': { zodResolver: noop },
+          zod: { z },
+          'next/link': 'a',
+          '@/components/ui/button': { Button: 'button' },
+          '@/components/ui/input': { Input: 'input' },
+          '@/components/ui/label': { Label: 'label' },
+          '@/components/ui/select': {
+            Select: noop,
+            SelectItem: noop,
+            SelectTrigger: noop,
+            SelectValue: noop,
+            SelectContent: noop,
+          },
+          '@/components/ui/image-upload': { ImageUpload: noop },
+          '@/components/seller/ImageUploadManager': noop,
+          'lucide-react': { ArrowLeft: noop, Package: noop, Edit: noop },
+        }
+      );
+      const html = renderToStaticMarkup(page.default());
+      const actions = [
+        ...html.matchAll(/<button[^>]*type="submit"[^>]*>([^<]*)<\/button>/g),
+      ];
+      assert.deepEqual(
+        actions.map(match => match[1]),
+        [label]
+      );
+      assert.doesNotMatch(html, /with(?:out)? AI|هوش مصنوعی/);
+    }
+  }
+}
+
 async function run() {
+  checkSellerForms();
+  for (const env of [
+    { KK_DEPLOYMENT_MODE: 'staging', VERCEL_ENV: 'production' },
+    { VERCEL_ENV: 'preview' },
+  ]) {
+    for (const mode of ['create', 'update'] as const) {
+      const staged = harness(mode, env);
+      const response = await staged.invoke(
+        mode === 'create' ? createBody : updateBody
+      );
+      assert.equal(response.status, 200);
+      assert.equal(staged.state.writes[0].eligibilityStatus, 'REVIEW');
+      assert.equal(
+        staged.state.writes[0].eligibilityReasons,
+        policy.MANUAL_REVIEW
+      );
+      assert.equal(staged.state.jobs, 0);
+      assert.equal(staged.state.scheduled, 0);
+    }
+  }
   for (const mode of ['create', 'update'] as const) {
     const base = mode === 'create' ? createBody : updateBody;
     const priceKey = mode === 'create' ? 'price' : 'priceToman';
@@ -309,6 +478,7 @@ async function run() {
       assert.equal(response.status, 200);
       assert.equal(test.state.writes[0].priceToman, value);
       assert.equal(test.state.writes[0].stock, value);
+      assert.equal(test.state.scheduled, 1);
       assert.equal(
         test.state.jobs,
         1,
@@ -327,6 +497,33 @@ async function run() {
       'one-character craft names remain compatible with the existing form'
     );
   }
+  for (const patch of [{ stock: 4 }, { ...updateBody, priceToman: 1 }]) {
+    const edit = harness('update');
+    assert.equal((await edit.invoke(patch)).status, 200);
+    assert.equal(edit.state.invalidations, 0);
+    assert.equal(edit.state.needsTranslation, false);
+    assert.equal(edit.state.wakes, 1);
+  }
+  for (const patch of [
+    { title: 'New title' },
+    { description: 'Changed description' },
+  ]) {
+    const edit = harness('update');
+    assert.equal((await edit.invoke(patch)).status, 200);
+    assert.equal(edit.state.invalidations, 1);
+    assert.equal(edit.state.needsTranslation, false);
+  }
+  const deletion = harness('update');
+  assert.equal((await deletion.remove()).status, 200);
+  assert.deepEqual(deletion.state.operations, [
+    'lock',
+    'cart',
+    'wishlist',
+    'reviews',
+    'translations',
+    'images',
+    'delete',
+  ]);
   for (const images of [
     Array(11).fill(createBody.images[0]),
     [{ url: 'javascript:alert(1)' }],

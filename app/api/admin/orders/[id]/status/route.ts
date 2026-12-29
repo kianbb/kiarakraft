@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -9,7 +10,6 @@ import {
   type AdminAction,
 } from '@/lib/orderStatus';
 import * as Sentry from '@sentry/nextjs';
-import { sendFulfillmentNotification } from '@/lib/notifications';
 import { FulfillmentConflict, updateOrderFulfillment } from '@/lib/fulfillment';
 
 // Admin can set status to SHIPPED, DELIVERED, or CANCELED, with guards
@@ -22,6 +22,7 @@ export const PATCH = withRateLimit(
     const params = await routeParams;
     try {
       const session = await auth();
+      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
       if (!session?.user?.email || session.user.role !== 'ADMIN') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
@@ -64,13 +65,6 @@ export const PATCH = withRateLimit(
         nextStatus,
         'ADMIN'
       );
-      if (updated.notification) {
-        sendFulfillmentNotification(
-          updated.order,
-          updated.notification,
-          updated.shipment?.trackingNo
-        );
-      }
 
       return NextResponse.json({
         ...updated.order,

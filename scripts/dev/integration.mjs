@@ -33,6 +33,7 @@ try {
     'ai-budget',
     'identity-fingerprint',
     'seller-documents',
+    'jobs',
   ]) {
     await run(
       process.execPath,

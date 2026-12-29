@@ -43,6 +43,8 @@ export interface EmailOptions {
   html?: string;
   text?: string;
   react?: ReactElement;
+  signal?: AbortSignal;
+  idempotencyKey?: string;
 }
 
 export interface EmailResult {
@@ -58,7 +60,7 @@ export interface EmailResult {
 export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
   try {
     assertProviderAllowed('email');
-    const { to, subject, html, text, react } = options;
+    const { to, subject, html, text, react, signal } = options;
 
     // Convert React component to HTML if provided
     let finalHtml = html;
@@ -72,6 +74,7 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
       throw new Error('Either html, text, or react content must be provided');
     }
 
+    signal?.throwIfAborted();
     // Try Resend first
     if (resend) {
       try {
@@ -96,7 +99,9 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
           } as any; // Resend types are too restrictive for HTML/text mode
 
-          result = await resend.emails.send(emailOptions);
+          result = await resend.emails.send(emailOptions, {
+            idempotencyKey: options.idempotencyKey,
+          });
         }
 
         if (result.error || !result.data?.id) {
@@ -121,6 +126,7 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
       }
     }
 
+    signal?.throwIfAborted();
     // SMTP fallback
     if (smtpTransporter) {
       const result = await smtpTransporter.sendMail({
