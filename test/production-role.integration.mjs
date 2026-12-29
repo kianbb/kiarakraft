@@ -212,6 +212,7 @@ async function verifyJobWriters(guarded) {
         });
         const capture = loadRoute('app/api/admin/payments/mark-paid/route.ts', {
           ...dependencies,
+          '@/lib/json-input': library('json-input'),
           'next/server': { NextResponse: Response },
           '@/lib/auth': { auth: async () => ({ user: { role: 'ADMIN' } }) },
           '@/lib/csrf': { withCSRF: fn => fn },
@@ -230,9 +231,12 @@ async function verifyJobWriters(guarded) {
             },
           },
         });
-        const response = await capture.POST({
-          json: async () => ({ orderId: id }),
-        });
+        const response = await capture.POST(
+          new Request('http://local.invalid', {
+            method: 'POST',
+            body: JSON.stringify({ orderId: id }),
+          })
+        );
         assert.equal(response.status, 200);
         assert.equal(
           (await tx.payment.findUniqueOrThrow({ where: { orderId: id } }))

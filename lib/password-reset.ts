@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { INVALID_JSON, JsonInputError, readJsonBody } from './json-input';
 
 type ResetDatabase = Pick<PrismaClient, '$transaction' | 'passwordResetToken'>;
 const TOKEN_PATTERN = /^v1\.(0|[1-9]\d{0,15})\.([A-Za-z0-9_-]{43})$/;
@@ -12,9 +13,7 @@ export function withinBcryptLimit(value: string): boolean {
 
 export class ResetInputError extends Error {
   constructor(public readonly status: 400 | 413) {
-    super(
-      status === 413 ? 'Request body is too large' : 'Invalid request data'
-    );
+    super(status === 413 ? 'Request body is too large' : INVALID_JSON);
   }
 }
 
@@ -22,30 +21,13 @@ export class ResetInputError extends Error {
 export async function readResetBody(request: Request): Promise<unknown> {
   const declaredSize = Number(request.headers.get('content-length'));
   if (declaredSize > MAX_RESET_BODY_BYTES) throw new ResetInputError(413);
-  if (!request.body) throw new ResetInputError(400);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      size += chunk.value.byteLength;
-      if (size > MAX_RESET_BODY_BYTES) {
-        // Cancellation belongs to an untrusted stream and can remain pending.
-        void reader.cancel().catch(() => {});
-        throw new ResetInputError(413);
-      }
-      chunks.push(chunk.value);
-    }
-    return JSON.parse(
-      new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
-    );
+    return await readJsonBody(request, MAX_RESET_BODY_BYTES);
   } catch (error) {
-    if (error instanceof ResetInputError) throw error;
-    throw new ResetInputError(400);
-  } finally {
-    reader.releaseLock();
+    if (error instanceof JsonInputError) {
+      throw new ResetInputError(error.status === 413 ? 413 : 400);
+    }
+    throw error;
   }
 }
 

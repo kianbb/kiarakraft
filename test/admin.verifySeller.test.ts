@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import type { ReactElement } from 'react';
@@ -32,6 +33,7 @@ async function checkVerification(
   const route = loadRoute<{ POST: Handler }>(
     'app/api/admin/sellers/verify/route.ts',
     {
+      '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/log': { log: { info: capture } },

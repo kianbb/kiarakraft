@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { sendEmail } from '@/lib/email';
@@ -59,9 +60,11 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { email } = await request.json();
+    const json = await readJsonObject(request);
+    if (!json.ok) return json.response;
+    const { email } = json.data;
 
-    if (!email) {
+    if (typeof email !== 'string' || !email) {
       return NextResponse.json({ error: 'Email required' }, { status: 400 });
     }
 

@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -30,7 +31,9 @@ export const POST = withRateLimit(
         );
       }
 
-      const body = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
       const { sellerId, action, notes } = body;
 
       // Validate input
@@ -41,7 +44,7 @@ export const POST = withRateLimit(
         );
       }
 
-      if (!action || !['verify', 'reject'].includes(action)) {
+      if (action !== 'verify' && action !== 'reject') {
         return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
       }
 

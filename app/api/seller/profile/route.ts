@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -81,7 +82,9 @@ export const PUT = withRateLimit(
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
-      const body = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
 
       // V3-S1: Server-side validation (handle required pattern if provided)
       const schema = z.object({

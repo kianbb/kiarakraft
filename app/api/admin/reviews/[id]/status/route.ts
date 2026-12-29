@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -22,10 +23,12 @@ export const PATCH = withRateLimit(
       }
 
       const { id } = params;
-      const body = await request.json().catch(() => ({}));
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
       const { status } = body;
 
-      if (!status || !['APPROVED', 'REJECTED'].includes(status)) {
+      if (status !== 'APPROVED' && status !== 'REJECTED') {
         return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
       }
 

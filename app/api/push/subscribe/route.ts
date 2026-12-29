@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -31,7 +32,9 @@ const subscribe = withRateLimit(
         );
       }
 
-      const body = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
       const { endpoint, keys } = subscriptionSchema.parse(body);
 
       // Upsert subscription (update if exists, create if new)

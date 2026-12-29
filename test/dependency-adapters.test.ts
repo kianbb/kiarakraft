@@ -8,13 +8,127 @@ import { render } from '@react-email/render';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { createElement } from 'react';
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
 import * as telemetryPolicy from '../lib/telemetry-policy';
+import * as jsonInput from '../lib/json-input';
 import { isStagingDeployment } from '../lib/deployment-policy';
 import { loadRoute } from './helpers/load-route';
 
 type TelemetryEnvelope = Parameters<
   ReturnType<typeof Sentry.createTransport>['send']
 >[0];
+
+const syntheticStreet = 'Test Street 42';
+
+function malformedAddressRequest() {
+  return new NextRequest('http://local.invalid/api/addresses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: syntheticStreet,
+  });
+}
+
+async function parserException() {
+  const error: unknown = await malformedAddressRequest()
+    .json()
+    .catch((error: unknown) => error);
+  assert.ok(error instanceof SyntaxError);
+  assert.ok(error.message.includes(syntheticStreet));
+  return error;
+}
+
+async function testMalformedAddress() {
+  const logs: string[] = [];
+  const options = {
+    console: { ...console, error: (line: string) => logs.push(line) },
+  };
+  const { POST } = loadRoute<typeof import('../app/api/addresses/route')>(
+    'app/api/addresses/route.ts',
+    {
+      'next/server': { NextResponse: Response },
+      '@/lib/json-input': jsonInput,
+      '@/lib/auth': { auth: async () => ({ user: { id: 'synthetic-user' } }) },
+      '@/lib/csrf': { withCSRF: (handler: unknown) => handler },
+      '@/lib/db': { prisma: {} },
+      zod: { z },
+    },
+    options
+  );
+  const response = await POST(malformedAddressRequest());
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'INVALID_JSON' });
+  assert.equal(logs.join(''), '');
+  await assert.rejects(
+    jsonInput.readJsonInput(malformedAddressRequest(), z.object({}), 1024),
+    { message: 'INVALID_JSON', status: 400 }
+  );
+
+  const { log } = loadRoute<typeof import('../lib/log')>(
+    'lib/log.ts',
+    { './telemetry-policy': telemetryPolicy },
+    options
+  );
+  const parseError = await parserException();
+  log.error('body_read_failed', {
+    error: parseError,
+    genericSyntaxError: new SyntaxError(syntheticStreet),
+    driverError: {
+      type: 'entity.parse.failed',
+      message: syntheticStreet,
+      stack: syntheticStreet,
+    },
+    wrappedMessage: parseError.message,
+  });
+  assert.equal(logs.length, 1);
+  assert.ok(!logs[0].includes(syntheticStreet));
+  const fixedError = {
+    name: 'SyntaxError',
+    message: 'Syntax error details omitted',
+  };
+  assert.deepEqual(JSON.parse(logs[0]).fields, {
+    error: fixedError,
+    genericSyntaxError: fixedError,
+    driverError: fixedError,
+    wrappedMessage: fixedError.message,
+  });
+}
+
+async function testAuthJsonBoundary() {
+  const delegated: NextRequest[] = [];
+  const { POST } = loadRoute<
+    typeof import('../app/api/auth/[...nextauth]/route')
+  >('app/api/auth/[...nextauth]/route.ts', {
+    '@/lib/json-input': jsonInput,
+    '@/lib/auth': {
+      handlers: {
+        POST: async (request: NextRequest) => {
+          delegated.push(request);
+          return new Response(await request.text());
+        },
+      },
+    },
+  });
+  const request = (contentType: string, body: string) =>
+    new NextRequest('http://local.invalid/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': contentType },
+      body,
+    });
+  const rejected = await POST(request('application/json', syntheticStreet));
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(await rejected.json(), { error: 'INVALID_JSON' });
+  assert.equal(delegated.length, 0);
+
+  for (const [type, body] of [
+    ['application/json', '{"data":{"sample":true}}'],
+    ['application/x-www-form-urlencoded', 'sample=true'],
+  ]) {
+    const original = request(type, body);
+    assert.equal(await (await POST(original)).text(), body);
+    assert.equal(delegated.at(-1), original);
+  }
+}
 
 function testRedaction() {
   const phones = [
@@ -213,6 +327,8 @@ async function testRequestHook() {
 }
 
 async function run() {
+  await testMalformedAddress();
+  await testAuthJsonBoundary();
   testRedaction();
   testClientBoundaries();
   await testRequestHook();
@@ -411,13 +527,18 @@ async function run() {
           },
         },
       });
+      const parseError = await parserException();
+      Sentry.captureException(parseError);
+      Sentry.captureEvent({
+        exception: { values: [{ type: 'Error', value: parseError.message }] },
+      });
       assert.equal(await Sentry.flush(2000), true);
       await Sentry.close(2000);
     }
     assert.equal(
       captured.length,
-      6,
-      'Each runtime config must emit a scrubbed error and transaction'
+      12,
+      'Each runtime config must emit scrubbed errors and a transaction'
     );
     const transactions = captured
       .flatMap<TelemetryEnvelope[1][number]>(([, items]) => items)
@@ -430,6 +551,12 @@ async function run() {
     assert.ok(payload.includes('Synthetic operational error'));
     assert.ok(payload.includes('Breadcrumb for [redacted email]'));
     assert.ok(!payload.includes('buyer@example.invalid'));
+    assert.ok(!payload.includes(syntheticStreet));
+    const parserValues = captured
+      .flatMap<TelemetryEnvelope[1][number]>(([, items]) => items)
+      .flatMap(([, item]) => (item as Sentry.Event).exception?.values ?? [])
+      .filter(exception => exception.value === 'Syntax error details omitted');
+    assert.equal(parserValues.length, 6);
     assert.ok(
       !payload.includes('private-sentinel'),
       'Unrestricted context and reset URLs must not reach the transport'

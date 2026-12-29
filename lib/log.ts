@@ -1,4 +1,8 @@
-import { redactTelemetryText } from './telemetry-policy';
+import {
+  isParserError,
+  redactTelemetryText,
+  syntaxErrorMessage,
+} from './telemetry-policy';
 
 type Level = 'info' | 'warn' | 'error';
 type Fields = Record<string, unknown>;
@@ -19,6 +23,21 @@ function write(level: Level, event: string, fields: Fields = {}) {
     line = JSON.stringify({ ...entry, fields }, (key, value: unknown) => {
       if (privateField.test(key.replace(/[_.-]/g, ''))) return undefined;
       if (typeof value === 'string') return redactTelemetryText(value);
+      if (value && typeof value === 'object') {
+        const error = value as {
+          name?: unknown;
+          type?: unknown;
+          code?: unknown;
+          message?: unknown;
+          value?: unknown;
+        };
+        if (
+          isParserError(error.message ?? error.value, error.name, error.code) ||
+          isParserError(undefined, error.type)
+        ) {
+          return { name: 'SyntaxError', message: syntaxErrorMessage };
+        }
+      }
       if (value instanceof Error)
         return { name: value.name, message: value.message };
       if (typeof value === 'bigint') return String(value);

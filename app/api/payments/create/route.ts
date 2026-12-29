@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma as realPrisma } from '@/lib/prisma';
@@ -52,7 +53,9 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
-      const { orderId: rawOrderId } = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const { orderId: rawOrderId } = json.data;
       const orderId = parseOrderId(rawOrderId);
 
       // Verify order belongs to user and is in PENDING status

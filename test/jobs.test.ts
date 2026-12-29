@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import * as progress from '../lib/progress-messages';
@@ -46,6 +47,7 @@ async function reviewLockOrder() {
     const route = loadRoute<{
       PATCH: (request: Request, ctx: object) => Promise<Response>;
     }>('app/api/admin/reviews/[id]/status/route.ts', {
+      '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
       '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
       '@/lib/auth': {

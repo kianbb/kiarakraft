@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
@@ -180,6 +181,7 @@ function entryPoints(
     };
   }
   const dependencies = {
+    '@/lib/json-input': jsonInput,
     '@/lib/log': { log: { error() {} } },
     'next/server': {
       NextResponse: {

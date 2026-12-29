@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -28,7 +29,9 @@ export const POST = withRateLimit(
   authRateLimit,
   async function (request: NextRequest) {
     try {
-      const body = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
       const {
         email,
         password,

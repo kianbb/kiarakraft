@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -22,7 +23,9 @@ export const POST = withCSRF(async function (request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
+    const json = await readJsonObject(request);
+    if (!json.ok) return json.response;
+    const body = json.data;
     const validation = accountDeletionSchema.safeParse(body);
 
     if (!validation.success) {

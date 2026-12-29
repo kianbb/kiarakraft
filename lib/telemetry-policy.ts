@@ -32,12 +32,31 @@ const urlSuffix =
   /((?:[a-z][a-z\d+.-]*:\/\/|\/)[^\s?"'<>`#]*)[?#][^\s"'<>`]*/gi;
 const bearer = /\bBearer[ \t]+[\w.~+/=-]+/gi;
 const credential = /\b(?:sk-(?:proj-)?|re_)[a-z\d_-]{8,}\b/gi;
+export const syntaxErrorMessage = 'Syntax error details omitted';
+const parserErrorType =
+  /^(?:SyntaxError|JSON(?:Parse|Syntax)?Error|entity\.parse\.failed)$/i;
+const parserErrorCode = /^(?:ERR_JSON_PARSE|EJSONPARSE|INVALID_JSON)$/i;
+const parserErrorText =
+  /^\s*(?:Uncaught\s+)?SyntaxError\b\s*:|\b(?:JSON\.parse\s*:|JSON parse error\b|(?:failed|unable) to parse JSON\b|not valid JSON\b|Unexpected end of JSON input\b|(?:Unexpected|Expected|Unterminated|Bad|No number)[^\r\n]*\bin JSON at position \d)/i;
+
+export function isParserError(
+  message: unknown,
+  type?: unknown,
+  code?: unknown
+): boolean {
+  return (
+    (typeof type === 'string' && parserErrorType.test(type)) ||
+    (typeof code === 'string' && parserErrorCode.test(code)) ||
+    (typeof message === 'string' && parserErrorText.test(message))
+  );
+}
 
 export function redactTelemetryText(value: string): string;
 export function redactTelemetryText(
   value: string | undefined
 ): string | undefined;
 export function redactTelemetryText(value: string | undefined) {
+  if (isParserError(value)) return syntaxErrorMessage;
   return value
     ?.replace(urlSuffix, '$1')
     .replace(bearer, 'Bearer [redacted]')
@@ -108,7 +127,9 @@ export function redactTelemetryEvent<T extends Event>(event: T): T {
     event.logentry = { message: redactTelemetryText(event.logentry.message) };
   }
   for (const exception of event.exception?.values ?? []) {
-    exception.value = redactTelemetryText(exception.value);
+    exception.value = isParserError(exception.value, exception.type)
+      ? syntaxErrorMessage
+      : redactTelemetryText(exception.value);
     exception.type = redactTelemetryText(exception.type);
     if (exception.mechanism) delete exception.mechanism.data;
   }

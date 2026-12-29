@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import {
   ImageOrderError,
@@ -174,7 +175,9 @@ export const PATCH = withRateLimit(
         );
       }
 
-      const body = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
       await reorderProductImages(
         prisma,
         productId,
