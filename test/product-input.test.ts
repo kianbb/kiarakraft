@@ -105,9 +105,9 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
         assert.deepEqual(JSON.parse(JSON.stringify(where)), {
           productId: product.id,
           locale: 'en',
-          OR: [{ sourceHash: null }, { sourceHash: { not: 'synthetic' } }],
+          sourceHash: { not: null, notIn: ['synthetic'] },
         });
-        return { count: 1 };
+        return { count: 0 };
       },
     },
     user: {
@@ -511,7 +511,7 @@ async function run() {
     const edit = harness('update');
     assert.equal((await edit.invoke(patch)).status, 200);
     assert.equal(edit.state.invalidations, 1);
-    assert.equal(edit.state.needsTranslation, true);
+    assert.equal(edit.state.needsTranslation, false);
   }
   const deletion = harness('update');
   assert.equal((await deletion.remove()).status, 200);

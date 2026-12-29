@@ -24,7 +24,7 @@ function currentProduct(id: string, revision: number) {
 
 function withCurrentProduct(
   product: { id: string; revision: number },
-  write: (tx: Prisma.TransactionClient) => Promise<void>,
+  write: NonNullable<JobResult['commit']>,
   result: JobResult = {}
 ): JobResult {
   return {
@@ -36,7 +36,7 @@ function withCurrentProduct(
           AND "revision" = ${product.revision} FOR UPDATE
       `;
       if (!current) return 'superseded';
-      await write(tx);
+      return write(tx);
     },
   };
 }
@@ -71,6 +71,16 @@ export const translateProduct: JobHandlers['PRODUCT_TRANSLATION'] = async (
 ) => {
   const product = await currentProduct(productId, sourceRevision);
   if (!product) return { note: 'superseded' };
+  const sourceHash = productSourceHash(product);
+  const existing = await prisma.productTranslation.findUnique({
+    where: { productId_locale: { productId, locale: 'en' } },
+    select: { id: true, sourceHash: true },
+  });
+  if (
+    existing &&
+    (existing.sourceHash === null || existing.sourceHash === sourceHash)
+  )
+    return { note: 'superseded' };
   const { translateProductForJob } = await import('@/lib/translator');
   let translated;
   try {
@@ -82,19 +92,22 @@ export const translateProduct: JobHandlers['PRODUCT_TRANSLATION'] = async (
     throw new JobProviderFailure('translation');
   }
   const { title, description } = translated;
-  const content = {
-    title,
-    description,
-    sourceHash: productSourceHash(product),
-  };
+  const content = { title, description, sourceHash };
   return withCurrentProduct(
     product,
     async tx => {
-      await tx.productTranslation.upsert({
-        where: { productId_locale: { productId, locale: 'en' } },
-        create: { productId, locale: 'en', ...content },
-        update: content,
-      });
+      // English copy can change independently during the provider call.
+      // Replace only the generated row we read, or insert into an empty slot.
+      const written = existing
+        ? await tx.productTranslation.updateMany({
+            where: { id: existing.id, sourceHash: existing.sourceHash },
+            data: content,
+          })
+        : await tx.productTranslation.createMany({
+            data: [{ productId, locale: 'en', ...content }],
+            skipDuplicates: true,
+          });
+      if (!written.count) return 'superseded';
     },
     { afterCommit: () => revalidateProduct(productId) }
   );

@@ -578,23 +578,95 @@ async function run() {
       assert.equal(response.status, 200);
     };
     const english = { productId_locale: { productId, locale: 'en' } };
-    await prisma.productTranslation.update({
-      where: english,
-      data: { title: 'Preserved copy', sourceHash: null },
-    });
-    await edit({ stock: 5 });
-    assert.equal((await runJobs(options)).claimed, 1);
-    assert.equal(
-      (await prisma.productTranslation.findUniqueOrThrow({ where: english }))
-        .title,
-      'Preserved copy'
-    );
+    const readEnglish = () =>
+      prisma.productTranslation.findUniqueOrThrow({ where: english });
+    // Only a generated translation is invalidated by a source edit.
     await edit({ description: 'Updated text' });
     assert.equal(
       await prisma.productTranslation.findUnique({ where: english }),
       null
     );
-    assert.equal((await runJobs(options)).claimed, 2);
+    assert.equal((await runJobs(options)).succeeded, 2);
+    assert.equal(
+      (await readEnglish()).sourceHash,
+      productJobs.productSourceHash(await readProduct())
+    );
+
+    const sellerCopy = {
+      title: 'Hand-thrown bowl',
+      description: 'I made this bowl on my wheel.',
+      sourceHash: null,
+    };
+    // A seller may supply copy after the provider call starts, whether the
+    // worker originally saw an empty slot or a stale generated translation.
+    for (const previousHash of ['stale', null]) {
+      if (previousHash) {
+        await prisma.productTranslation.update({
+          where: english,
+          data: { sourceHash: previousHash },
+        });
+      } else {
+        await prisma.productTranslation.delete({ where: english });
+      }
+      const key = prefix + '-race-' + previousHash;
+      await enqueue(
+        'PRODUCT_TRANSLATION',
+        { productId },
+        {
+          dedupeKey: key,
+          sourceRevision: (await readProduct()).revision,
+        }
+      );
+      let authored: Awaited<ReturnType<typeof readEnglish>> | undefined;
+      const race = await runJobs(options, {
+        handlers: {
+          ...handlers,
+          async PRODUCT_TRANSLATION(payload, context) {
+            const result = await handlers.PRODUCT_TRANSLATION(payload, context);
+            assert.ok(result.commit);
+            authored = await prisma.productTranslation.upsert({
+              where: english,
+              create: { productId, locale: 'en', ...sellerCopy },
+              update: sellerCopy,
+            });
+            return result;
+          },
+        },
+      });
+      assert.equal(race.succeeded, 1);
+      assert.equal((await read(key)).note, 'superseded');
+      assert.deepEqual(await readEnglish(), authored);
+    }
+
+    const original = await readEnglish();
+    const persianTitle = 'کاسه سفالی دست‌ساز';
+    for (const patch of [
+      { stock: 5 },
+      { title: persianTitle },
+      { description: 'توضیحات تازه برای کاسه' },
+    ]) {
+      await edit(patch);
+      assert.deepEqual(await readEnglish(), original);
+      assert.equal(
+        (await runJobs(options)).claimed,
+        1,
+        'only assessment is due'
+      );
+      assert.deepEqual(await readEnglish(), original);
+    }
+    // A separately queued translation also respects unversioned copy.
+    const protectedKey = prefix + '-protected';
+    await enqueue(
+      'PRODUCT_TRANSLATION',
+      { productId },
+      {
+        dedupeKey: protectedKey,
+        sourceRevision: (await readProduct()).revision,
+      }
+    );
+    assert.equal((await runJobs(options)).succeeded, 1);
+    assert.equal((await read(protectedKey)).note, 'superseded');
+    assert.deepEqual(await readEnglish(), original);
 
     const lost = prefix + '-lost';
     await fixture(lost);
@@ -617,10 +689,10 @@ async function run() {
     assert.equal(
       (await prisma.product.findUniqueOrThrow({ where: { id: productId } }))
         .title,
-      source.title
+      persianTitle
     );
     console.log(
-      'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, disabled enhancement, invalid payloads, UTC and retention passed'
+      'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, seller copy preservation, disabled enhancement, invalid payloads, UTC and retention passed'
     );
   } finally {
     await prisma.rateLimit.deleteMany({

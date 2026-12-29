@@ -292,8 +292,8 @@ async function generateEmailContent(
                 <p>${isRTL ? `سلام ${sanitizeText(customerName)}،` : `Hello ${sanitizeText(customerName)},`}</p>
                 <p>${
                   isRTL
-                    ? 'پرداخت سفارش شما با موفقیت انجام شد و سفارش شما در حال پردازش است.'
-                    : 'Your payment has been successfully processed and your order is now being prepared.'
+                    ? 'پرداخت سفارش شما با موفقیت انجام شد.'
+                    : 'We received your payment for this order.'
                 }</p>
                 ${
                   data.orderId
@@ -306,11 +306,6 @@ async function generateEmailContent(
                 `
                     : ''
                 }
-                <p>${
-                  isRTL
-                    ? 'بزودی از وضعیت ارسال سفارش شما مطلع خواهید شد.'
-                    : 'You will be notified when your order ships.'
-                }</p>
               </div>
               <div class="footer">
                 <p>${isRTL ? 'با تشکر' : 'Thank you'} | کیارا کرفت - Kiara Kraft</p>
@@ -336,8 +331,8 @@ async function generateEmailContent(
                 <p>${isRTL ? `سلام ${sanitizeText(customerName)}،` : `Hello ${sanitizeText(customerName)},`}</p>
                 <p>${
                   isRTL
-                    ? 'سفارش شما بسته‌بندی شده و به مقصد ارسال گردیده است.'
-                    : 'Your order has been packaged and shipped to your address.'
+                    ? 'سفارش شما به نشانی شما ارسال شد.'
+                    : 'Your order was shipped to your address.'
                 }</p>
                 ${
                   data.orderId || data.trackingNumber
@@ -350,11 +345,6 @@ async function generateEmailContent(
                 `
                     : ''
                 }
-                <p>${
-                  isRTL
-                    ? 'معمولاً ارسال سفارشات ۱ تا ۳ روز کاری طول می‌کشد.'
-                    : 'Orders typically arrive within 1-3 business days.'
-                }</p>
               </div>
               <div class="footer">
                 <p>${isRTL ? 'با تشکر' : 'Thank you'} | کیارا کرفت - Kiara Kraft</p>
@@ -475,8 +465,8 @@ function generatePushContent(notification: NotificationData): {
       return {
         title: isRTL ? '✅ پرداخت تأیید شد' : '✅ Payment Confirmed',
         body: isRTL
-          ? `سفارش ${sanitizeText(data.orderId || '')} پردازش شد`
-          : `Order ${sanitizeText(data.orderId || '')} is being processed`,
+          ? `پرداخت سفارش ${sanitizeText(data.orderId || '')} تأیید شد.`
+          : `Payment for order ${sanitizeText(data.orderId || '')} was confirmed.`,
         icon,
       };
 
@@ -484,8 +474,8 @@ function generatePushContent(notification: NotificationData): {
       return {
         title: isRTL ? '🚚 سفارش ارسال شد' : '🚚 Order Shipped',
         body: isRTL
-          ? `سفارش شما به ${data.trackingNumber ? `کد رهگیری: ${sanitizeText(data.trackingNumber)}` : 'آدرس شما'} ارسال شد`
-          : `Your order has been shipped${data.trackingNumber ? ` (Tracking: ${sanitizeText(data.trackingNumber)})` : ''}`,
+          ? `سفارش شما ارسال شد.${data.trackingNumber ? ` کد رهگیری: ${sanitizeText(data.trackingNumber)}` : ''}`
+          : `Your order was shipped.${data.trackingNumber ? ` Tracking: ${sanitizeText(data.trackingNumber)}` : ''}`,
         icon,
       };
 

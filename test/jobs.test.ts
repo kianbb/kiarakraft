@@ -86,7 +86,7 @@ async function reviewLockOrder() {
 
 async function orderNotifications() {
   let current: object;
-  let sent = 0;
+  const sent: string[] = [];
   const { handlers } = loadRoute<typeof import('../lib/jobs/handlers')>(
     'lib/jobs/handlers.ts',
     {
@@ -112,8 +112,8 @@ async function orderNotifications() {
         },
       },
       '@/lib/notifications': {
-        sendNotification: async () => {
-          sent++;
+        sendNotification: async ({ type }: { type: string }) => {
+          sent.push(type);
           return [{ success: true }];
         },
       },
@@ -123,11 +123,17 @@ async function orderNotifications() {
     ['order_paid', 'PAID', 'PAID', 'PROCESSING', true],
     ['order_paid', 'CANCELED', 'PAID', null, false],
     ['order_paid', 'PAID', 'REFUNDED', null, false],
-    ['order_paid', 'SHIPPED', 'PAID', 'SHIPPED', false],
+    ['order_paid', 'SHIPPED', 'PAID', 'SHIPPED', true],
+    ['order_paid', 'DELIVERED', 'PAID', 'DELIVERED', true],
+    ['order_paid', 'DELIVERED', 'PAID', 'RETURNED', false],
+    ['order_paid', 'SHIPPED', 'REFUNDED', 'SHIPPED', false],
     ['order_shipped', 'SHIPPED', 'PAID', null, true],
-    ['order_shipped', 'DELIVERED', 'PAID', 'DELIVERED', false],
+    ['order_shipped', 'DELIVERED', 'PAID', 'DELIVERED', true],
+    ['order_shipped', 'PAID', 'PAID', 'PROCESSING', false],
+    ['order_shipped', 'SHIPPED', 'PAID', 'PROCESSING', false],
     ['order_shipped', 'SHIPPED', 'PAID', 'RETURNED', false],
     ['order_delivered', 'DELIVERED', 'PAID', 'DELIVERED', true],
+    ['order_delivered', 'SHIPPED', 'PAID', 'SHIPPED', false],
     ['order_delivered', 'DELIVERED', null, 'DELIVERED', false],
   ] as const) {
     current = {
@@ -136,7 +142,7 @@ async function orderNotifications() {
       payment: payment ? { status: payment } : null,
       shipping: shipping ? { status: shipping } : null,
     };
-    const before = sent;
+    const before = sent.length;
     const result = await handlers.NOTIFICATION(
       { event, channel: 'email', orderId: 'order' },
       {
@@ -145,7 +151,7 @@ async function orderNotifications() {
         sourceRevision: null,
       }
     );
-    assert.equal(sent - before, Number(deliver));
+    assert.deepEqual(sent.slice(before), deliver ? [event] : []);
     assert.equal(result.note, deliver ? undefined : 'superseded');
   }
 }

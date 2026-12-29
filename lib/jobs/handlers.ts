@@ -42,16 +42,19 @@ export const handlers: JobHandlers = {
         },
       });
       if (!order) return { note: 'source removed' };
-      const expected = {
-        order_paid: 'PAID',
-        order_shipped: 'SHIPPED',
-        order_delivered: 'DELIVERED',
+      // A later milestone still confirms an earlier one.
+      const validStatuses = {
+        order_paid: ['PAID', 'SHIPPED', 'DELIVERED'],
+        order_shipped: ['SHIPPED', 'DELIVERED'],
+        order_delivered: ['DELIVERED'],
       }[payload.event];
-      const shippingStatus = expected === 'PAID' ? 'PROCESSING' : expected;
       if (
-        order.status !== expected ||
         order.payment?.status !== 'PAID' ||
-        (order.shipping && order.shipping.status !== shippingStatus)
+        !validStatuses.includes(order.status) ||
+        order.shipping?.status === 'RETURNED' ||
+        (payload.event !== 'order_paid' &&
+          order.shipping &&
+          !validStatuses.includes(order.shipping.status))
       )
         return { note: 'superseded' };
       notification = {

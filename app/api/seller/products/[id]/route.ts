@@ -200,19 +200,14 @@ async function handlePUT(
           where: {
             productId,
             locale: 'en',
-            OR: [
-              { sourceHash: null },
-              { sourceHash: { not: productSourceHash(updated) } },
-            ],
+            // Unversioned English may be original seller copy.
+            sourceHash: { not: null, notIn: [productSourceHash(updated)] },
           },
         });
-      // A requeued translation would also overwrite preserved English copy.
-      const needsTranslation =
-        textChanged ||
-        !(await tx.productTranslation.findUnique({
-          where: { productId_locale: { productId, locale: 'en' } },
-          select: { id: true },
-        }));
+      const needsTranslation = !(await tx.productTranslation.findUnique({
+        where: { productId_locale: { productId, locale: 'en' } },
+        select: { id: true },
+      }));
       if (!manualReview)
         await enqueueProductJobs(tx, updated, useAI, needsTranslation);
       return updated;
