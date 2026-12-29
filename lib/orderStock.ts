@@ -1,5 +1,19 @@
-import type { Prisma } from '@prisma/client';
-import { publicProductWhere } from './public-product';
+import type { Prisma, Product } from '@prisma/client';
+import { canPurchase, settlementProductWhere } from './product-moderation';
+
+// A gallery edit must wait until the cart write and product projection finish.
+export async function lockCartProduct(
+  tx: Prisma.TransactionClient,
+  productId: string
+) {
+  const [product] = await tx.$queryRaw<
+    Pick<Product, 'stock' | 'active' | 'isTest' | 'eligibilityStatus'>[]
+  >`
+    SELECT stock, active, "isTest", "eligibilityStatus"
+    FROM "Product" WHERE id = ${productId} FOR SHARE
+  `;
+  return product && canPurchase(product) ? product : null;
+}
 
 type StockTransaction = {
   product: {
@@ -11,15 +25,15 @@ type StockTransaction = {
 };
 
 // Run inside the payment transaction so any unavailable item rolls back the
-// entire capture. The eligibility and stock checks belong to the atomic write.
-export async function decrementOrderableStock(
+// entire capture. The quantity guard and decrement must be a single write.
+export async function decrementOrderedStock(
   tx: StockTransaction,
   items: { productId: string; quantity: number }[]
 ) {
   for (const item of items) {
     const updated = await tx.product.updateMany({
       where: {
-        ...publicProductWhere,
+        ...settlementProductWhere,
         id: item.productId,
         stock: { gte: item.quantity },
       },

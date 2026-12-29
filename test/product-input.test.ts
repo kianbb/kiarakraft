@@ -3,7 +3,7 @@ import {
   isStagingDeployment,
   type DeploymentEnvironment,
 } from '../lib/deployment-policy';
-import * as policy from '../lib/jobs/policy';
+import * as moderation from '../lib/product-moderation';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { z } from 'zod';
@@ -71,6 +71,8 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
   };
   const product = {
     id: 'synthetic-product',
+    eligibilityStatus: 'APPROVED',
+    eligibilityReasons: null,
     title: 'Handmade bowl',
     description: 'A handmade ceramic bowl.',
     priceToman: 120000,
@@ -159,7 +161,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
   };
   const passthrough = (handler: Handler) => handler;
   const dependencies = {
-    '@/lib/jobs/policy': policy,
+    '@/lib/product-moderation': moderation,
     '@/lib/deployment-policy': {
       isStagingDeployment: () => isStagingDeployment(env),
     },
@@ -198,9 +200,6 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     },
     crypto,
     '@/lib/csrf': { withCSRF: passthrough },
-    '@/lib/progress-messages': {
-      getBilingualProgress: () => 'Synthetic processing status',
-    },
     '@/lib/jobs/schedule': {
       scheduleDueJobs() {
         state.wakes++;
@@ -394,7 +393,7 @@ async function run() {
       assert.equal(staged.state.writes[0].eligibilityStatus, 'REVIEW');
       assert.equal(
         staged.state.writes[0].eligibilityReasons,
-        policy.MANUAL_REVIEW
+        moderation.MANUAL_REVIEW
       );
       assert.equal(staged.state.jobs, 0);
       assert.equal(staged.state.scheduled, 0);

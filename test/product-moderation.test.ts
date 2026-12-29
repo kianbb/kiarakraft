@@ -63,7 +63,84 @@ function form(reviewed: number, decision: string, explanation = '') {
   return fields;
 }
 
+function checkListingTransitions() {
+  const states = ['PENDING', 'REVIEW', 'APPROVED', 'REJECTED'] as const;
+  type State = (typeof states)[number];
+  // Each column corresponds to a source state above. A null entry forbids the
+  // write, including any change to confidence or the operator's reason.
+  const cases: [moderation.ListingEvent, (State | null)[]][] = [
+    [
+      { type: 'sellerSave', manualOnly: false },
+      ['PENDING', 'REVIEW', 'PENDING', 'REVIEW'],
+    ],
+    [
+      { type: 'sellerSave', manualOnly: true },
+      ['REVIEW', 'REVIEW', 'REVIEW', 'REVIEW'],
+    ],
+    [{ type: 'galleryChange' }, ['REVIEW', 'REVIEW', 'REVIEW', 'REVIEW']],
+    [
+      { type: 'assessment', status: 'APPROVED', confidence: 99, reasons: 'OK' },
+      ['APPROVED', null, null, null],
+    ],
+    [
+      {
+        type: 'assessment',
+        status: 'REJECTED',
+        confidence: 99,
+        reasons: 'Declined',
+      },
+      ['REJECTED', null, null, null],
+    ],
+    [{ type: 'assessmentUnavailable' }, ['REVIEW', null, null, null]],
+    [{ type: 'approve' }, [null, 'APPROVED', null, null]],
+    [
+      { type: 'reject', reason: 'New photos required' },
+      [null, 'REJECTED', null, null],
+    ],
+  ];
+  const purchase = [false, false, true, false];
+  const settle = [true, true, true, true];
+  for (const [i, eligibilityStatus] of states.entries()) {
+    const product = {
+      active: true,
+      isTest: false,
+      eligibilityStatus,
+      eligibilityReasons: null,
+    };
+    for (const [event, expected] of cases) {
+      const apply = () => moderation.transitionListing(product, event);
+      const label = `${eligibilityStatus} × ${JSON.stringify(event)}`;
+      if (expected[i] === null)
+        assert.throws(apply, /Invalid listing transition/, label);
+      else assert.equal(apply().eligibilityStatus, expected[i], label);
+    }
+    const matches = (where: Partial<typeof product>) =>
+      Object.entries(where).every(
+        ([key, value]) => product[key as keyof typeof product] === value
+      );
+    assert.equal(
+      moderation.canPurchase(product),
+      purchase[i],
+      eligibilityStatus
+    );
+    assert.equal(
+      matches(moderation.purchaseProductWhere),
+      purchase[i],
+      eligibilityStatus
+    );
+    assert.equal(
+      matches(moderation.settlementProductWhere),
+      settle[i],
+      eligibilityStatus
+    );
+  }
+  console.log(
+    'Listing transitions passed for 4 states × 8 events, new purchases and settlement.'
+  );
+}
+
 async function main() {
+  checkListingTransitions();
   const {
     MODERATION_PAGE_SIZE: size,
     moderationPageNumber,
@@ -161,6 +238,7 @@ async function main() {
       },
       '@/lib/ai-budget': {},
       '@/lib/cache': {},
+      '@/lib/product-moderation': moderation,
       '@/lib/progress-messages': progress,
       './policy': policy,
       './product-enqueue': {},
@@ -185,7 +263,7 @@ async function main() {
           data: {
             eligibilityStatus: 'REVIEW',
             eligibilityConfidence: null,
-            eligibilityReasons: policy.MANUAL_REVIEW,
+            eligibilityReasons: moderation.MANUAL_REVIEW,
           },
         });
         return { count: 1 };

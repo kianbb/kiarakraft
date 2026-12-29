@@ -1,5 +1,10 @@
+import { publicProductWhere } from '@/lib/public-product';
 import { prisma } from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
+
+const publicListing = Prisma.sql`p.active = ${publicProductWhere.active}
+  AND p."eligibilityStatus" = ${publicProductWhere.eligibilityStatus}
+  AND p."isTest" = ${publicProductWhere.isTest}`;
 
 interface RawSearchResult {
   id: string;
@@ -190,9 +195,7 @@ export async function searchProducts(
       LEFT JOIN "SellerProfile" sp ON p."sellerId" = sp.id
       LEFT JOIN "Category" c ON p."categoryId" = c.id
       LEFT JOIN "ProductTranslation" pt ON pt."productId" = p.id AND pt.locale = ${validLocale}
-      WHERE p.active = true 
-        AND p."eligibilityStatus" = 'APPROVED' 
-        AND p."isTest" = false
+      WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
         ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
@@ -249,9 +252,7 @@ export async function searchProducts(
       LEFT JOIN "SellerProfile" sp ON p."sellerId" = sp.id
       LEFT JOIN "Category" c ON p."categoryId" = c.id
       LEFT JOIN "ProductTranslation" pt ON pt."productId" = p.id AND pt.locale = ${validLocale}
-      WHERE p.active = true 
-        AND p."eligibilityStatus" = 'APPROVED' 
-        AND p."isTest" = false
+      WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
         ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
@@ -376,9 +377,7 @@ export async function searchProducts(
   } else {
     // Simple search without query - use Prisma query builder for safety
     const where: Prisma.ProductWhereInput = {
-      active: true,
-      eligibilityStatus: 'APPROVED',
-      isTest: false,
+      ...publicProductWhere,
       ...(validCategoryId && { categoryId: validCategoryId }),
       ...(validSellerId && { sellerId: validSellerId }),
       ...(validMinPrice && { priceToman: { gte: validMinPrice } }),
@@ -542,9 +541,7 @@ async function generateSearchFacets({
     FROM "Product" p
     LEFT JOIN "Category" c ON c.id = p."categoryId"
     LEFT JOIN "SellerProfile" sp ON p."sellerId" = sp.id
-    WHERE p.active = true 
-      AND p."eligibilityStatus" = 'APPROVED' 
-      AND p."isTest" = false
+    WHERE ${publicListing}
       AND p."categoryId" IS NOT NULL
       ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
       ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
@@ -566,9 +563,7 @@ async function generateSearchFacets({
       SELECT MIN(p."priceToman")::float AS min_price, MAX(p."priceToman")::float AS max_price
       FROM "Product" p
       LEFT JOIN "SellerProfile" sp ON p."sellerId" = sp.id
-      WHERE p.active = true 
-        AND p."eligibilityStatus" = 'APPROVED' 
-        AND p."isTest" = false
+      WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
         ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
@@ -584,9 +579,7 @@ async function generateSearchFacets({
         END AS bucket
       FROM "Product" p
       LEFT JOIN "SellerProfile" sp ON p."sellerId" = sp.id
-      WHERE p.active = true 
-        AND p."eligibilityStatus" = 'APPROVED' 
-        AND p."isTest" = false
+      WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
         ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
@@ -616,9 +609,7 @@ async function generateSearchFacets({
     SELECT COUNT(*) AS count
     FROM "Product" p
     LEFT JOIN "SellerProfile" sp ON p."sellerId" = sp.id
-    WHERE p.active = true 
-      AND p."eligibilityStatus" = 'APPROVED' 
-      AND p."isTest" = false
+    WHERE ${publicListing}
       AND sp.verified = true
       ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
       ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}

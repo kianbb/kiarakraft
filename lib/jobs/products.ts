@@ -3,7 +3,13 @@ import { prisma } from '@/lib/prisma';
 import { AIBudgetError } from '@/lib/ai-budget';
 import { revalidateProduct } from '@/lib/cache';
 import { getBilingualProgress } from '@/lib/progress-messages';
-import { MANUAL_REVIEW, PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import {
+  canAssess,
+  pendingAssessment,
+  transitionListing,
+  type ListingEvent,
+} from '@/lib/product-moderation';
 import { productSourceHash } from './product-enqueue';
 import {
   JobProviderFailure,
@@ -54,7 +60,7 @@ async function advanceProgress(
     where: {
       id,
       revision,
-      eligibilityStatus: 'PENDING',
+      ...pendingAssessment,
       eligibilityReasons: { in: previous },
     },
     data: { eligibilityReasons: getBilingualProgress(step) },
@@ -159,15 +165,10 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
   { sourceRevision, signal }
 ) => {
   const product = await currentProduct(productId, sourceRevision);
-  if (!product || product.eligibilityStatus !== 'PENDING')
-    return { note: 'superseded' };
+  if (!product || !canAssess(product)) return { note: 'superseded' };
   await advanceProgress(productId, sourceRevision, 'step3');
   let result: JobResult = {};
-  let data: Prisma.ProductUpdateManyMutationInput = {
-    eligibilityStatus: 'REVIEW',
-    eligibilityConfidence: null,
-    eligibilityReasons: MANUAL_REVIEW,
-  };
+  let event: ListingEvent = { type: 'assessmentUnavailable' };
   if (process.env.OPENAI_API_KEY) {
     const { assessProductWithAI } = await import('@/lib/moderation-ai');
     try {
@@ -182,10 +183,11 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
       });
       const en = assessment.reasons?.join('; ') || '';
       const fa = assessment.reasons_fa?.join('; ') || en;
-      data = {
-        eligibilityStatus: assessment.status,
-        eligibilityConfidence: assessment.confidence ?? null,
-        eligibilityReasons: JSON.stringify({
+      event = {
+        type: 'assessment',
+        status: assessment.status,
+        confidence: assessment.confidence ?? null,
+        reasons: JSON.stringify({
           en: en.slice(0, 4500),
           fa: fa.slice(0, 4500),
         }),
@@ -204,8 +206,8 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
     async tx => {
       if (result.failure) return; // The runner applies the fallback only on terminal failure.
       await tx.product.updateMany({
-        where: { id: productId, eligibilityStatus: 'PENDING' },
-        data,
+        where: { id: productId, ...pendingAssessment },
+        data: transitionListing(product, event),
       });
     },
     { ...result, afterCommit: () => revalidateProduct(productId) }

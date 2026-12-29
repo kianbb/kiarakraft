@@ -20,7 +20,7 @@ import { badgeVariants } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react';
 import { ProductWithRelations } from '@/types/database';
-import { GALLERY_REVIEW_REASON } from '@/lib/jobs/policy';
+import { GALLERY_REVIEW_REASON } from '@/lib/product-moderation';
 import { useHydrated } from '@/lib/use-hydrated';
 
 interface ProductStatusBadgeProps {

@@ -127,6 +127,7 @@ async function run() {
   for (const overrides of [
     { active: false },
     { isTest: true },
+    { eligibilityStatus: 'REVIEW' },
     { eligibilityStatus: 'PENDING' },
     { eligibilityStatus: 'REJECTED' },
   ]) {
@@ -146,7 +147,7 @@ async function run() {
     assert.equal(result.createdShipping.length, 0);
   }
   console.log(
-    '✓ checkout shipping/orderability handler regressions passed (27 requests)'
+    '✓ checkout shipping/orderability handler regressions passed (28 requests)'
   );
 }
 

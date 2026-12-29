@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { publicProductWhere } from '@/lib/public-product';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 
@@ -25,8 +26,9 @@ async function getSearchSuggestions(request: NextRequest) {
           'product' as type
         FROM "Product"
         WHERE 
-          active = true 
-          AND "eligibilityStatus" = 'APPROVED'
+          active = ${publicProductWhere.active}
+          AND "isTest" = ${publicProductWhere.isTest}
+          AND "eligibilityStatus" = ${publicProductWhere.eligibilityStatus}
           AND stock > 0
           AND LOWER(title) LIKE LOWER(${searchTerm}) || '%'
         ORDER BY LENGTH(title), title
@@ -40,8 +42,9 @@ async function getSearchSuggestions(request: NextRequest) {
           'product' as type
         FROM "Product"
         WHERE 
-          active = true 
-          AND "eligibilityStatus" = 'APPROVED'
+          active = ${publicProductWhere.active}
+          AND "isTest" = ${publicProductWhere.isTest}
+          AND "eligibilityStatus" = ${publicProductWhere.eligibilityStatus}
           AND stock > 0
           AND SIMILARITY(title, ${searchTerm}) > 0.3
           AND NOT LOWER(title) LIKE LOWER(${searchTerm}) || '%' -- Exclude already found

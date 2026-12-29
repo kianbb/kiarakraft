@@ -9,7 +9,7 @@ export type OrderItemSnapshot = {
 export type MinimalTx = {
   order: {
     updateMany(args: {
-      where: { id: string; userId: string; status: 'PENDING' };
+      where: { id: string; userId: string; status: 'PENDING'; payment: null };
       data: { status: 'CANCELED' };
     }): Promise<{ count: number }>;
   };
@@ -35,8 +35,10 @@ export async function cancelOrderAndRestoreCart(
   orderId: string,
   items: OrderItemSnapshot[]
 ): Promise<{ orderCanceled: boolean; cartRestored: boolean }> {
+  // A checkout retry after a gallery change cannot cancel a transfer that
+  // has already been initiated and is awaiting operator confirmation.
   const canceled = await tx.order.updateMany({
-    where: { id: orderId, userId, status: 'PENDING' },
+    where: { id: orderId, userId, status: 'PENDING', payment: null },
     data: { status: 'CANCELED' },
   });
   if (canceled.count !== 1) {

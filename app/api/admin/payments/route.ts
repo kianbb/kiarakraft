@@ -4,7 +4,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
-import { decrementOrderableStock } from '@/lib/orderStock';
+import { decrementOrderedStock } from '@/lib/orderStock';
 import {
   claimOfflinePaymentOrder,
   OfflinePaymentOrderConflict,
@@ -224,7 +224,7 @@ export const PATCH = withRateLimit(
           });
 
           // Decrement stock atomically for all ordered items (similar to gateway callback)
-          await decrementOrderableStock(tx, payment.order.items);
+          await decrementOrderedStock(tx, payment.order.items);
 
           return { data: { paymentId: payment.id, orderId: payment.orderId } };
         });

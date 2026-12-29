@@ -15,6 +15,7 @@ async function run() {
           id: 'order-1',
           userId: 'user-1',
           status: 'PENDING',
+          payment: null,
         });
         if (orderStatus !== args.where.status) return { count: 0 };
         orderStatus = args.data.status;

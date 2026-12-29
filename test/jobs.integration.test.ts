@@ -17,11 +17,10 @@ import {
   reviseProductImages,
 } from '../lib/jobs/product-enqueue';
 import type { JobHandlers } from '../lib/jobs/registry';
-import {
-  decideProductReview,
-  reviewPageQuery,
-} from '../lib/product-moderation';
+import * as moderation from '../lib/product-moderation';
 import { publicProductWhere } from '../lib/public-product';
+
+const { decideProductReview, reviewPageQuery } = moderation;
 
 async function run() {
   const prefix = 'job-' + randomUUID();
@@ -85,6 +84,7 @@ async function run() {
                 callback(tx),
             },
           },
+          '@/lib/product-moderation': moderation,
           '@/lib/progress-messages': progress,
           './handlers': { handlers },
           './policy': policy,
@@ -327,6 +327,7 @@ async function run() {
         '@/lib/prisma': { prisma },
         '@/lib/ai-budget': {},
         '@/lib/cache': {},
+        '@/lib/product-moderation': moderation,
         '@/lib/progress-messages': progress,
         './product-enqueue': productJobs,
         './registry': registry,
@@ -375,14 +376,24 @@ async function run() {
       where: { payload: { path: ['productId'], equals: productId } },
     });
     assert.equal(queued.length, 2);
-    assert.ok(queued.every(job => job.sourceRevision === 1));
+    // Pending translations follow the new revision. The old assessment is
+    // fenced off because the changed gallery now requires an operator.
+    assert.equal(
+      queued.find(job => job.type === 'PRODUCT_TRANSLATION')?.sourceRevision,
+      1
+    );
+    assert.equal(
+      queued.find(job => job.type === 'PRODUCT_ASSESSMENT')?.sourceRevision,
+      0
+    );
     assert.deepEqual(queued.map(job => job.type).sort(), [
       'PRODUCT_ASSESSMENT',
       'PRODUCT_TRANSLATION',
     ]);
     await prisma.product.update({
       where: { id: productId },
-      data: { revision: { increment: 1 } },
+      // Start an independent pending revision for the worker race tests.
+      data: { revision: { increment: 1 }, ...moderation.newListing(false) },
     });
     assert.equal((await runJobs(options)).succeeded, 2);
     assert.equal(
@@ -442,6 +453,7 @@ async function run() {
         where: { id: productId },
         data: {
           revision: { increment: 1 },
+          ...moderation.newListing(false),
           title: 'کاسه',
           images: { create: { url: 'https://images.invalid/synthetic' } },
         },
@@ -515,11 +527,17 @@ async function run() {
     assert.equal((await readProduct()).eligibilityStatus, 'REVIEW');
     assert.equal(
       (await readProduct()).eligibilityReasons,
-      policy.MANUAL_REVIEW
+      moderation.MANUAL_REVIEW
     );
 
     for (const [revision, status, reasons, expected, expectedStatus] of [
-      [source.revision, 'PENDING', assessing, policy.MANUAL_REVIEW, 'REVIEW'],
+      [
+        source.revision,
+        'PENDING',
+        assessing,
+        moderation.MANUAL_REVIEW,
+        'REVIEW',
+      ],
       [source.revision - 1, 'PENDING', assessing, assessing, 'PENDING'],
       [source.revision, 'APPROVED', 'approved', 'approved', 'APPROVED'],
       [source.revision, 'PENDING', 'staff note', 'staff note', 'PENDING'],
@@ -564,11 +582,10 @@ async function run() {
         },
       },
       '@/lib/deployment-policy': { isStagingDeployment: () => false },
-      '@/lib/jobs/policy': policy,
       '@/lib/jobs/product-enqueue': productJobs,
       '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
       '@/lib/product-input': productInput,
-      '@/lib/progress-messages': progress,
+      '@/lib/product-moderation': moderation,
       '@/lib/cache': { revalidateProduct: async () => {} },
       '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
       '@sentry/nextjs': { setUser() {}, captureException() {} },
@@ -598,7 +615,7 @@ async function run() {
     assert.equal((await readProduct()).eligibilityStatus, 'REVIEW');
     assert.equal(
       (await readProduct()).eligibilityReasons,
-      policy.MANUAL_REVIEW
+      moderation.MANUAL_REVIEW
     );
     assert.equal(
       (await readEnglish()).sourceHash,
@@ -662,8 +679,8 @@ async function run() {
       assert.deepEqual(await readEnglish(), original);
       assert.equal(
         (await runJobs(options)).claimed,
-        1,
-        'only assessment is due'
+        0,
+        'a listing under manual review cannot restart automatic assessment'
       );
       assert.deepEqual(await readEnglish(), original);
     }
@@ -786,7 +803,7 @@ async function run() {
       });
       assert.equal(queued.revision, approved.revision + 1);
       assert.equal(queued.eligibilityConfidence, null);
-      assert.equal(queued.eligibilityReasons, policy.GALLERY_REVIEW_REASON);
+      assert.equal(queued.eligibilityReasons, moderation.GALLERY_REVIEW_REASON);
       assert.equal(
         await decideProductReview(prisma, {
           ...decision,
@@ -794,19 +811,51 @@ async function run() {
         }),
         undefined
       );
-      assert.ok(
+      await edit({
+        description: 'Updated after photo edit ' + queued.revision,
+      });
+      const saved = await readProduct();
+      assert.equal(saved.revision, queued.revision + 1);
+      assert.equal(saved.eligibilityStatus, 'REVIEW');
+      assert.equal(saved.eligibilityReasons, moderation.GALLERY_REVIEW_REASON);
+      assert.equal(await visible(), null);
+      assert.equal((await runJobs(options)).claimed, 0);
+      // Even an explicitly queued assessment for the latest revision is inert.
+      await enqueue(
+        'PRODUCT_ASSESSMENT',
+        { productId },
+        {
+          sourceRevision: saved.revision,
+          dedupeKey: assessment,
+        }
+      );
+      assert.equal((await runJobs(options)).succeeded, 1);
+      assert.equal((await read(assessment)).note, 'superseded');
+      assert.equal(
+        (await readProduct()).eligibilityReasons,
+        moderation.GALLERY_REVIEW_REASON
+      );
+      assert.equal(await visible(), null);
+      assert.equal(
         await decideProductReview(prisma, {
           ...decision,
           revision: queued.revision,
+        }),
+        undefined
+      );
+      assert.ok(
+        await decideProductReview(prisma, {
+          ...decision,
+          revision: saved.revision,
         })
       );
-      assert.equal((await visible())?.revision, queued.revision);
+      assert.equal((await visible())?.revision, saved.revision);
     }
     console.log(
       'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, seller copy preservation, disabled enhancement, invalid payloads, UTC and retention passed'
     );
     console.log(
-      'Gallery add, reorder and removal withdraw approval until re-review. Failed edits preserve publication.'
+      'Gallery add, reorder and removal require latest-revision approval across seller saves and queued assessments.'
     );
   } finally {
     await prisma.rateLimit.deleteMany({

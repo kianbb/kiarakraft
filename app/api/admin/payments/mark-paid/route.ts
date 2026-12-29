@@ -7,7 +7,7 @@ import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
 import { parseOrderId } from '@/lib/validation';
 import { enqueueNotification } from '@/lib/jobs/notification-enqueue';
-import { decrementOrderableStock } from '@/lib/orderStock';
+import { decrementOrderedStock } from '@/lib/orderStock';
 import {
   claimOfflinePaymentOrder,
   OfflinePaymentOrderConflict,
@@ -90,7 +90,7 @@ export const POST = withRateLimit(
           const items = await tx.orderItem.findMany({
             where: { orderId: fresh.orderId },
           });
-          await decrementOrderableStock(tx, items);
+          await decrementOrderedStock(tx, items);
           await enqueueNotification(
             tx,
             { event: 'order_paid', orderId },

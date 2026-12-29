@@ -1,3 +1,4 @@
+import * as moderation from '../lib/product-moderation';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import * as progress from '../lib/progress-messages';
@@ -390,6 +391,7 @@ async function run() {
         captureMessage: (_message: string, context: unknown) =>
           reports.push(context),
       },
+      '@/lib/product-moderation': moderation,
       '@/lib/progress-messages': progress,
       './registry': registry,
       './handlers': { handlers },

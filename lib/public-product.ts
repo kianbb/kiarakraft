@@ -1,23 +1,9 @@
 import type { Prisma } from '@prisma/client';
 
-// Use the same publication boundary for direct URLs, discovery and purchase checks.
-export const publicProductWhere = {
-  active: true,
-  isTest: false,
-  eligibilityStatus: 'APPROVED',
-} satisfies Prisma.ProductWhereInput;
-
-export function isPublicProduct(product: {
-  active: boolean;
-  isTest: boolean;
-  eligibilityStatus: string;
-}): boolean {
-  return (
-    product.active &&
-    !product.isTest &&
-    product.eligibilityStatus === 'APPROVED'
-  );
-}
+export {
+  purchaseProductWhere as publicProductWhere,
+  canPurchase as isPublicProduct,
+} from './product-moderation';
 
 // Seller verification records and contact details are never part of a product DTO.
 export const publicSellerSelect = {

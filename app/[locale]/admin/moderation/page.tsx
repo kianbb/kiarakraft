@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { auth } from '@/lib/auth';
-import { GALLERY_REVIEW_REASON } from '@/lib/jobs/policy';
 import {
+  GALLERY_REVIEW_REASON,
   MODERATION_PAGE_SIZE,
   moderationPageNumber,
   reviewPageQuery,

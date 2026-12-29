@@ -4,7 +4,12 @@ import { createHash } from 'node:crypto';
 import { scheduleJobs } from './schedule';
 import type { Prisma, PrismaClient, Product } from '@prisma/client';
 import { enqueue } from './enqueue';
-import { GALLERY_REVIEW_REASON, PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
+import {
+  canAssess,
+  transitionListing,
+  purchaseProductWhere,
+} from '@/lib/product-moderation';
 import { parsePayload } from './registry';
 
 export function productSourceHash({
@@ -26,7 +31,10 @@ function productKeys(id: string) {
 
 export async function enqueueProductJobs(
   tx: Prisma.TransactionClient,
-  product: Pick<Product, 'id' | 'title' | 'description' | 'revision'>,
+  product: Pick<
+    Product,
+    'id' | 'title' | 'description' | 'revision' | 'eligibilityStatus'
+  >,
   useAI: boolean,
   needsTranslation = true
 ) {
@@ -53,6 +61,7 @@ export async function enqueueProductJobs(
       }
     );
   }
+  if (!canAssess(product)) return;
   await enqueue('PRODUCT_ASSESSMENT', payload, {
     ...options,
     dedupeKey: keys.PRODUCT_ASSESSMENT,
@@ -69,19 +78,23 @@ export async function reviseProductImages(
   const product = await tx.product.update({
     where: { id: productId, sellerId },
     data: { revision: { increment: 1 } },
-    select: { id: true, slug: true, revision: true, eligibilityStatus: true },
+    select: {
+      id: true,
+      slug: true,
+      revision: true,
+      eligibilityStatus: true,
+      eligibilityReasons: true,
+    },
   });
-  const unpublished = product.eligibilityStatus === 'APPROVED' ? product : null;
-  if (unpublished) {
-    await tx.product.update({
-      where: { id: productId, sellerId },
-      data: {
-        eligibilityStatus: 'REVIEW',
-        eligibilityConfidence: null,
-        eligibilityReasons: GALLERY_REVIEW_REASON,
-      },
-    });
-  }
+  const unpublished =
+    product.eligibilityStatus === purchaseProductWhere.eligibilityStatus
+      ? product
+      : null;
+  const moderation = transitionListing(product, { type: 'galleryChange' });
+  await tx.product.update({
+    where: { id: productId, sellerId },
+    data: moderation,
+  });
   await tx.productEnhancementSuggestion.deleteMany({ where: { productId } });
   if (isStagingDeployment()) return { queued: false, unpublished };
   const keys = productKeys(productId);
@@ -96,6 +109,7 @@ export async function reviseProductImages(
   let queued = false;
   for (const job of jobs) {
     if (job.type === 'NOTIFICATION') continue;
+    if (job.type === 'PRODUCT_ASSESSMENT' && !canAssess(moderation)) continue;
     if (job.type === 'PRODUCT_ENHANCEMENT' && !PRODUCT_ENHANCEMENT_ENABLED)
       continue;
     const payload = parsePayload(job.type, job.payload);

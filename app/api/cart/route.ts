@@ -1,7 +1,8 @@
+import { lockCartProduct } from '@/lib/orderStock';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { publicProductSelect } from '@/lib/public-product';
+import { isPublicProduct, publicProductSelect } from '@/lib/public-product';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, cartRateLimit } from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
@@ -45,11 +46,8 @@ export const GET = withRateLimit(cartRateLimit, async function GET() {
     });
 
     // Filter out products that are no longer eligible
-    const eligibleCartItems = cartItems.filter(
-      item =>
-        item.product.active &&
-        !item.product.isTest &&
-        item.product.eligibilityStatus === 'APPROVED'
+    const eligibleCartItems = cartItems.filter(item =>
+      isPublicProduct(item.product)
     );
 
     return NextResponse.json(eligibleCartItems);
@@ -115,28 +113,6 @@ export const POST = withRateLimit(
         );
       }
 
-      // Check if product exists and is active, approved, and not a test product
-      // Note: findUnique only accepts unique fields; using findFirst for compound filters
-      const product = await prisma.product.findFirst({
-        where: {
-          id: productId,
-          active: true,
-          isTest: false,
-          eligibilityStatus: 'APPROVED', // Only allow approved products in cart
-        },
-      });
-
-      if (!product) {
-        return NextResponse.json({ error: 'Not found' }, { status: 404 });
-      }
-
-      if (product.stock < quantity) {
-        return NextResponse.json(
-          { error: 'Insufficient stock' },
-          { status: 400 }
-        );
-      }
-
       // Use transaction to prevent race conditions
       try {
         const cartItem = await prisma.$transaction(async tx => {
@@ -152,12 +128,10 @@ export const POST = withRateLimit(
             );
           }
 
-          // Check current stock with row lock
-          const currentProduct = await tx.product.findUnique({
-            where: { id: productId },
-          });
+          const currentProduct = await lockCartProduct(tx, productId);
+          if (!currentProduct) return null;
 
-          if (!currentProduct || currentProduct.stock < quantity) {
+          if (currentProduct.stock < quantity) {
             throw new Error('Insufficient stock');
           }
 
@@ -204,7 +178,8 @@ export const POST = withRateLimit(
             });
           }
         });
-
+        if (!cartItem)
+          return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json(cartItem);
       } catch (error) {
         if (error instanceof Error && error.message.includes('stock')) {

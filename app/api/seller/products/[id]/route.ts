@@ -1,7 +1,7 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
-import { MANUAL_REVIEW } from '@/lib/jobs/policy';
+import { transitionListing } from '@/lib/product-moderation';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Product } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -20,8 +20,6 @@ export const runtime = 'nodejs';
 // Dynamic imports to avoid module loading failures in Next.js 16
 const getSentry = () => import('@sentry/nextjs');
 const getCache = () => import('@/lib/cache').then(m => m.revalidateProduct);
-const getProgress = () =>
-  import('@/lib/progress-messages').then(m => m.getBilingualProgress);
 const getCSRF = () => import('@/lib/csrf').then(m => m.withCSRF);
 
 export async function GET(
@@ -106,9 +104,12 @@ async function lockProduct(
   sellerId: string
 ) {
   const [product] = await tx.$queryRaw<
-    { title: string; description: string }[]
+    Pick<
+      Product,
+      'title' | 'description' | 'eligibilityStatus' | 'eligibilityReasons'
+    >[]
   >`
-    SELECT "title", "description" FROM "Product"
+    SELECT "title", "description", "eligibilityStatus", "eligibilityReasons" FROM "Product"
     WHERE "id" = ${id} AND "sellerId" = ${sellerId} FOR UPDATE
   `;
   return product;
@@ -169,7 +170,6 @@ async function handlePUT(
       typeof data.active === 'boolean' ? data.active : undefined;
     const allowActive = user.sellerProfile.verified ? nextActive : undefined;
 
-    const getBilingualProgress = await getProgress();
     const updatedProduct = await prisma.$transaction(async tx => {
       const previous = await lockProduct(tx, productId, sellerProfile.id);
       if (!previous) return null;
@@ -182,11 +182,10 @@ async function handlePUT(
           stock: data.stock,
           ...(allowActive !== undefined ? { active: allowActive } : {}),
           revision: { increment: 1 },
-          eligibilityStatus: manualReview ? 'REVIEW' : 'PENDING',
-          eligibilityConfidence: null,
-          eligibilityReasons: manualReview
-            ? MANUAL_REVIEW
-            : getBilingualProgress('step1'),
+          ...transitionListing(previous, {
+            type: 'sellerSave',
+            manualOnly: manualReview,
+          }),
         },
       });
       await tx.productEnhancementSuggestion.deleteMany({

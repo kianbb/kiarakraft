@@ -6,6 +6,7 @@ import { ProductCard } from '@/components/products/ProductCard';
 import { Metadata } from 'next';
 import { searchProducts } from '@/lib/search';
 import { CATEGORY_IMAGE_FALLBACKS, HERO_IMAGE } from '@/lib/assets';
+import { publicProductWhere } from '@/lib/public-product';
 import { prisma } from '@/lib/prisma';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import {
@@ -138,11 +139,9 @@ async function getCategoryTiles() {
       categories.map(async c => {
         const product = await prisma.product.findFirst({
           where: {
-            active: true,
-            eligibilityStatus: 'APPROVED',
+            ...publicProductWhere,
             categoryId: c.id,
             images: { some: {} },
-            isTest: false,
           },
           orderBy: { createdAt: 'desc' },
           select: {

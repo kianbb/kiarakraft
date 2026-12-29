@@ -1,14 +1,127 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Product } from '@prisma/client';
 import { z } from 'zod';
+import { getBilingualProgress } from './progress-messages';
 
-export const MODERATION_PAGE_SIZE = 12;
+export const MANUAL_REVIEW =
+  'AI assessment unavailable - manual review required';
+export const GALLERY_REVIEW_REASON = 'GALLERY_CHANGED';
+
+// The payment transaction checks stock separately. Once a buyer has initiated
+// a transfer, changes to moderation cannot invalidate the existing order.
+export const settlementProductWhere = {
+  active: true,
+  isTest: false,
+} as const satisfies Prisma.ProductWhereInput;
+
+export const purchaseProductWhere = {
+  ...settlementProductWhere,
+  eligibilityStatus: 'APPROVED',
+} as const satisfies Prisma.ProductWhereInput;
+
+export function canPurchase(
+  product: Pick<Product, 'active' | 'isTest' | 'eligibilityStatus'>
+) {
+  return (
+    product.active === purchaseProductWhere.active &&
+    product.isTest === purchaseProductWhere.isTest &&
+    product.eligibilityStatus === purchaseProductWhere.eligibilityStatus
+  );
+}
+
+// These source states are also predicates on the conditional writes, so a
+// decision made during an assessment or review cannot be overwritten.
+export const pendingAssessment = { eligibilityStatus: 'PENDING' } as const;
+export function canAssess(product: Pick<Product, 'eligibilityStatus'>) {
+  return product.eligibilityStatus === pendingAssessment.eligibilityStatus;
+}
 
 export const reviewQueue = {
   eligibilityStatus: 'REVIEW',
   active: true,
   isTest: false,
   seller: { verified: true },
-} satisfies Prisma.ProductWhereInput;
+} as const satisfies Prisma.ProductWhereInput;
+
+type Listing = Pick<Product, 'eligibilityStatus'> & {
+  eligibilityReasons?: string | null;
+};
+export type ListingEvent =
+  | { type: 'sellerSave'; manualOnly: boolean }
+  | { type: 'galleryChange' }
+  | {
+      type: 'assessment';
+      status: 'APPROVED' | 'REJECTED';
+      confidence: number | null;
+      reasons: string;
+    }
+  | { type: 'assessmentUnavailable' }
+  | { type: 'approve' }
+  | { type: 'reject'; reason: string };
+
+function review(reason: string | null) {
+  return {
+    eligibilityStatus: 'REVIEW',
+    eligibilityConfidence: null,
+    eligibilityReasons: reason,
+  } as const;
+}
+
+export function newListing(manualOnly: boolean) {
+  return manualOnly
+    ? review(MANUAL_REVIEW)
+    : {
+        ...pendingAssessment,
+        eligibilityConfidence: null,
+        eligibilityReasons: getBilingualProgress('step1'),
+      };
+}
+
+// Call with the locked listing, or use the source status and revision in the
+// same conditional update. Invalid events must never produce a partial write.
+export function transitionListing(current: Listing, event: ListingEvent) {
+  switch (event.type) {
+    case 'sellerSave':
+      // A rejection followed by resubmission also needs a human decision.
+      if (current.eligibilityStatus === 'REVIEW')
+        return review(current.eligibilityReasons ?? null);
+      if (current.eligibilityStatus === 'REJECTED') return review(null);
+      if (canAssess(current) || current.eligibilityStatus === 'APPROVED')
+        return newListing(event.manualOnly);
+      break;
+    case 'galleryChange':
+      // Cover both save orders. A text edit can have put an approved product
+      // into PENDING just before the gallery mutation.
+      if (current.eligibilityStatus === 'APPROVED')
+        return review(GALLERY_REVIEW_REASON);
+      return review(
+        current.eligibilityStatus === 'REVIEW'
+          ? (current.eligibilityReasons ?? null)
+          : null
+      );
+    case 'assessment':
+    case 'assessmentUnavailable':
+      if (!canAssess(current)) break;
+      if (event.type === 'assessmentUnavailable') return review(MANUAL_REVIEW);
+      return {
+        eligibilityStatus: event.status,
+        eligibilityConfidence: event.confidence,
+        eligibilityReasons: event.reasons,
+      };
+    case 'approve':
+    case 'reject':
+      if (current.eligibilityStatus !== reviewQueue.eligibilityStatus) break;
+      return {
+        eligibilityStatus: event.type === 'approve' ? 'APPROVED' : 'REJECTED',
+        eligibilityConfidence: null,
+        eligibilityReasons: event.type === 'reject' ? event.reason : null,
+      };
+  }
+  throw new Error(
+    `Invalid listing transition from ${current.eligibilityStatus} on ${event.type}`
+  );
+}
+
+export const MODERATION_PAGE_SIZE = 12;
 
 const reviewPageSchema = z
   .string()
@@ -56,11 +169,12 @@ export async function decideProductReview(
 ) {
   const [product] = await db.product.updateManyAndReturn({
     where: { ...reviewQueue, id: input.id, revision: input.revision },
-    data: {
-      eligibilityStatus: input.decision === 'approve' ? 'APPROVED' : 'REJECTED',
-      eligibilityConfidence: null,
-      eligibilityReasons: input.decision === 'reject' ? input.reason : null,
-    },
+    data: transitionListing(
+      reviewQueue,
+      input.decision === 'approve'
+        ? { type: 'approve' }
+        : { type: 'reject', reason: input.reason }
+    ),
     select: { id: true, slug: true },
   });
   return product;
