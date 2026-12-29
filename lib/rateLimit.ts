@@ -118,7 +118,7 @@ export function createRateLimiter(config: RateLimitConfig) {
         }
 
         if (existingEntry.count >= maxRequests) {
-          console.log('Rate limit blocked a request.');
+          console.warn('Rate limit blocked a request.');
           return {
             allowed: false,
             remainingRequests: 0,

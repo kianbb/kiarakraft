@@ -68,9 +68,9 @@ export default function CheckoutPage() {
           setLines(data);
         }
       })
-      .catch(error => {
+      .catch(() => {
         if (signal?.aborted) return;
-        console.error('Error fetching cart:', error);
+        console.error('Error fetching cart');
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -204,8 +204,8 @@ export default function CheckoutPage() {
           router.push(`/order/${order.id}`);
         }
       }
-    } catch (error) {
-      console.error('Error placing order:', error);
+    } catch {
+      console.error('Error placing order');
       alert(t('orderFailed'));
     } finally {
       setPlacing(false);

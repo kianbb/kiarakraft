@@ -1103,6 +1103,7 @@ async function main() {
     }>(
       'app/api/seller/profile/route.ts',
       {
+        '@/lib/json-input': jsonInput,
         'next/server': { NextResponse: { json } },
         '@/lib/jobs/schedule': { scheduleDueJobs() {} },
         '@/lib/auth': {
@@ -1144,12 +1145,25 @@ async function main() {
           revalidateProductsForSeller: async () => {},
         },
         zod: { z },
-        '@sentry/nextjs': { setUser: () => {} },
+        '@sentry/nextjs': {
+          setUser: () => {},
+          captureException: () =>
+            assert.fail('Malformed JSON must not reach Sentry'),
+        },
         '@/lib/csrf': { withCSRF: (h: unknown) => h },
         '@/lib/seller-profile-read': sellerProfileRead,
       },
       { globals }
     );
+    const malformedProfile = await profileRoute.PUT(
+      new Request('http://local.invalid', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: '{"address": Test Street 42}',
+      })
+    );
+    assert.equal(malformedProfile.status, 400);
+    assert.deepEqual(await malformedProfile.json(), { error: 'INVALID_JSON' });
     const original = await profileRoute.GET();
     assert.equal(original.status, 200);
     assert.deepEqual(await original.json(), { ...profileUser, sellerProfile });

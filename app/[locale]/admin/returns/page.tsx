@@ -93,8 +93,8 @@ export default function AdminReturnsPage() {
         } else {
           console.error('Failed to fetch returns');
         }
-      } catch (error) {
-        console.error('Error fetching returns:', error);
+      } catch {
+        console.error('Error fetching returns');
       } finally {
         setLoading(false);
       }
@@ -130,8 +130,8 @@ export default function AdminReturnsPage() {
           )
         );
       }
-    } catch (error) {
-      console.error('Error updating return status:', error);
+    } catch {
+      console.error('Error updating return status');
       alert(t('errorUpdatingReturn'));
     } finally {
       setUpdating(null);

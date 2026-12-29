@@ -61,8 +61,8 @@ export default function ForgotPasswordPage() {
       } else {
         toast.error(result.error || 'An error occurred. Please try again.');
       }
-    } catch (error) {
-      console.error('Forgot password error:', error);
+    } catch {
+      console.error('Forgot password error');
       toast.error('Network error. Please check your connection and try again.');
     } finally {
       setLoading(false);

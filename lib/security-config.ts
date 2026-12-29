@@ -197,9 +197,9 @@ export function initializeSecurityConfig(): void {
   if (process.env.NODE_ENV === 'production' && !validation.valid) {
     console.error('🛑 CRITICAL: Security configuration errors in production!');
     if (validation.suggestions.length > 0) {
-      console.log('\n💡 Suggestions:');
+      console.warn('\n💡 Suggestions:');
       validation.suggestions.forEach(suggestion =>
-        console.log(`   • ${suggestion}`)
+        console.warn(`   • ${suggestion}`)
       );
     }
     // In production, you might want to prevent startup with invalid config

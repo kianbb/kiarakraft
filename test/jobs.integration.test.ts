@@ -76,6 +76,7 @@ async function run() {
         {
           'node:crypto': { randomUUID },
           '@sentry/nextjs': { captureMessage() {} },
+          '@/lib/log': { log: { error() {} } },
           '@/lib/prisma': {
             prisma: {
               $queryRaw: tx.$queryRaw.bind(tx),

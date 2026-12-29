@@ -89,12 +89,10 @@ export default function EditProductPage() {
       })
         .then(async response => {
           if (signal?.aborted) return;
-          console.log('📡 [Edit Page] API response status:', response.status);
 
           if (response.ok) {
             const productData = await response.json();
             if (signal?.aborted) return;
-            console.log('✅ [Edit Page] Product data received:', productData);
             setProduct(productData);
 
             // Populate form with existing data
@@ -127,21 +125,13 @@ export default function EditProductPage() {
               })(),
             });
           } else {
-            const errorData = await response.json().catch(() => ({}));
-            if (signal?.aborted) return;
-            console.log('❌ [Edit Page] API error response:', errorData);
-            console.log(
-              '🔄 [Edit Page] Redirecting to products list due to API error'
-            );
+            console.error('Product request failed', response.status);
             router.push(`/${locale}/seller/products`);
           }
         })
-        .catch(error => {
+        .catch(() => {
           if (signal?.aborted) return;
-          console.error('❌ [Edit Page] Error fetching product:', error);
-          console.log(
-            '🔄 [Edit Page] Redirecting to products list due to exception'
-          );
+          console.error('Error fetching product');
           router.push(`/${locale}/seller/products`);
         })
         .finally(() => {
@@ -152,30 +142,20 @@ export default function EditProductPage() {
   );
 
   useEffect(() => {
-    console.log('🔄 [Edit Page] useEffect running');
-    console.log('Session status:', status);
-    console.log('Session user:', session?.user);
-    console.log('Current locale:', locale);
-    console.log('Product ID:', productId);
-
     if (status === 'loading') {
-      console.log('⏳ [Edit Page] Session loading, waiting...');
       return;
     }
 
     if (!session) {
-      console.log('❌ [Edit Page] No session, redirecting to login');
       router.push(`/${locale}/auth/login`);
       return;
     }
 
     if (session.user?.role !== 'SELLER') {
-      console.log('❌ [Edit Page] User is not a seller, redirecting to home');
       router.push(`/${locale}/`);
       return;
     }
 
-    console.log('✅ [Edit Page] Auth checks passed, fetching product');
     const controller = new AbortController();
     void fetchProduct(controller.signal);
     return () => controller.abort();
@@ -238,8 +218,8 @@ export default function EditProductPage() {
       } else {
         alert(t('errorUpdatingProduct'));
       }
-    } catch (error) {
-      console.error('Error updating product:', error);
+    } catch {
+      console.error('Error updating product');
       alert(t('errorUpdatingProduct'));
     } finally {
       setUpdating(false);

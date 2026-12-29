@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { auth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
@@ -28,7 +29,9 @@ export const PUT = withCSRF(async function (
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
+    const json = await readJsonObject(request);
+    if (!json.ok) return json.response;
+    const body = json.data;
     const validatedData = updateAddressSchema.parse(body);
 
     // Verify the address belongs to the user

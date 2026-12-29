@@ -1,4 +1,5 @@
 import * as moderation from '../lib/product-moderation';
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import * as progress from '../lib/progress-messages';
@@ -47,6 +48,7 @@ async function reviewLockOrder() {
     const route = loadRoute<{
       PATCH: (request: Request, ctx: object) => Promise<Response>;
     }>('app/api/admin/reviews/[id]/status/route.ts', {
+      '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
       '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
       '@/lib/auth': {
@@ -392,6 +394,12 @@ async function run() {
           reports.push(context),
       },
       '@/lib/product-moderation': moderation,
+      '@/lib/log': {
+        log: {
+          error: (event: string, fields: unknown) =>
+            logs.push({ event, fields }),
+        },
+      },
       '@/lib/progress-messages': progress,
       './registry': registry,
       './handlers': { handlers },
@@ -414,9 +422,6 @@ async function run() {
         AbortController,
         setTimeout,
         clearTimeout,
-        process: {
-          stderr: { write: (line: string) => logs.push(JSON.parse(line)) },
-        },
       },
     }
   );
@@ -435,7 +440,9 @@ async function run() {
     }
   );
   const tags = { jobId: 'invalid', jobType: 'PRODUCT_ASSESSMENT' };
-  assert.deepEqual(logs, [{ event: 'job_failed', ...tags }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(logs)), [
+    { event: 'job_failed', fields: tags },
+  ]);
   assert.deepEqual(JSON.parse(JSON.stringify(reports)), [
     { level: 'error', tags },
   ]);

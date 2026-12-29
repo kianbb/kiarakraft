@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import * as orderRead from '../lib/order-read';
 import * as orderStatus from '../lib/orderStatus';
@@ -104,6 +105,7 @@ function setup(
   let writes = 0;
   let notifications = 0;
   const dependencies = {
+    '@/lib/json-input': jsonInput,
     'next/server': {
       NextResponse: {
         json: (
@@ -251,7 +253,10 @@ function setup(
     list: () => list.GET({ url: 'http://127.0.0.1/api/seller/orders' }),
     update: () =>
       status.PATCH(
-        { json: async () => ({ action: 'mark_shipped' }) },
+        new Request('http://local.invalid', {
+          method: 'PATCH',
+          body: JSON.stringify({ action: 'mark_shipped' }),
+        }),
         {
           params: Promise.resolve({ id: 'synthetic-order' }),
         }

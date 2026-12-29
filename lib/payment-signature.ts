@@ -4,6 +4,7 @@
  */
 
 import crypto from 'crypto';
+import { log } from './log';
 
 /**
  * Validate ZarinPal webhook signature
@@ -267,19 +268,11 @@ export async function validatePaymentWebhook(
 export function logWebhookValidation(
   provider: string,
   valid: boolean,
-  metadata?: Record<string, unknown>
+  _metadata?: Record<string, unknown>
 ): void {
-  const logEntry = {
-    timestamp: new Date().toISOString(),
-    provider,
-    valid,
-    ...metadata,
-  };
-
   if (!valid) {
-    console.warn('[WEBHOOK SECURITY]', logEntry);
-    // In production, send to security monitoring service
+    log.warn('webhook_validation_failed', { provider });
   } else {
-    console.log('[WEBHOOK]', logEntry);
+    log.info('webhook_validation_succeeded', { provider });
   }
 }

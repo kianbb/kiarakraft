@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -38,7 +39,12 @@ export async function PUT(
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const { quantity } = await request.json();
+    const json = await readJsonObject(request);
+    if (!json.ok) return json.response;
+    const { quantity } = json.data;
+    if (typeof quantity !== 'number' || !Number.isInteger(quantity)) {
+      return NextResponse.json({ error: 'Invalid quantity' }, { status: 400 });
+    }
 
     const cartItem = await prisma.cartItem.findFirst({
       where: {

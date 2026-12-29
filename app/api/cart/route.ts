@@ -1,4 +1,6 @@
 import { lockCartProduct } from '@/lib/orderStock';
+import { readJsonObject } from '@/lib/json-input';
+import { log } from '@/lib/log';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -49,7 +51,7 @@ export const GET = withRateLimit(cartRateLimit, async function GET() {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (error) {
-    console.error('Error fetching cart:', error);
+    log.error('cart.fetch_failed', { error });
     Sentry.captureException(error);
     return NextResponse.json(
       { error: 'Failed to fetch cart' },
@@ -78,6 +80,10 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }
 
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const { productId, quantity } = json.data;
+
       // Get or create cart for user
       let cart = await prisma.cart.findUnique({
         where: { userId: user.id },
@@ -88,8 +94,6 @@ export const POST = withRateLimit(
           data: { userId: user.id },
         });
       }
-
-      const { productId, quantity } = await request.json();
 
       // Input validation and bounds checking
       if (
@@ -103,7 +107,12 @@ export const POST = withRateLimit(
         );
       }
 
-      if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 1000) {
+      if (
+        typeof quantity !== 'number' ||
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        quantity > 1000
+      ) {
         return NextResponse.json(
           { error: 'Invalid quantity. Must be between 1 and 1000.' },
           { status: 400 }
@@ -167,7 +176,7 @@ export const POST = withRateLimit(
         throw error;
       }
     } catch (error) {
-      console.error('Error adding to cart:', error);
+      log.error('cart.add_failed', { error });
       Sentry.captureException(error);
       return NextResponse.json(
         { error: 'Failed to add to cart' },

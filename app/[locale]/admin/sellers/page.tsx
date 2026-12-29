@@ -98,9 +98,9 @@ export default function AdminSellersPage() {
           toast.error('Failed to load sellers');
         }
       })
-      .catch(error => {
+      .catch(() => {
         if (signal?.aborted) return;
-        console.error('Error fetching sellers:', error);
+        console.error('Error fetching sellers');
         toast.error('Failed to load sellers');
       })
       .finally(() => {
@@ -155,8 +155,8 @@ export default function AdminSellersPage() {
         const error = await response.json();
         toast.error(error.message || `Failed to ${action} seller`);
       }
-    } catch (error) {
-      console.error(`Error ${action}ing seller:`, error);
+    } catch {
+      console.error('Failed to update seller verification', action);
       toast.error(`Failed to ${action} seller`);
     } finally {
       setVerifying(false);

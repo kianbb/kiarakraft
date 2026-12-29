@@ -80,9 +80,9 @@ export default function AdminPaymentsPage() {
             setPagination(data.pagination);
           }
         })
-        .catch(error => {
+        .catch(() => {
           if (signal?.aborted) return;
-          console.error('Error fetching payments:', error);
+          console.error('Error fetching payments');
         })
         .finally(() => {
           if (!signal?.aborted) setLoading(false);
@@ -138,8 +138,8 @@ export default function AdminPaymentsPage() {
         const error = await response.json();
         alert(error.error || t('updateFailed'));
       }
-    } catch (error) {
-      console.error('Error updating payment:', error);
+    } catch {
+      console.error('Error updating payment');
       alert(t('updateFailed'));
     } finally {
       setUpdating(null);
@@ -168,8 +168,8 @@ export default function AdminPaymentsPage() {
         return;
       }
       fetchPayments();
-    } catch (err) {
-      console.error('Order status update failed', err);
+    } catch {
+      console.error('Order status update failed');
       alert(t('updateFailed'));
     } finally {
       setUpdating(null);

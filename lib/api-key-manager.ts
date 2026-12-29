@@ -133,10 +133,7 @@ export async function storeApiKey(
       version: newVersion,
     });
 
-    console.log(
-      `API key rotation logged for service: ${service} (v${newVersion})`
-    );
-    console.log(
+    console.warn(
       'Note: Database storage not yet implemented. Keys must be updated in environment variables.'
     );
   } catch (error) {
@@ -187,8 +184,7 @@ function getEnvKey(service: ApiService): string | null {
  */
 export async function deprecateApiKey(service: ApiService): Promise<void> {
   try {
-    console.log(`API key deprecation logged for service ${service}`);
-    console.log('Note: Manual key rotation required in environment variables.');
+    console.warn(`Manual API key rotation required for ${service}`);
   } catch (error) {
     console.error('Failed to log API key deprecation:', error);
     throw error;
@@ -200,12 +196,9 @@ export async function deprecateApiKey(service: ApiService): Promise<void> {
  */
 export async function revokeApiKey(service: ApiService): Promise<void> {
   try {
-    console.log(`⚠️ API KEY REVOCATION ALERT for service: ${service}`);
-    console.log(
-      'ACTION REQUIRED: Remove the API key from environment variables immediately!'
+    console.warn(
+      `API key revocation for ${service} requires immediate removal of ${getEnvVarName(service)}`
     );
-    console.log('Update the following environment variable:');
-    console.log(`  ${getEnvVarName(service)}=<new_key_value>`);
   } catch (error) {
     console.error('Failed to process API key revocation:', error);
     throw error;
@@ -279,11 +272,7 @@ export async function performScheduledRotation(): Promise<void> {
   }
 
   if (rotationAlerts.length > 0) {
-    console.log('\n📋 API KEY ROTATION SUMMARY:');
-    rotationAlerts.forEach(alert => console.log(alert));
-    console.log(
-      '\nACTION: Update the affected API keys in your environment variables.'
-    );
+    console.warn('Update the affected API keys in your environment variables.');
   }
 }
 

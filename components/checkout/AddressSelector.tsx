@@ -44,8 +44,8 @@ export function AddressSelector({
         setAddresses(data);
         return data;
       })
-      .catch(error => {
-        if (!signal?.aborted) console.error('Error fetching addresses:', error);
+      .catch(() => {
+        if (!signal?.aborted) console.error('Error fetching addresses');
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -90,8 +90,8 @@ export function AddressSelector({
         // Auto-select the new/updated address
         onAddressSelect(address);
       }
-    } catch (error) {
-      console.error('Error saving address:', error);
+    } catch {
+      console.error('Error saving address');
     }
   };
 
@@ -127,8 +127,8 @@ export function AddressSelector({
           );
         }
       }
-    } catch (error) {
-      console.error('Error deleting address:', error);
+    } catch {
+      console.error('Error deleting address');
     }
   };
 

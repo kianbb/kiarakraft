@@ -1,7 +1,4 @@
-import {
-  telemetryPrivacyOptions,
-  redactTelemetryEvent,
-} from '../lib/telemetry-policy';
+import * as telemetryPolicy from '../lib/telemetry-policy';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -42,10 +39,7 @@ function load<T>(
   runInNewContext(policyCode, { exports: policy, process: { env }, URL });
   const modules = {
     ...dependencies,
-    './lib/telemetry-policy': {
-      telemetryPrivacyOptions,
-      redactTelemetryEvent,
-    },
+    './lib/telemetry-policy': telemetryPolicy,
     './deployment-policy': policy,
     '@/lib/deployment-policy': policy,
     './lib/deployment-policy': policy,
@@ -490,7 +484,7 @@ async function rendering(env: Env) {
   ).GET();
   const config = load<{
     default: {
-      env: { NEXT_PUBLIC_KK_STAGING: string };
+      env: { NEXT_PUBLIC_KK_STAGING: string; NEXT_PUBLIC_SENTRY_DSN: string };
       images: { remotePatterns: unknown[] };
       headers: () => Promise<
         Array<{ headers: Array<{ key: string; value: string }> }>
@@ -501,7 +495,9 @@ async function rendering(env: Env) {
       __esModule: true,
       default: () => (value: unknown) => value,
     },
-    '@sentry/nextjs': {},
+    '@sentry/nextjs/config': {
+      withSentryConfig: () => assert.fail('Unexpected Sentry build wrapper'),
+    },
   }).default;
   const headers = await config.headers();
   return {
@@ -641,7 +637,11 @@ async function run() {
         'Identity routes must deny before reading a body or profile'
       );
     }
-    const page = await rendering(env);
+    const page = await rendering({
+      ...env,
+      SENTRY_DSN: 'https://synthetic@server.example.invalid/1',
+      NEXT_PUBLIC_SENTRY_DSN: 'https://synthetic@browser.example.invalid/1',
+    });
     assert.equal(page.elementTypes.has('TelemetrySpeed'), false);
     assert.equal(page.elementTypes.has('TelemetryAnalytics'), false);
     assert.ok(
@@ -653,6 +653,7 @@ async function run() {
     assert.equal(await page.robots.text(), 'User-agent: *\nDisallow: /');
     assert.equal(page.noindex, true);
     assert.equal(page.config.env.NEXT_PUBLIC_KK_STAGING, 'true');
+    assert.equal(page.config.env.NEXT_PUBLIC_SENTRY_DSN, '');
     assert.equal(page.config.images.remotePatterns.length, 0);
     const headers = await page.config.headers();
     const csp = headers
@@ -673,7 +674,7 @@ async function run() {
       )
     );
     for (const filename of [
-      'sentry.client.config.ts',
+      'instrumentation-client.ts',
       'sentry.server.config.ts',
       'sentry.edge.config.ts',
     ]) {
@@ -684,17 +685,13 @@ async function run() {
           ...env,
           NEXT_PUBLIC_KK_STAGING: page.config.env.NEXT_PUBLIC_KK_STAGING,
           SENTRY_DSN: 'https://synthetic@example.invalid/1',
+          NEXT_PUBLIC_SENTRY_DSN: 'https://synthetic@example.invalid/1',
         },
         {
-          './lib/telemetry-policy': {
-            telemetryPrivacyOptions,
-            redactTelemetryEvent,
-          },
           '@sentry/nextjs': {
             init: () => {
               init++;
             },
-            httpIntegration: () => ({}),
           },
         }
       );
@@ -830,7 +827,7 @@ async function run() {
   assert.equal(normalPage.config.env.NEXT_PUBLIC_KK_STAGING, 'false');
   assert.ok(normalPage.config.images.remotePatterns.length > 0);
   for (const filename of [
-    'sentry.client.config.ts',
+    'instrumentation-client.ts',
     'sentry.server.config.ts',
     'sentry.edge.config.ts',
   ]) {
@@ -843,14 +840,13 @@ async function run() {
           init: () => {
             init++;
           },
-          httpIntegration: () => ({}),
         },
       }
     );
     assert.equal(
       init,
-      1,
-      `${filename} preserves public deployment initialization`
+      0,
+      `${filename} requires a DSN in an ordinary deployment`
     );
   }
 

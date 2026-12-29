@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -147,6 +148,7 @@ async function run() {
   });
   const dependencies = {
     'next/server': { NextResponse },
+    '@/lib/log': { log: { error() {}, info() {} } },
     '@/lib/prisma': { prisma: store.database },
     '@/lib/csrf': { withCSRF: (handler: Handler) => handler },
     '@/lib/rateLimit': {
@@ -457,6 +459,7 @@ async function run() {
   const register = loadRoute<{ POST: Handler }>(
     'app/api/auth/register/route.ts',
     {
+      '@/lib/json-input': jsonInput,
       ...dependencies,
       '@/lib/db': { prisma: {} },
       '@/lib/captcha': { verifyHumanUser: async () => ({ isHuman: true }) },

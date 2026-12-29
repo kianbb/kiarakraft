@@ -30,14 +30,10 @@ export async function enhanceProductWithoutAI(product: {
   locale?: 'fa' | 'en';
 }): Promise<NonAIEnhancementResult> {
   try {
-    console.log(`🌐 Processing product without AI: ${product.title}`);
-
     // Detect source language if not provided
     const sourceLanguage =
       product.locale || (await detectLanguage(product.title));
     const ispersian = sourceLanguage === 'fa';
-
-    console.log(`   Source language: ${sourceLanguage}`);
 
     // Initialize result
     const result: NonAIEnhancementResult = {
@@ -47,7 +43,6 @@ export async function enhanceProductWithoutAI(product: {
     // Process title and description translations
     if (ispersian) {
       // Original is Persian, translate to English
-      console.log('   Translating from Persian to English...');
 
       const [translatedTitle, translatedDescription] = await translateTexts(
         [product.title, product.description],
@@ -98,7 +93,6 @@ export async function enhanceProductWithoutAI(product: {
       }
     } else {
       // Original is English, translate to Persian
-      console.log('   Translating from English to Persian...');
 
       const [translatedTitle, translatedDescription] = await translateTexts(
         [product.title, product.description],
@@ -151,7 +145,6 @@ export async function enhanceProductWithoutAI(product: {
 
     // Process image if available
     if (product.imageUrl) {
-      console.log('   Resizing image to 1024x1024...');
       const resizedImage = await resizeImageTo1024(product.imageUrl);
 
       if (resizedImage) {
@@ -160,14 +153,12 @@ export async function enhanceProductWithoutAI(product: {
           const base64 = resizedImage.split(',')[1];
           const buffer = Buffer.from(base64, 'base64');
 
-          console.log('   Uploading resized image to Cloudinary...');
           const upload = await uploadImageToCloudinary(buffer, {
             folder: `kiarakraft/products/${product.id}`,
             public_id: `resized-${Date.now()}`,
           });
 
           result.imageUrl = upload.secure_url;
-          console.log('   ✅ Image successfully resized and uploaded');
         } catch (error) {
           console.error('   ❌ Failed to upload resized image:', error);
           // Keep original image URL if upload fails
@@ -180,7 +171,6 @@ export async function enhanceProductWithoutAI(product: {
     }
 
     result.enhanced = true;
-    console.log('✅ Non-AI processing completed successfully');
 
     return result;
   } catch (error) {

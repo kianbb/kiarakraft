@@ -14,8 +14,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    console.log('🔄 FX update triggered via API');
-
     const { updateFxRates } = await import('@/scripts/fx-update');
     const rates = await updateFxRates();
 

@@ -30,4 +30,8 @@ export default defineConfig([
     // visible while auditing the application's existing hydration effects.
     rules: { 'react-hooks/set-state-in-effect': 'warn' },
   },
+  {
+    files: ['{app,components,lib}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+    rules: { 'no-console': ['error', { allow: ['warn', 'error'] }] },
+  },
 ]);

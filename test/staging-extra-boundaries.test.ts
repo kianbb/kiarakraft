@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -58,8 +59,9 @@ function push(env: Env) {
   const calls = { auth: 0, database: 0, body: 0, rateLimit: 0, csrf: 0 };
   const route = load<{
     GET(): Promise<Response>;
-    POST(request: { json(): Promise<object> }): Promise<Response>;
+    POST(request: Pick<Request, 'body'>): Promise<Response>;
   }>('app/api/push/subscribe/route.ts', env, {
+    '@/lib/json-input': jsonInput,
     'next/server': {
       NextResponse: {
         json: (data: Response['data'], options?: { status: number }) => ({
@@ -103,12 +105,15 @@ function push(env: Env) {
     zod,
   });
   const request = {
-    json: async () => {
+    get body() {
       calls.body++;
-      return {
-        endpoint: 'https://push.example.invalid/synthetic',
-        keys: { p256dh: 'synthetic', auth: 'synthetic' },
-      };
+      return new Request('http://local.invalid', {
+        method: 'POST',
+        body: JSON.stringify({
+          endpoint: 'https://push.example.invalid/synthetic',
+          keys: { p256dh: 'synthetic', auth: 'synthetic' },
+        }),
+      }).body;
     },
   };
   return { route, calls, request };

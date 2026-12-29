@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import * as cart from '../lib/cart';
+import * as jsonInput from '../lib/json-input';
+import { log } from '../lib/log';
 import * as orderStock from '../lib/orderStock';
 import * as moderation from '../lib/product-moderation';
 import * as shipping from '../lib/shipping';
@@ -22,6 +24,8 @@ async function run() {
     '@/lib/auth': { auth: async () => ({ user: { email } }) },
     '@/lib/prisma': { prisma },
     '@/lib/cart': cart,
+    '@/lib/json-input': jsonInput,
+    '@/lib/log': { log },
     '@/lib/orderStock': orderStock,
     '@/lib/product-moderation': moderation,
     '@/lib/shipping': shipping,
@@ -62,6 +66,19 @@ async function run() {
       method: 'POST',
       body: JSON.stringify(body),
     });
+  const expectInvalidJson = async (
+    handler: (request: NextRequest) => Promise<Response>
+  ) => {
+    const response = await handler(
+      new NextRequest('http://127.0.0.1/api/synthetic', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"productId": unquoted}',
+      })
+    );
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'INVALID_JSON' });
+  };
   const read = async (): Promise<cart.CartLine[]> =>
     (await GET(new NextRequest('http://127.0.0.1/api/cart'))).json();
   const withdrawn = id + '-withdrawn';
@@ -73,6 +90,9 @@ async function run() {
     await prisma.user.create({
       data: { id, email, password: 'synthetic-only', role: 'BUYER' },
     });
+    await expectInvalidJson(add);
+    await expectInvalidJson(place);
+    assert.equal(await prisma.cart.count({ where: { userId: id } }), 0);
     await prisma.address.create({
       data: {
         id,
@@ -191,6 +211,7 @@ async function run() {
       ...dependencies,
       '@/lib/payments': { getOfflinePaymentAdapter: () => adapter },
     });
+    await expectInvalidJson(pay);
     const initiate = () => pay(post({ orderId: order.id }));
     const first = initiate();
     const timeout = setTimeout(

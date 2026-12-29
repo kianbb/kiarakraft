@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import * as fulfillment from '../lib/fulfillment';
 import * as orderClaim from '../lib/offline-payment-order';
@@ -111,6 +112,7 @@ function setup(
     email: 'admin@example.invalid',
   };
   const dependencies = {
+    '@/lib/json-input': jsonInput,
     'next/server': {
       NextResponse: {
         json: (data: unknown, init?: { status?: number }) => ({
@@ -185,17 +187,19 @@ function setup(
     'app/api/admin/orders/[id]/status/route.ts',
     dependencies
   );
+  const request = (body: object) =>
+    new Request('http://local.invalid', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   return {
     events,
     order,
     payment,
-    mark: () => POST({ json: async () => ({ orderId }) }),
+    mark: () => POST(request({ orderId })),
     markWithReason: (reason = 'Synthetic proof of payment') =>
-      paymentPatch({
-        json: async () => ({ paymentId, action: 'mark_paid', reason }),
-      }),
-    cancel: () =>
-      orderPatch({ json: async () => ({ action: 'cancel' }) }, context),
+      paymentPatch(request({ paymentId, action: 'mark_paid', reason })),
+    cancel: () => orderPatch(request({ action: 'cancel' }), context),
   };
 }
 

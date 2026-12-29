@@ -38,6 +38,7 @@ async function checkGallerySettlement(
   };
   const dependencies = {
     'next/server': { NextResponse },
+    '@/lib/json-input': jsonInput,
     '@/lib/auth': { auth: async () => ({ user: admin }) },
     '@/lib/prisma': {
       prisma: {

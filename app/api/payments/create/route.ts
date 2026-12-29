@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma as realPrisma } from '@/lib/prisma';
@@ -13,6 +14,7 @@ import {
 import { parseOrderId } from '@/lib/validation';
 import { checkPaymentPatterns } from '@/lib/payment-monitor';
 import * as Sentry from '@sentry/nextjs';
+import { log } from '@/lib/log';
 
 // Test overrides (noop in production). Allows injecting fakes in tests.
 type TestOverrides = {
@@ -54,7 +56,9 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
-      const { orderId: rawOrderId } = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const { orderId: rawOrderId } = json.data;
       const orderId = parseOrderId(rawOrderId);
 
       // Verify order belongs to user and is in PENDING status
@@ -151,10 +155,9 @@ export const POST = withRateLimit(
 
       // Log but don't block suspicious payments (monitor mode)
       if (patternCheck.suspicious) {
-        console.warn(
-          `Suspicious payment pattern detected for user ${user.id}:`,
-          patternCheck.activities
-        );
+        log.warn('suspicious_payment_pattern', {
+          activities: patternCheck.activities.map(activity => activity.type),
+        });
         Sentry.captureMessage('Suspicious payment pattern detected', {
           level: 'warning',
           extra: {
@@ -208,9 +211,9 @@ export const POST = withRateLimit(
       }
 
       return NextResponse.json({ redirectUrl: result.redirectUrl });
-    } catch (error) {
-      console.error('Error creating payment:', error);
-      Sentry.captureException(error);
+    } catch {
+      log.error('payment_create_failed');
+      Sentry.captureException(new Error('Payment creation failed'));
       return NextResponse.json(
         { error: 'Failed to create payment' },
         { status: 500 }

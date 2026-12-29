@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import * as shipping from '../lib/shipping';
@@ -59,6 +60,7 @@ async function placeOrder(
   };
   type Handler = (request: unknown) => Promise<{ status: number }>;
   const dependencies: Record<string, unknown> = {
+    '@/lib/json-input': jsonInput,
     'next/server': {
       NextResponse: {
         json: (data: unknown, options?: { status?: number }) => ({
@@ -84,7 +86,12 @@ async function placeOrder(
     'app/api/orders/route.ts',
     dependencies
   );
-  const response = await routeExports.POST({ json: async () => body });
+  const response = await routeExports.POST(
+    new Request('http://local.invalid', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  );
   return { response, createdOrders, createdShipping, transactions };
 }
 

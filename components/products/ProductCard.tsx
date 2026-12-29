@@ -116,7 +116,7 @@ export const ProductCard = React.memo(function ProductCard({
         throw new Error(msg);
       }
     } catch (error) {
-      console.error('Error adding to cart:', error);
+      console.error('Error adding to cart');
       const message =
         (error as Error)?.message ||
         'Failed to add item to cart. Please try again.';

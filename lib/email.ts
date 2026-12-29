@@ -107,7 +107,6 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
         if (result.error || !result.data?.id) {
           throw new Error('Resend did not accept delivery');
         }
-        console.log(`Email sent via Resend: ${result.data.id}`);
         return {
           success: true,
           messageId: result.data?.id,
@@ -137,7 +136,6 @@ export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
         text,
       });
 
-      console.log(`Email sent via SMTP: ${result.messageId}`);
       return {
         success: true,
         messageId: result.messageId,

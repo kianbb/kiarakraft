@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import type { ReactElement } from 'react';
@@ -32,8 +33,10 @@ async function checkVerification(
   const route = loadRoute<{ POST: Handler }>(
     'app/api/admin/sellers/verify/route.ts',
     {
+      '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+      '@/lib/log': { log: { info: capture } },
       '@/lib/auth': { auth: async () => ({ user: { email: admin } }) },
       '@/lib/prisma': {
         prisma: {
@@ -144,16 +147,18 @@ async function checkVerification(
   assert.ok(!email.includes(notes.trim()));
   assert.ok(!email.includes('Admin notes:'));
   assert.ok(!email.includes('یادداشت مدیر:'));
-  assert.deepEqual(entries, [
-    [
-      approved
-        ? 'Seller verification approved and products activated'
-        : 'Seller verification rejected',
-    ],
-    ...(failure === 'email'
-      ? [['Seller verification notification failed']]
-      : []),
-  ]);
+  assert.equal(
+    JSON.stringify(entries),
+    JSON.stringify([
+      [
+        'seller_verification_updated',
+        { outcome: approved ? 'approved' : 'rejected' },
+      ],
+      ...(failure === 'email'
+        ? [['Seller verification notification failed']]
+        : []),
+    ])
+  );
 }
 
 async function run() {

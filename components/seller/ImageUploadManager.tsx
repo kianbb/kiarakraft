@@ -98,8 +98,8 @@ export default function ImageUploadManager({
         setProgress(Math.round(((i + 1) / list.length) * 100));
       }
       if (!rejected) toast.success(t('uploadComplete'));
-    } catch (error) {
-      console.error('Upload error:', error);
+    } catch {
+      console.error('Upload error');
       toast.error(t('uploadFailed'));
     } finally {
       setUploading(false);
