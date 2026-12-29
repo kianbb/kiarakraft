@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import {
+  baseGrants,
+  baseTypes,
+  grants,
+  searchFunctions,
+  table,
+  jobGrantSql,
+  verifyJobGrants,
+} from '../scripts/staging/runtime-grants.mjs';
 import { require as tsxRequire } from 'tsx/cjs/api';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -22,46 +31,6 @@ const { guardPrismaDatabase } = tsxRequire(
   '../lib/staging-database.ts',
   import.meta.url
 );
-
-const grants = {
-  SELECT: ['Category', 'FxRate'],
-  'SELECT, INSERT': ['AIUsage', 'AuditLog', 'NotificationLog', 'OrderItem'],
-  'SELECT, INSERT, DELETE': ['WishlistItem'],
-  'SELECT, INSERT, UPDATE': [
-    'Cart',
-    'Order',
-    'OrderShipping',
-    'Payment',
-    'ReturnRequest',
-    'SellerDocument',
-    'SellerProfile',
-    'User',
-  ],
-  'SELECT, INSERT, UPDATE, DELETE': [
-    'Address',
-    'CartItem',
-    'ListingImage',
-    'PasswordResetToken',
-    'Product',
-    'ProductTranslation',
-    'PushSubscription',
-    'RateLimit',
-    'Review',
-  ],
-};
-const types = [
-  'PaymentGateway',
-  'PaymentStatus',
-  'ReturnStatus',
-  'ShippingMethod',
-];
-const searchFunctions = [
-  'product_search_rank(text, text, text)',
-  'similarity(text, text)',
-  'unaccent(text)',
-  'unaccent(regdictionary, text)',
-];
-const table = name => `public.${pg.escapeIdentifier(name)}`;
 
 async function checkGrants(runtime) {
   let checked = 0;
@@ -89,7 +58,7 @@ async function checkGrants(runtime) {
       }
     }
   }
-  assert.equal(checked, 168);
+  assert.equal(checked, 182);
 }
 
 async function verifyFixtureCommerce(runtime, id) {
@@ -159,6 +128,161 @@ async function verifyFixtureCommerce(runtime, id) {
   }
 }
 
+// Use the real enqueue, offline capture and worker code, bound to a single
+// restricted transaction. Synthetic handlers have no external side effects.
+async function verifyJobWriters(guarded) {
+  const { loadRoute } = tsxRequire('./helpers/load-route.ts', import.meta.url);
+  const library = name => tsxRequire('../lib/' + name + '.ts', import.meta.url);
+  const rollback = new Error('rollback restricted fixtures');
+  const id = randomBytes(12).toString('hex');
+  await assert.rejects(
+    guarded.$transaction(
+      async tx => {
+        assert.equal(
+          await tx.job.count({
+            where: { status: { in: ['PENDING', 'RUNNING'] } },
+          }),
+          0
+        );
+        const db = {
+          payment: tx.payment,
+          $executeRaw: tx.$executeRaw.bind(tx),
+          $queryRaw: tx.$queryRaw.bind(tx),
+          $transaction: callback => callback(tx),
+        };
+        const dependencies = {
+          'node:crypto': { randomUUID },
+          '@/lib/prisma': { prisma: db },
+          './policy': library('jobs/policy'),
+          './registry': library('jobs/registry'),
+        };
+        const queue = loadRoute('lib/jobs/enqueue.ts', dependencies);
+        const { enqueueProductJobs } = loadRoute(
+          'lib/jobs/product-enqueue.ts',
+          {
+            ...dependencies,
+            './enqueue': queue,
+            './schedule': {},
+            '@/lib/deployment-policy': library('deployment-policy'),
+          }
+        );
+        const listing = await tx.product.create({
+          data: {
+            id,
+            slug: id,
+            sellerId: 'kk_local_shop',
+            title: 'کاسه',
+            description: 'Synthetic listing',
+            priceToman: 250000,
+          },
+        });
+        await enqueueProductJobs(tx, listing, false);
+        await tx.productEnhancementSuggestion.create({
+          data: { productId: id, sourceRevision: 0, content: {} },
+        });
+        await tx.productEnhancementSuggestion.update({
+          where: { productId: id },
+          data: { content: { title: 'Draft' } },
+        });
+        await tx.productEnhancementSuggestion.delete({
+          where: { productId: id },
+        });
+
+        await tx.order.create({
+          data: {
+            id,
+            userId: 'kk_local_buyer',
+            addressId: 'kk_local_address',
+            totalToman: 260000,
+            items: {
+              create: {
+                productId: 'kk_local_bowl',
+                quantity: 1,
+                unitPriceToman: 250000,
+              },
+            },
+            payment: {
+              create: {
+                gateway: 'OFFLINE',
+                status: 'PENDING',
+                amountToman: 260000,
+              },
+            },
+          },
+        });
+        const capture = loadRoute('app/api/admin/payments/mark-paid/route.ts', {
+          ...dependencies,
+          'next/server': { NextResponse: Response },
+          '@/lib/auth': { auth: async () => ({ user: { role: 'ADMIN' } }) },
+          '@/lib/csrf': { withCSRF: fn => fn },
+          '@/lib/rateLimit': { withRateLimit: (_, fn) => fn },
+          '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
+          '@/lib/jobs/notification-enqueue': loadRoute(
+            'lib/jobs/notification-enqueue.ts',
+            { './enqueue': queue }
+          ),
+          '@/lib/validation': library('validation'),
+          '@/lib/orderStock': library('orderStock'),
+          '@/lib/offline-payment-order': library('offline-payment-order'),
+          '@sentry/nextjs': {
+            captureException(error) {
+              throw error;
+            },
+          },
+        });
+        const response = await capture.POST({
+          json: async () => ({ orderId: id }),
+        });
+        assert.equal(response.status, 200);
+        assert.equal(
+          (await tx.payment.findUniqueOrThrow({ where: { orderId: id } }))
+            .status,
+          'PAID'
+        );
+        assert.equal(
+          (await tx.order.findUniqueOrThrow({ where: { id } })).status,
+          'PAID'
+        );
+        const done = async () => ({});
+        const { runJobs } = loadRoute(
+          'lib/jobs/runner.ts',
+          {
+            ...dependencies,
+            '@/lib/progress-messages': library('progress-messages'),
+            '@sentry/nextjs': {},
+            './handlers': {
+              handlers: {
+                PRODUCT_TRANSLATION: done,
+                PRODUCT_ASSESSMENT: done,
+                NOTIFICATION: done,
+              },
+            },
+          },
+          { globals: { AbortController, setTimeout, clearTimeout } }
+        );
+        const batch = await runJobs({ limit: 4, workerId: id });
+        assert.equal(batch.succeeded, 4);
+        const removed = await tx.job.deleteMany({
+          where: {
+            status: 'SUCCEEDED',
+            lockedBy: null,
+            OR: [
+              { payload: { path: ['productId'], equals: id } },
+              { payload: { path: ['orderId'], equals: id } },
+            ],
+          },
+        });
+        assert.equal(removed.count, 4);
+        throw rollback;
+      },
+      { timeout: 15000 }
+    ),
+    error => error === rollback
+  );
+  assert.equal(await guarded.product.count({ where: { id } }), 0);
+  assert.equal(await guarded.order.count({ where: { id } }), 0);
+}
+
 async function verifyGuardedPrisma(runtime, target, policy) {
   const prisma = new PrismaClient({
     adapter: new PrismaPg(localPrismaPoolOptions(target.href, 'test'), {
@@ -181,6 +305,7 @@ async function verifyGuardedPrisma(runtime, target, policy) {
     assert.equal(product.id, 'kk_local_bowl');
     assert.deepEqual(identity, [{ role: policy.roleName }]);
 
+    await verifyJobWriters(guarded);
     const refused = guardPrismaDatabase(prisma, () =>
       verifyProductionDatabaseIdentity(runtime, {
         ...policy,
@@ -212,13 +337,13 @@ async function main() {
     created = true;
     await owner.query(`GRANT CONNECT ON DATABASE kiarakraft_test TO ${role}`);
     await owner.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
-    for (const [privileges, names] of Object.entries(grants)) {
+    for (const [privileges, names] of Object.entries(baseGrants)) {
       await owner.query(
         `GRANT ${privileges} ON ${names.map(table).join(', ')} TO ${role}`
       );
     }
     await owner.query(
-      `GRANT USAGE ON TYPE ${types.map(table).join(', ')} TO ${role}`
+      `GRANT USAGE ON TYPE ${baseTypes.map(table).join(', ')} TO ${role}`
     );
     await owner.query(
       `GRANT EXECUTE ON FUNCTION ${searchFunctions.map(name => `public.${name}`).join(', ')} TO ${role}`
@@ -237,6 +362,12 @@ async function main() {
         roleName: 'other_runtime',
       })
     );
+    await assert.rejects(
+      verifyJobGrants(runtime),
+      /Missing runtime job privileges/
+    );
+    await owner.query(jobGrantSql(roleName));
+    await verifyJobGrants(runtime);
     await checkGrants(runtime);
     await verifyGuardedPrisma(runtime, runtimeTarget, policy);
     await verifyFixtureCommerce(runtime, roleName);
@@ -290,5 +421,5 @@ async function main() {
 
 await main();
 console.log(
-  'Restricted login, 168 effective grants, guarded Prisma, checkout-to-return SQL, denials and rollback passed.'
+  'Restricted login, 182 effective grants, guarded Prisma, listing, offline capture, four-job batch, checkout-to-return SQL, denials and rollback passed.'
 );

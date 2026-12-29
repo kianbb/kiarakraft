@@ -116,6 +116,7 @@ function setup(
         }),
       },
     },
+    '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
       auth: async () => ({
         user: {
@@ -186,6 +187,17 @@ function setup(
         },
         $transaction: (operation: (tx: unknown) => Promise<unknown>) =>
           operation({
+            $executeRaw: async (
+              _sql: TemplateStringsArray,
+              _id: string,
+              type: string,
+              raw: string
+            ) => {
+              assert.equal(type, 'NOTIFICATION');
+              assert.equal(JSON.parse(raw).event, 'order_shipped');
+              notifications++;
+              return 1;
+            },
             $queryRaw: async () => [
               {
                 id: 'synthetic-order',
@@ -225,11 +237,6 @@ function setup(
     '@/lib/order-read': orderRead,
     '@/lib/orderStatus': orderStatus,
     '@/lib/fulfillment': fulfillment,
-    '@/lib/notifications': {
-      sendFulfillmentNotification: () => {
-        notifications++;
-      },
-    },
     '@sentry/nextjs': { setUser: () => {}, captureException: () => {} },
   };
   const list = loadRoute<{ GET: Handler }>(
@@ -345,7 +352,7 @@ async function run() {
     updatedAt: sampleOrder.updatedAt,
   });
   assert.equal(owner.writes(), 1);
-  assert.equal(owner.notifications(), 1);
+  assert.equal(owner.notifications(), 2, 'one job per channel');
 
   for (const sellerIds of [
     ['other-profile'],

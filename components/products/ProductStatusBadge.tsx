@@ -11,11 +11,12 @@ import { useTranslations, useLocale } from 'next-intl';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
+import { badgeVariants } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react';
 import { ProductWithRelations } from '@/types/database';
@@ -384,16 +385,17 @@ export function ProductStatusBadge({
     <>
       {/* Clickable Badge */}
       <Dialog>
-        <DialogTrigger asChild>
-          <Badge
-            className="cursor-pointer hover:opacity-80 transition-opacity"
-            variant={getStatusVariant()}
-          >
-            {getStatusIcon()}
-            {t(
-              `eligibility_${currentProduct.eligibilityStatus?.toLowerCase()}`
-            ) || currentProduct.eligibilityStatus}
-          </Badge>
+        <DialogTrigger
+          type="button"
+          className={badgeVariants({
+            variant: getStatusVariant(),
+            className: 'cursor-pointer hover:opacity-80',
+          })}
+        >
+          {getStatusIcon()}
+          {t(
+            `eligibility_${currentProduct.eligibilityStatus?.toLowerCase()}`
+          ) || currentProduct.eligibilityStatus}
         </DialogTrigger>
 
         {/* Detail Modal - Render consistently to avoid hydration issues */}
@@ -403,6 +405,11 @@ export function ProductStatusBadge({
             <>
               <DialogHeader>
                 <DialogTitle>{t('productReviewStatus')}</DialogTitle>
+                {currentProduct.eligibilityStatus === 'REVIEW' && (
+                  <DialogDescription>
+                    {t('manualReviewDescription')}
+                  </DialogDescription>
+                )}
               </DialogHeader>
 
               <div className="space-y-4">

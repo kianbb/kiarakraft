@@ -150,7 +150,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Build with local-only service configuration
-        run: npm run build:local
+        run: npm run build:local:test
 
       - name: Run browser end-to-end tests against the local build
         env:
@@ -158,7 +158,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/dev/run.mjs start > "$RUNNER_TEMP/kiarakraft-e2e-server.log" 2>&1 &
+          node scripts/dev/run.mjs start-test > "$RUNNER_TEMP/kiarakraft-e2e-server.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
 

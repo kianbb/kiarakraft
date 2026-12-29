@@ -22,10 +22,10 @@ export function loadRoute<T>(
   const code = ts.transpileModule(source, {
     fileName: path,
     compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2020,
       esModuleInterop: true,
-      jsx: ts.JsxEmit.ReactJSX,
     },
   }).outputText;
   const routeExports = {};

@@ -88,6 +88,7 @@ export async function enhanceProductPresentation(input: {
   price?: number;
   locale?: 'fa' | 'en';
   userId?: string;
+  signal?: AbortSignal;
 }): Promise<EnhancementResult> {
   try {
     const openaiKey = process.env.OPENAI_API_KEY;
@@ -149,6 +150,7 @@ Focus on highlighting handmade qualities and improving marketability.`,
       },
     ];
 
+    input.signal?.throwIfAborted();
     await reserveAICall({
       userId: input.userId,
       purpose: 'product-enhancement',
@@ -167,64 +169,67 @@ Focus on highlighting handmade qualities and improving marketability.`,
     });
 
     // Use GPT-5 mini for analysis (more cost-effective than GPT-5)
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-5-mini-2025-08-07', // Using GPT-5 mini with exact model version
-      messages,
-      max_completion_tokens: 10000, // GPT-5 has invisible reasoning tokens that count toward output
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'product_enhancement',
-          strict: true,
-          schema: {
-            type: 'object',
-            properties: {
-              enhancedTitle: { type: 'string' },
-              enhancedTitleEn: { type: ['string', 'null'] },
-              enhancedDescription: { type: 'string' },
-              enhancedDescriptionEn: { type: ['string', 'null'] },
-              suggestedTags: {
-                type: 'array',
-                items: { type: 'string' },
-                maxItems: 10,
+    const completion = await openai.chat.completions.create(
+      {
+        model: 'gpt-5-mini-2025-08-07', // Using GPT-5 mini with exact model version
+        messages,
+        max_completion_tokens: 10000, // GPT-5 has invisible reasoning tokens that count toward output
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'product_enhancement',
+            strict: true,
+            schema: {
+              type: 'object',
+              properties: {
+                enhancedTitle: { type: 'string' },
+                enhancedTitleEn: { type: ['string', 'null'] },
+                enhancedDescription: { type: 'string' },
+                enhancedDescriptionEn: { type: ['string', 'null'] },
+                suggestedTags: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  maxItems: 10,
+                },
+                suggestedTagsEn: {
+                  type: ['array', 'null'],
+                  items: { type: 'string' },
+                  maxItems: 10,
+                },
+                imageEnhancementTips: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
+                imageEditPrompt: { type: 'string' },
+                improvements: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
+                confidence: {
+                  type: 'number',
+                  minimum: 0,
+                  maximum: 100,
+                },
               },
-              suggestedTagsEn: {
-                type: ['array', 'null'],
-                items: { type: 'string' },
-                maxItems: 10,
-              },
-              imageEnhancementTips: {
-                type: 'array',
-                items: { type: 'string' },
-              },
-              imageEditPrompt: { type: 'string' },
-              improvements: {
-                type: 'array',
-                items: { type: 'string' },
-              },
-              confidence: {
-                type: 'number',
-                minimum: 0,
-                maximum: 100,
-              },
+              required: [
+                'enhancedTitle',
+                'enhancedTitleEn',
+                'enhancedDescription',
+                'enhancedDescriptionEn',
+                'suggestedTags',
+                'suggestedTagsEn',
+                'imageEnhancementTips',
+                'imageEditPrompt',
+                'improvements',
+                'confidence',
+              ],
+              additionalProperties: false,
             },
-            required: [
-              'enhancedTitle',
-              'enhancedTitleEn',
-              'enhancedDescription',
-              'enhancedDescriptionEn',
-              'suggestedTags',
-              'suggestedTagsEn',
-              'imageEnhancementTips',
-              'imageEditPrompt',
-              'improvements',
-              'confidence',
-            ],
-            additionalProperties: false,
           },
         },
       },
-    });
+      { signal: input.signal }
+    );
 
     const response = completion.choices[0]?.message?.content;
 
@@ -255,8 +260,10 @@ Focus on highlighting handmade qualities and improving marketability.`,
           originalImageUrl: input.imageUrl,
           editPrompt: result.imageEditPrompt,
           userId: input.userId,
+          signal: input.signal,
         });
       } catch (error) {
+        input.signal?.throwIfAborted();
         console.error('Image enhancement failed, using original:', error);
       }
     }
@@ -276,6 +283,7 @@ Focus on highlighting handmade qualities and improving marketability.`,
       improvements: result.improvements,
     };
   } catch (error) {
+    input.signal?.throwIfAborted();
     if (error instanceof AIBudgetError) throw error;
     // Log detailed error information
     console.error('🚨 AI ENHANCEMENT FAILED - USING BASIC FALLBACK', {
@@ -315,8 +323,10 @@ async function enhanceImageWithGPTImage1(params: {
   originalImageUrl: string;
   editPrompt: string;
   userId?: string;
+  signal?: AbortSignal;
 }): Promise<string> {
   try {
+    params.signal?.throwIfAborted();
     await reserveAICall({
       userId: params.userId,
       purpose: 'product-image-edit',
@@ -328,6 +338,7 @@ async function enhanceImageWithGPTImage1(params: {
       maxRetries: 0,
     });
 
+    params.signal?.throwIfAborted();
     // Securely fetch the original image with SSRF protection
     const fetchResult = await secureFetchImage(params.originalImageUrl, 10000); // 10 second timeout
 
@@ -360,14 +371,17 @@ async function enhanceImageWithGPTImage1(params: {
     try {
       // Primary path: GPT Image 1 edit
       // Explicitly set quality to high (default) - costs $0.167 per 1024x1024 image
-      response = await openai.images.edit({
-        model: 'gpt-image-1',
-        image: imageFile,
-        prompt: realisticPrompt,
-        size: '1024x1024',
-        quality: 'high', // Explicit quality setting: high=$0.167, medium=$0.042, low=$0.011
-        n: 1,
-      });
+      response = await openai.images.edit(
+        {
+          model: 'gpt-image-1',
+          image: imageFile,
+          prompt: realisticPrompt,
+          size: '1024x1024',
+          quality: 'high', // Explicit quality setting: high=$0.167, medium=$0.042, low=$0.011
+          n: 1,
+        },
+        { signal: params.signal }
+      );
     } catch (err) {
       // Graceful fallback: if the account is not verified for gpt-image-1
       const msg = (err as Error)?.message || '';
@@ -412,6 +426,7 @@ export async function enhanceProductBeforeApproval(product: {
   categorySlug?: string;
   price?: number;
   userId?: string;
+  signal?: AbortSignal;
   locale?: 'fa' | 'en';
 }): Promise<{
   enhanced: boolean;
@@ -433,6 +448,7 @@ export async function enhanceProductBeforeApproval(product: {
       categorySlug: product.categorySlug,
       price: product.price,
       userId: product.userId,
+      signal: product.signal,
       locale: product.locale || 'fa', // Default to Persian if not specified
     });
 

@@ -9,7 +9,8 @@ import { isStagingDeployment } from './deployment-policy';
  * @returns Base64 encoded resized image
  */
 export async function resizeImageTo1024(
-  imageUrl: string
+  imageUrl: string,
+  jobSignal?: AbortSignal
 ): Promise<string | null> {
   if (isStagingDeployment()) return null;
   try {
@@ -33,12 +34,15 @@ export async function resizeImageTo1024(
       return null;
     }
 
+    jobSignal?.throwIfAborted();
     // Fetch the image with timeout
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000); // 10 second timeout
 
     const response = await fetch(safeUrl, {
-      signal: controller.signal,
+      signal: jobSignal
+        ? AbortSignal.any([jobSignal, controller.signal])
+        : controller.signal,
       headers: {
         'User-Agent': 'KiaraKraft/1.0', // Identify our service
       },
@@ -46,6 +50,7 @@ export async function resizeImageTo1024(
     }).finally(() => clearTimeout(timeout));
 
     if (!response.ok) {
+      if (jobSignal) throw new Error('Failed to fetch image');
       console.error('Failed to fetch image:', response.status);
       return null;
     }
@@ -77,6 +82,7 @@ export async function resizeImageTo1024(
     const base64 = resizedBuffer.toString('base64');
     return `data:image/jpeg;base64,${base64}`;
   } catch (error) {
+    if (jobSignal) throw error;
     console.error('Image resizing failed:', error);
     return null;
   }

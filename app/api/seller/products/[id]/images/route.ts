@@ -1,12 +1,17 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import {
   ImageOrderError,
   reorderProductImages,
 } from '@/lib/product-image-order';
 import { NextRequest, NextResponse } from 'next/server';
+import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
-import { uploadImageToCloudinary } from '@/lib/cloudinary';
+import {
+  deleteImageFromCloudinary,
+  uploadImageToCloudinary,
+} from '@/lib/cloudinary';
 import { withCSRF } from '@/lib/csrf';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import {
@@ -25,12 +30,14 @@ const limitedUpload = withRateLimit(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> | { id: string } }
   ) {
+    const uploadedIds: string[] = [];
     try {
       // Handle params as Promise (Next.js 15 change)
       const resolvedParams = await params;
       const productId = resolvedParams.id;
 
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
       if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
@@ -67,29 +74,42 @@ const limitedUpload = withRateLimit(
       const images: Buffer[] = [];
       for (const file of files) images.push(await readProductImage(file));
 
-      const existingCount = await prisma.listingImage.count({
-        where: { productId },
-      });
-      let nextSort = existingCount;
-
-      const results: Array<{ id: string; url: string; sortOrder: number }> = [];
-
+      const urls: string[] = [];
       for (const buffer of images) {
         const uploaded = await uploadImageToCloudinary(buffer, {
           folder: `kiarakraft/products/${productId}`,
         });
-        const created = await prisma.listingImage.create({
-          data: { productId, url: uploaded.secure_url, sortOrder: nextSort++ },
-        });
-        results.push({
-          id: created.id,
-          url: created.url,
-          sortOrder: created.sortOrder,
-        });
+        uploadedIds.push(uploaded.public_id);
+        urls.push(uploaded.secure_url);
       }
+      const results = await withImageRevision(
+        prisma,
+        productId,
+        product.sellerId,
+        async tx => {
+          let nextSort = await tx.listingImage.count({ where: { productId } });
+          const created = [];
+          for (const url of urls) {
+            created.push(
+              await tx.listingImage.create({
+                data: { productId, url, sortOrder: nextSort++ },
+                select: { id: true, url: true, sortOrder: true },
+              })
+            );
+          }
+          return created;
+        }
+      );
 
+      // Committed assets must survive even if response serialization fails.
+      uploadedIds.length = 0;
       return NextResponse.json({ success: true, images: results });
     } catch (error) {
+      const cleanup = await Promise.allSettled(
+        uploadedIds.map(async id => deleteImageFromCloudinary(id))
+      );
+      if (cleanup.some(result => result.status === 'rejected' || !result.value))
+        console.error('Product image batch cleanup incomplete');
       if (error instanceof ProductImageInputError) {
         return NextResponse.json(
           { error: error.message },
@@ -126,6 +146,7 @@ export const PATCH = withRateLimit(
     const params = await routeParams;
     try {
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
       if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
@@ -154,7 +175,12 @@ export const PATCH = withRateLimit(
       }
 
       const body = await request.json();
-      await reorderProductImages(prisma, productId, body?.order);
+      await reorderProductImages(
+        prisma,
+        productId,
+        body?.order,
+        product.sellerId
+      );
 
       return NextResponse.json({ success: true });
     } catch (error) {

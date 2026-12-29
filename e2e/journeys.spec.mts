@@ -4,9 +4,11 @@ import {
   expect,
   locales,
   messages,
+  onboardSeller,
   openPage,
   signIn,
   test,
+  updateListing,
   type Locale,
 } from './support.mjs';
 
@@ -19,30 +21,106 @@ for (const locale of locales) {
     const seller = await scenario.newPage();
     const operator = await scenario.newPage();
     const buyer = await scenario.newPage();
-    const slug =
-      await test.step('Seller signs in and submits a listing with a PNG', () =>
-        createListing(seller, scenario, locale));
+    const { slug, editPath } =
+      await test.step('A new seller registers, completes manual onboarding and submits a listing', async () => {
+        await onboardSeller(seller, operator, scenario, locale);
+        await scenario.addEarlierReviews();
+        return createListing(seller, scenario, locale);
+      });
 
-    await test.step('Operator approves a manual review and the public listing appears', async () => {
-      const path = `/${locale}/product/${slug}`;
-      await buyer.goto(path);
+    await test.step('Operator pages through the queue, re-reviews a changed listing, and records a rejection before approval', async () => {
+      const productPath = `/product/${slug}`;
+      await buyer.goto(`/${locale}${productPath}`);
       await expect(buyer.getByTestId('404-page')).toBeAttached();
+
+      const queueRoute = '/admin/moderation';
+      await openPage(operator, locale, queueRoute);
+      const listing = operator.getByRole('article').filter({
+        has: operator.getByRole('heading', {
+          name: scenario.title,
+          exact: true,
+        }),
+      });
+      const pager = operator.getByRole('navigation', {
+        name: t.admin.productModeration,
+        exact: true,
+      });
+      const next = pager.getByRole('link', { name: t.admin.next, exact: true });
+      await expect(listing).toHaveCount(0);
+      await expect(next).toBeVisible();
+      while ((await next.isVisible()) && !(await listing.isVisible())) {
+        const href = await next.getAttribute('href');
+        if (!href)
+          throw new Error('Moderation next page is missing its destination.');
+        await next.click();
+        await expect(operator).toHaveURL(href);
+      }
       await expect(
-        buyer.getByRole('heading', { name: scenario.title, exact: true })
-      ).toHaveCount(0);
-      await signIn(operator, locale, 'admin', `/${locale}/admin`);
-      await operator
-        .getByRole('link', { name: new RegExp(t.admin.productModeration) })
-        .click();
-      const listing = operator
-        .getByRole('article')
-        .filter({ hasText: scenario.title });
-      await expect(
-        listing.getByRole('img', { name: 'synthetic-bowl.png' })
+        listing.getByRole('img', { name: 'synthetic-bowl.png', exact: true })
       ).toBeVisible();
+      await expect(
+        listing.getByRole('img', {
+          name: 'synthetic-bowl-detail.png',
+          exact: true,
+        })
+      ).toBeVisible();
+      const queue = queueRoute + new URL(operator.url()).search;
+      const approve = listing.getByRole('button', {
+        name: t.admin.approve,
+        exact: true,
+      });
+
+      await updateListing(
+        seller,
+        locale,
+        editPath,
+        'The seller updated this synthetic listing during moderation.'
+      );
+      await scenario.waitForReview(slug);
+      await approve.click();
+      await expect(
+        operator
+          .getByRole('alert')
+          .filter({ hasText: t.admin.moderationChanged })
+      ).toBeVisible();
+      await buyer.goto(`/${locale}${productPath}`);
+      await expect(buyer.getByTestId('404-page')).toBeAttached();
+
+      const reason = 'Please clarify the synthetic listing description.';
+      await openPage(operator, locale, queue);
       await listing
-        .getByRole('button', { name: t.admin.approve, exact: true })
+        .getByLabel(t.admin.moderationReason, { exact: true })
+        .fill(reason);
+      await listing
+        .getByRole('button', { name: t.admin.reject, exact: true })
         .click();
+      await expect(
+        operator.getByText(t.admin.moderationRejected, { exact: true })
+      ).toBeVisible();
+      await expect(listing).toHaveCount(0);
+      await openPage(seller, locale, '/seller/products');
+      const sellerListing = seller.getByRole('article').filter({
+        has: seller.getByRole('heading', { name: scenario.title, exact: true }),
+      });
+      await sellerListing
+        .getByRole('button', {
+          name: t.seller.eligibility_rejected,
+          exact: true,
+        })
+        .click();
+      await expect(
+        seller.getByRole('dialog').getByText(reason, { exact: true })
+      ).toBeVisible();
+
+      await updateListing(
+        seller,
+        locale,
+        editPath,
+        'The synthetic bowl was shaped by hand and glazed in the test studio.'
+      );
+      await scenario.waitForReview(slug);
+      await openPage(operator, locale, queue);
+      await approve.click();
       await expect(listing).toHaveCount(0);
       await openPage(buyer, locale, `/product/${slug}`);
       await expect(
@@ -52,6 +130,7 @@ for (const locale of locales) {
 
     const orderId =
       await test.step('Buyer searches the storefront and places an offline order', async () => {
+        await scenario.resetCartRateLimits();
         await signIn(buyer, locale, 'buyer', `/${locale}`);
         await expect(
           buyer

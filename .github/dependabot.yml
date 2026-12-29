@@ -4,13 +4,13 @@ updates:
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:
-      interval: 'monthly'
+      interval: 'weekly'
       day: 'monday'
     open-pull-requests-limit: 5
-    reviewers:
-      - 'kian'
-    assignees:
-      - 'kian'
+    # Wait before proposing a new release, so a compromised or broken version
+    # has time to be noticed and pulled.
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: 'deps'
       include: 'scope'
@@ -79,10 +79,10 @@ updates:
     schedule:
       interval: 'monthly'
     open-pull-requests-limit: 3
-    reviewers:
-      - 'kian'
-    assignees:
-      - 'kian'
+    # Wait before proposing a new release, so a compromised or broken version
+    # has time to be noticed and pulled.
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: 'ci'
       include: 'scope'

@@ -77,6 +77,7 @@ for (const locale of locales) {
     await capture(storefront, 'checkout');
 
     const seller = await scenario.newPage();
+    await signIn(seller, locale, 'seller', `/${locale}/seller`);
     await createListing(seller, scenario, locale);
     await openPage(seller, locale, '/seller');
     await expect(

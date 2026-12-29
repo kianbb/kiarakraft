@@ -1,0 +1,31 @@
+# Background jobs
+
+Enqueue inside the business transaction and call `scheduleJobs()` after commit.
+Next.js `after()` runs a small batch. The daily cron recovers expired leases,
+runs due work and removes completed records after 30 days (90 for failures).
+
+Delivery is **at least once**. SMTP fallback and web push can send twice if a
+provider accepts a request before the worker times out. Resend email uses
+`notification/<jobId>` as the same idempotency key across retries.
+
+Authenticated seller and admin API requests also check for due jobs and
+expired leases after the response. A shared PostgreSQL `RateLimit` row admits
+at most one opportunistic batch per minute. Recovery counts backoff from the
+lease expiry, so an overdue retry can run in the same sweep.
+
+## Optional free scheduler for deployment
+
+`.github/workflows/jobs-tick.yml` is manual-only by default. At deployment set
+the repository secret `JOBS_RUN_URL` to the full HTTPS endpoint ending in
+`/api/jobs/run` and `CRON_SECRET` to the matching deployment secret. Test the
+workflow with **Run workflow**, then uncomment both schedule lines on the
+default branch to POST every 15 minutes. This uses GitHub Actions runner
+minutes. Check the repository's free allowance before enabling it.
+
+## Release steps
+
+1. Apply the reviewed forward migration `20261122000000_durable_jobs` with the migration role.
+2. Generate the incremental grants with `node scripts/staging/runtime-grants.mjs RUNTIME_ROLE` using the actual restricted role name. Review the SQL and apply it with the authorized provisioning role. Both tables need SELECT, INSERT, UPDATE and DELETE. The two job enums need USAGE. No sequences are involved.
+3. Verify with the runtime login before releasing writers. The guarded build preflight (`node scripts/staging/build.mjs --preflight-only`) checks identity and each job privilege in both staging and production.
+4. Set `CRON_SECRET` in production. Keep staging and Preview unscheduled.
+5. For the approved production release only, generate the config **before deployment** with `KK_DEPLOYMENT_MODE=production VERCEL_ENV=production node scripts/staging/vercel-config.mjs > .local/vercel.production.json`. Supply that file using the [Vercel CLI local config option](https://vercel.com/docs/cli/global-options#local-config) `--local-config .local/vercel.production.json`. This registers `GET /api/jobs/cron` daily at 03:00 UTC. The shared `vercel.json` has no cron.

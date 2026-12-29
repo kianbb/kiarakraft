@@ -71,31 +71,33 @@ model Category {
 
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model Product {
-  id                    String               @id @default(cuid())
+  id                    String                        @id @default(cuid())
   sellerId              String
   categoryId            String?
   title                 String
-  slug                  String               @unique
+  slug                  String                        @unique
   description           String
   priceToman            Int
-  stock                 Int                  @default(0)
-  active                Boolean              @default(true)
-  isTest                Boolean              @default(false) // Marks internal/demo products that must be hidden from public listings
-  ratingAvg             Float                @default(0)
-  ratingCount           Int                  @default(0)
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
+  stock                 Int                           @default(0)
+  revision              Int                           @default(0)
+  active                Boolean                       @default(true)
+  isTest                Boolean                       @default(false) // Marks internal/demo products that must be hidden from public listings
+  ratingAvg             Float                         @default(0)
+  ratingCount           Int                           @default(0)
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
   eligibilityConfidence Int?
   eligibilityReasons    String?
-  eligibilityStatus     String               @default("PENDING")
-  tags                  Json?                // Array of strings for product tags
+  eligibilityStatus     String                        @default("PENDING")
+  tags                  Json? // Array of strings for product tags
   cartItems             CartItem[]
   images                ListingImage[]
   orderItems            OrderItem[]
   wishlistItems         WishlistItem[]
-  category              Category?            @relation(fields: [categoryId], references: [id])
-  seller                SellerProfile        @relation(fields: [sellerId], references: [id])
+  category              Category?                     @relation(fields: [categoryId], references: [id])
+  seller                SellerProfile                 @relation(fields: [sellerId], references: [id])
   translations          ProductTranslation[]
+  enhancementSuggestion ProductEnhancementSuggestion?
   reviews               Review[]
 
   @@index([description(ops: raw("gin_trgm_ops"))], map: "product_desc_trgm_idx", type: Gin)
@@ -403,4 +405,51 @@ model AIUsage {
   @@index([userId])
   @@index([actorId, timestamp])
   @@index([timestamp])
+}
+
+enum JobType {
+  PRODUCT_TRANSLATION
+  PRODUCT_ENHANCEMENT
+  PRODUCT_ASSESSMENT
+  NOTIFICATION
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model Job {
+  id             String    @id @default(uuid())
+  type           JobType
+  payload        Json
+  status         JobStatus @default(PENDING)
+  attempts       Int       @default(0)
+  maxAttempts    Int       @default(4)
+  runAfter       DateTime  @default(now())
+  lockedAt       DateTime?
+  lockedBy       String?
+  lastError      String?   @db.VarChar(160)
+  note           String?   @db.VarChar(160)
+  dedupeKey      String?   @unique
+  sourceRevision Int?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  completedAt    DateTime?
+
+  @@index([status, runAfter, id])
+  @@index([status, lockedAt, id])
+  @@index([status, completedAt, id])
+}
+
+model ProductEnhancementSuggestion {
+  productId      String  @id
+  sourceRevision Int
+  content        Json
+  image          Bytes?
+  imageMimeType  String?
+  product        Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 }

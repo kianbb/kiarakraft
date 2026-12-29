@@ -47,6 +47,7 @@ async function main() {
             }),
           },
         },
+        '@/lib/jobs/schedule': { scheduleDueJobs() {} },
         '@/lib/auth': { auth: async () => ({ user: { email: user.email } }) },
         '@/lib/prisma': {
           prisma: {

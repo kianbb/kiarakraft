@@ -34,7 +34,9 @@
     "setup": "node scripts/dev/setup.mjs",
     "dev:local": "node scripts/dev/run.mjs dev",
     "start:local": "node scripts/dev/run.mjs start",
+    "start:local:test": "node scripts/dev/run.mjs start-test",
     "build:local": "node scripts/dev/run.mjs build",
+    "build:local:test": "node scripts/dev/run.mjs build-test",
     "test:tooling": "node --test test/tooling/*.test.mjs",
     "test:integration": "node scripts/dev/integration.mjs",
     "db:local:start": "node scripts/dev/local-db.mjs start",
@@ -57,7 +59,7 @@
     "@react-email/render": "2.2.0",
     "@sentry/nextjs": "11.11.0",
     "@tailwindcss/postcss": "^4.1.18",
-    "@types/sanitize-html": "^2.16.0",
+    "@types/sanitize-html": "^2.16.2",
     "@types/web-push": "^3.6.4",
     "@vercel/analytics": "^1.5.0",
     "@vercel/functions": "^3.3.4",
@@ -78,7 +80,7 @@
     "react-dom": "19.2.9",
     "react-hook-form": "^7.65.0",
     "resend": "6.12.3",
-    "sanitize-html": "2.18.1",
+    "sanitize-html": "^2.19.0",
     "sharp": "0.35.5",
     "smtp-mailer": "npm:nodemailer@10.3.1",
     "sonner": "^2.0.7",
@@ -113,7 +115,13 @@
   "overrides": {
     "@prisma/config@7.10.1": {
       "effect": "3.22.1"
-    }
+    },
+    "cross-spawn": "^7.1.2",
+    "glob@^14.0.0": "^14.0.9",
+    "minimatch@^11.0.0": "^11.0.30",
+    "mysql2": "^3.27.0",
+    "domutils": "^4.1.2",
+    "htmlparser2": "^12.0.0"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [

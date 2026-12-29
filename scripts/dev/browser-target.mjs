@@ -1,7 +1,11 @@
-import { safeEnvironment } from './environment.mjs';
+import { assertLocalDatabase, safeEnvironment } from './environment.mjs';
 
 export function browserTarget() {
-  const env = safeEnvironment({ nodeEnv: 'test' });
+  const env = safeEnvironment({ kind: 'test', nodeEnv: 'test' });
+  if (!env.KK_TEST_DATABASE_URL)
+    throw new Error(
+      'Browser tests require a configured isolated test database.'
+    );
   if (env.NEXT_URL !== env.NEXTAUTH_URL) {
     throw new Error(
       'Browser tests require the guarded app origin for KK_APP_PORT.'
@@ -10,9 +14,19 @@ export function browserTarget() {
   return { origin: env.NEXT_URL, env };
 }
 
-export async function verifyBrowserApplication(origin, kind) {
+export async function verifyBrowserApplication(origin, databaseUrl) {
+  const app = new URL(origin);
+  if (
+    app.protocol !== 'http:' ||
+    app.hostname !== '127.0.0.1' ||
+    app.origin !== origin ||
+    !app.port
+  ) {
+    throw new Error('Browser tests require the guarded loopback app origin.');
+  }
+  const database = assertLocalDatabase(databaseUrl, 'test');
   try {
-    const response = await fetch(new URL('/api/health', origin), {
+    const response = await fetch(new URL('/api/health', app), {
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     });
@@ -21,7 +35,8 @@ export async function verifyBrowserApplication(origin, kind) {
       response.ok &&
       health.status === 'healthy' &&
       health.environment === 'production' &&
-      health.isolatedLocalDatabase === kind
+      health.isolatedLocalDatabase === 'test' &&
+      health.isolatedLocalDatabasePort === database.port
     ) {
       return;
     }
@@ -29,6 +44,6 @@ export async function verifyBrowserApplication(origin, kind) {
     // Report the same instructions for an absent or unsuitable listener.
   }
   throw new Error(
-    `Guarded local app is unavailable at ${origin}. Run npm run build:local and npm run start:local first.`
+    `Guarded test app is unavailable at ${origin}. Run npm run build:local:test and npm run start:local:test first.`
   );
 }

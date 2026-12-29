@@ -24,6 +24,11 @@ export default function MarkPaidButton({ orderId }: Props) {
         credentials: 'include',
         body: JSON.stringify({ orderId }),
       });
+      if (res.status === 409) {
+        router.refresh();
+        alert(t('offlinePaymentConflict'));
+        return;
+      }
       if (!res.ok) {
         alert(t('updateFailed'));
         return;

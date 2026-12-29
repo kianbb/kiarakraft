@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -38,6 +39,7 @@ export const POST = withRateLimit(
     let reservation: { id: string; sellerId: string } | undefined;
     try {
       const session = await auth();
+      if (session?.user?.role === 'SELLER') scheduleDueJobs();
       if (!session?.user?.email)
         return privateJson({ error: 'Unauthorized' }, { status: 401 });
       const user = await prisma.user.findUnique({

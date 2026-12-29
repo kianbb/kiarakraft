@@ -1,3 +1,4 @@
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 // Separate route for listing seller products to avoid import issues in Next.js 16
 // The main /api/seller/products route has heavy imports for POST that break GET
 import { NextRequest, NextResponse } from 'next/server';
@@ -9,6 +10,7 @@ export const runtime = 'nodejs';
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
+    if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

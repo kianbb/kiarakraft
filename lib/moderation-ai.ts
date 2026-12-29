@@ -56,6 +56,7 @@ export async function assessProductWithAI(input: {
   categorySlug?: string;
   price?: number;
   userId?: string;
+  signal?: AbortSignal;
 }): Promise<EligibilityResult> {
   try {
     const openaiKey = process.env.OPENAI_API_KEY;
@@ -137,6 +138,7 @@ ${input.imageUrl ? 'An image of the product is provided below.' : 'No image was 
       },
     ];
 
+    input.signal?.throwIfAborted();
     await reserveAICall({
       userId: input.userId,
       purpose: 'product-assessment',
@@ -154,42 +156,45 @@ ${input.imageUrl ? 'An image of the product is provided below.' : 'No image was 
       title: input.title?.substring(0, 30),
     });
 
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-5-mini-2025-08-07', // Using GPT-5 mini for better assessment capabilities
-      messages,
-      max_completion_tokens: 10000, // GPT-5 has invisible reasoning tokens that count toward output
-      response_format: {
-        type: 'json_schema',
-        json_schema: {
-          name: 'product_assessment',
-          strict: true,
-          schema: {
-            type: 'object',
-            properties: {
-              status: {
-                type: 'string',
-                enum: ['APPROVED', 'REJECTED'],
+    const completion = await openai.chat.completions.create(
+      {
+        model: 'gpt-5-mini-2025-08-07', // Using GPT-5 mini for better assessment capabilities
+        messages,
+        max_completion_tokens: 10000, // GPT-5 has invisible reasoning tokens that count toward output
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'product_assessment',
+            strict: true,
+            schema: {
+              type: 'object',
+              properties: {
+                status: {
+                  type: 'string',
+                  enum: ['APPROVED', 'REJECTED'],
+                },
+                confidence: {
+                  type: 'number',
+                  minimum: 0,
+                  maximum: 100,
+                },
+                reasons: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
+                reasons_fa: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
               },
-              confidence: {
-                type: 'number',
-                minimum: 0,
-                maximum: 100,
-              },
-              reasons: {
-                type: 'array',
-                items: { type: 'string' },
-              },
-              reasons_fa: {
-                type: 'array',
-                items: { type: 'string' },
-              },
+              required: ['status', 'confidence', 'reasons', 'reasons_fa'],
+              additionalProperties: false,
             },
-            required: ['status', 'confidence', 'reasons', 'reasons_fa'],
-            additionalProperties: false,
           },
         },
       },
-    });
+      { signal: input.signal }
+    );
 
     const response = completion.choices[0]?.message?.content;
 
@@ -217,6 +222,7 @@ ${input.imageUrl ? 'An image of the product is provided below.' : 'No image was 
       reasons_fa: result.reasons_fa || result.reasons || [],
     };
   } catch (error) {
+    input.signal?.throwIfAborted();
     if (error instanceof AIBudgetError) throw error;
     // Log detailed error information
     console.error('🚨 AI ASSESSMENT FAILED - USING FALLBACK', {

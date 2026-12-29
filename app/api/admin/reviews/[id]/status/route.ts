@@ -1,9 +1,10 @@
+import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
-import { sendNotification } from '@/lib/notifications';
+import { enqueueNotification } from '@/lib/jobs/notification-enqueue';
 import * as Sentry from '@sentry/nextjs';
 
 export const PATCH = withRateLimit(
@@ -15,6 +16,7 @@ export const PATCH = withRateLimit(
     const params = await routeParams;
     try {
       const session = await auth();
+      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
       if (!session?.user?.email || session.user.role !== 'ADMIN') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
@@ -27,86 +29,64 @@ export const PATCH = withRateLimit(
         return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
       }
 
-      const review = await prisma.review.findUnique({
-        where: { id },
-        include: {
-          user: { select: { id: true, email: true } },
-          product: { select: { id: true, title: true } },
-        },
+      const result = await prisma.$transaction(async tx => {
+        // Lock only the parent first, matching seller deletion. The review
+        // can disappear while that lock is pending, so read it again below.
+        const [product] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT p."id" FROM "Product" p JOIN "Review" r ON r."productId" = p."id"
+          WHERE r."id" = ${id} FOR UPDATE OF p
+        `;
+        if (!product) return { kind: 'missing' as const };
+        const [review] = await tx.$queryRaw<
+          { productId: string; status: string }[]
+        >`
+          SELECT "productId", "status" FROM "Review" WHERE "id" = ${id} AND "productId" = ${product.id} FOR UPDATE
+        `;
+        if (!review) return { kind: 'missing' as const };
+        if (review.status === status) return { kind: 'unchanged' as const };
+
+        const updated = await tx.review.update({
+          where: { id },
+          data: { status },
+          include: {
+            user: { select: { id: true, email: true } },
+            product: { select: { id: true, title: true } },
+          },
+        });
+
+        if (status === 'APPROVED') {
+          const aggregate = await tx.review.aggregate({
+            where: { productId: review.productId, status: 'APPROVED' },
+            _avg: { rating: true },
+            _count: true,
+          });
+          await tx.product.update({
+            where: { id: review.productId },
+            data: {
+              ratingAvg: aggregate._avg.rating ?? 0,
+              ratingCount: aggregate._count,
+            },
+          });
+          await enqueueNotification(tx, {
+            event: 'review_approved',
+            reviewId: id,
+          });
+        }
+
+        return { kind: 'updated' as const, updated };
       });
 
-      if (!review) {
+      if (result.kind === 'missing') {
         return NextResponse.json(
           { error: 'Review not found' },
           { status: 404 }
         );
       }
-
-      if (review.status === status) {
+      if (result.kind === 'unchanged') {
         return NextResponse.json({ message: 'Status already set' });
       }
-
-      // Update review status
-      const updated = await prisma.review.update({
-        where: { id },
-        data: {
-          status,
-          updatedAt: new Date(),
-        },
-        include: {
-          user: { select: { id: true, email: true } },
-          product: { select: { id: true, title: true } },
-        },
-      });
-
-      // If approved, update product rating aggregates
-      if (status === 'APPROVED') {
-        const productReviews = await prisma.review.findMany({
-          where: {
-            productId: review.productId,
-            status: 'APPROVED',
-          },
-          select: { rating: true },
-        });
-
-        const totalRating = productReviews.reduce(
-          (sum, r) => sum + r.rating,
-          0
-        );
-        const avgRating =
-          productReviews.length > 0 ? totalRating / productReviews.length : 0;
-
-        await prisma.product.update({
-          where: { id: review.productId },
-          data: {
-            ratingAvg: avgRating,
-            ratingCount: productReviews.length,
-          },
-        });
-
-        // Send approval notification (best-effort)
-        setImmediate(async () => {
-          try {
-            await sendNotification({
-              userId: updated.user.id,
-              type: 'review_approved',
-              data: {
-                productTitle: updated.product.title,
-                reviewTitle: updated.title || 'Your review',
-                locale: 'fa',
-              },
-            });
-          } catch (notificationError) {
-            console.error(
-              'Error sending review approved notification:',
-              notificationError
-            );
-            Sentry.captureException(notificationError);
-          }
-        });
-      }
-
-      return NextResponse.json(updated);
+      if (status === 'APPROVED') scheduleJobs();
+      return NextResponse.json(result.updated);
     } catch (error) {
       console.error('Error updating review status (admin):', error);
       Sentry.captureException(error);

@@ -54,13 +54,19 @@ async function main() {
   ) {
     throw new Error('Run npm run setup before starting the local application.');
   }
-  const env = safeEnvironment({
-    nodeEnv: ['build', 'start'].includes(mode)
-      ? 'production'
-      : mode === 'test'
-        ? 'test'
-        : 'development',
-  });
+  const browser = ['e2e', 'e2e-screens'].includes(mode)
+    ? browserTarget()
+    : undefined;
+  const env =
+    browser?.env ??
+    safeEnvironment({
+      kind: ['build-test', 'start-test'].includes(mode) ? 'test' : 'dev',
+      nodeEnv: ['build', 'start', 'build-test', 'start-test'].includes(mode)
+        ? 'production'
+        : mode === 'test'
+          ? 'test'
+          : 'development',
+    });
   switch (mode) {
     case 'test':
       for (const file of [
@@ -71,6 +77,7 @@ async function main() {
         'payments.preflight',
         'offline-payment-redirect',
         'admin-offline-payment',
+        'product-moderation',
         'translator',
         'checkout.shipping',
         'cron-auth',
@@ -94,6 +101,7 @@ async function main() {
         'identity-fingerprint',
         'rate-limit-privacy',
         'seller-documents',
+        'jobs',
       ]) {
         await run(
           process.execPath,
@@ -112,11 +120,13 @@ async function main() {
         env
       );
       break;
+    case 'build-test':
     case 'build':
       await nodeTool('prisma/build/index.js', ['generate'], env);
       await nodeTool('next/dist/bin/next', ['build'], env);
       break;
     case 'dev':
+    case 'start-test':
     case 'start':
       {
         const client = await connectLocal(
@@ -129,17 +139,22 @@ async function main() {
           await client.end();
         }
       }
-      if (mode === 'start') env.KK_LOCAL_PRODUCTION_BUILD = '1';
+      if (mode !== 'dev') env.KK_LOCAL_PRODUCTION_BUILD = '1';
       await nodeTool(
         'next/dist/bin/next',
-        [mode, '--hostname', '127.0.0.1', '--port', env.PORT],
+        [
+          mode === 'dev' ? 'dev' : 'start',
+          '--hostname',
+          '127.0.0.1',
+          '--port',
+          env.PORT,
+        ],
         env
       );
       break;
     case 'e2e':
     case 'e2e-screens': {
-      const { origin } = browserTarget();
-      await verifyBrowserApplication(origin, env.KK_DATABASE_KIND);
+      await verifyBrowserApplication(env.NEXT_URL, env.DATABASE_URL);
       const browserEnv = {
         ...env,
         PLAYWRIGHT_BROWSERS_PATH: path.join(localDir, 'ms-playwright'),

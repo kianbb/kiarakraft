@@ -1,5 +1,8 @@
 import crypto from 'crypto';
-import { translateText as translateAzureText } from './azure-translator';
+import {
+  translateText as translateAzureText,
+  translateTexts,
+} from './azure-translator';
 
 type Provider = 'azure' | 'deepl' | 'openai' | 'mock';
 
@@ -8,6 +11,20 @@ const DAILY_CHAR_LIMIT = parseInt(
   process.env.TRANSLATOR_DAILY_CHAR_LIMIT || '1000000'
 ); // 1M/day default
 let dailyCount = 0;
+let day = 0;
+
+// Reserve before awaiting Azure so concurrent batches and single-text calls
+// share the same process-local allowance. Durable dollar limits stay in Azure's adapter.
+function reserveCharacters(length: number) {
+  const today = Math.floor(Date.now() / 86_400_000);
+  if (today !== day) {
+    day = today;
+    dailyCount = 0;
+  }
+  if (!(dailyCount + length <= DAILY_CHAR_LIMIT)) return false;
+  dailyCount += length;
+  return true;
+}
 
 // Simple in-memory LRU-ish cache for serverless runtime
 const cache = new Map<string, string>();
@@ -29,22 +46,8 @@ export async function translateText(
   const cached = cache.get(key);
   if (cached) return cached;
 
-  // Additional process-local character throttle; durable spending reservations
-  // are enforced inside the shared Azure adapter before every network request.
-  if (text.length + dailyCount > DAILY_CHAR_LIMIT) {
-    return text; // refuse translation beyond budget
-  }
-
-  let translated = text;
-
-  if (PROVIDER === 'azure') {
-    translated = await translateAzureText(text, to, from);
-  } else if (PROVIDER === 'mock') {
-    translated = text; // no-op for local dev
-  } else {
-    // Other providers can be added later
-    translated = text;
-  }
+  if (PROVIDER !== 'azure' || !reserveCharacters(text.length)) return text;
+  const translated = await translateAzureText(text, to, from);
 
   // Never cache a fallback as a successful translation; it must be retryable
   // after a budget/provider outage. Source text can legitimately be unchanged.
@@ -56,8 +59,6 @@ export async function translateText(
     const firstKey = cache.keys().next().value as string | undefined;
     if (firstKey) cache.delete(firstKey);
   }
-
-  dailyCount += text.length;
 
   return translated;
 }
@@ -71,5 +72,26 @@ export async function translateProductFields(
     translateText(src.title, { from, to }),
     translateText(src.description, { from, to }),
   ]);
+  return { title, description };
+}
+
+// Jobs must distinguish disabled translation from a transient provider failure.
+// The strict Azure adapter propagates failures and observes the worker deadline.
+export async function translateProductForJob(
+  src: { title: string; description: string },
+  signal: AbortSignal
+) {
+  if (PROVIDER === 'mock') return translateProductFields(src, 'fa', 'en');
+  if (PROVIDER !== 'azure' || !process.env.AZURE_TRANSLATOR_KEY) return null;
+  signal.throwIfAborted();
+  if (!reserveCharacters(src.title.length + src.description.length))
+    return { deferUntil: new Date((day + 1) * 86_400_000) };
+  const [title, description] = await translateTexts(
+    [src.title, src.description],
+    'en',
+    'fa',
+    undefined,
+    signal
+  );
   return { title, description };
 }
