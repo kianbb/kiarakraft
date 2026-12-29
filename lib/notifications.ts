@@ -27,10 +27,7 @@ if (!isStagingDeployment() && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
 }
 
 export type NotificationType =
-  | 'order_paid'
-  | 'order_shipped'
-  | 'order_delivered'
-  | 'review_approved';
+  'order_paid' | 'order_shipped' | 'order_delivered' | 'review_approved';
 
 export type NotificationChannel = 'email' | 'push';
 

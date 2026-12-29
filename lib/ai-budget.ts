@@ -9,10 +9,7 @@ type BudgetDatabase = Pick<PrismaClient, '$transaction'>;
 export class AIBudgetError extends Error {
   constructor(
     public readonly code:
-      | 'DISABLED'
-      | 'INVALID_INPUT'
-      | 'LIMIT_EXCEEDED'
-      | 'TRACKING_FAILED',
+      'DISABLED' | 'INVALID_INPUT' | 'LIMIT_EXCEEDED' | 'TRACKING_FAILED',
     message: string
   ) {
     super(message);

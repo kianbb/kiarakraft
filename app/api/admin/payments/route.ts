@@ -43,11 +43,7 @@ export async function GET(request: NextRequest) {
     const where = status
       ? {
           status: status as
-            | 'INITIATED'
-            | 'PENDING'
-            | 'PAID'
-            | 'FAILED'
-            | 'REFUNDED',
+            'INITIATED' | 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED',
         }
       : {};
 
