@@ -8,6 +8,11 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Desktop navigation: no gap between the logo and "Home". Source: audit screenshots, PR #348.
 - Persian pages show the footer address ("Tehran, Iran") in English. Source: audit screenshots, PR #348.
 
+## Moderation
+
+- In order history (`GET /api/orders/[id]`), use the order snapshot for non-public listings and a placeholder for older orders without one. The live gallery can expose unreviewed photos. Source: serious-only Codex review of PR #348 (P2).
+- Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).
+
 ## Background jobs (from Codex review of PR #347)
 
 - Production job tick: the GitHub Actions `jobs-tick` workflow needs approved machine access through Vercel deployment protection, and should require a 2xx response. Schedule with the production deployment.
@@ -22,3 +27,12 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Negation matching crosses sentences: "Made in Shiraz. Unknown dimensions." passes. Keep negation within the claim's sentence.
 - Preflight failures (token-count endpoint rejecting a model or key) are reported as invalid drafts. Report them separately and stop the run.
 - Treat "uncertain" attributes and self-reported uncertainty as passes in the faithfulness score (see decision 0001).
+
+## Checkout and review consistency (from final reviews of PR #348)
+
+One task: apply the shared publication rule in `lib/product-moderation.ts` everywhere a listing or its gallery is read.
+
+- Wishlist reads show the live gallery of listings in review; use the publication filter.
+- Search reads publication state and images in separate queries; read them from one snapshot.
+- Order history (`GET /api/orders/[id]`) shows the live gallery for listings in review; use the order snapshot.
+- `POST /api/orders` without `itemIds` (checkout pages opened before a deploy) still drops unavailable items; reject the whole order as before.

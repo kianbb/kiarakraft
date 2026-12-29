@@ -247,11 +247,11 @@ export default function AdminPaymentsPage() {
   return (
     <div className="min-h-screen py-8">
       <div className="container mx-auto px-4">
-        <div className="flex justify-between items-center mb-8">
+        <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1 className="text-3xl font-bold">{t('paymentsManagement')}</h1>
 
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-48">
+            <SelectTrigger className="w-full sm:w-48 sm:shrink-0">
               <SelectValue placeholder={t('filterByStatus')} />
             </SelectTrigger>
             <SelectContent>
@@ -266,11 +266,16 @@ export default function AdminPaymentsPage() {
 
         <div className="space-y-4">
           {payments.map(payment => (
-            <div key={payment.id} className="border rounded-lg p-6 bg-white">
-              <div className="flex justify-between items-start mb-4">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-3">
-                    <h3 className="font-semibold">Order #{payment.order.id}</h3>
+            <div
+              key={payment.id}
+              className="rounded-lg border bg-white p-4 sm:p-6"
+            >
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+                <div className="min-w-0 flex-1 space-y-2 wrap-anywhere">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="min-w-0 font-semibold">
+                      Order #<bdi>{payment.order.id}</bdi>
+                    </h3>
                     {getPaymentStatusBadge(payment.status)}
                     {getGatewayBadge(payment.gateway)}
                     <Badge variant="outline">
@@ -301,7 +306,7 @@ export default function AdminPaymentsPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2 justify-end">
+                <div className="flex flex-wrap gap-2 lg:max-w-80 lg:shrink-0 lg:justify-end">
                   <Button
                     variant="outline"
                     size="sm"
@@ -386,7 +391,7 @@ export default function AdminPaymentsPage() {
 
         {/* Pagination */}
         {pagination.pages > 1 && (
-          <div className="flex justify-center gap-2 mt-8">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
             <Button
               variant="outline"
               onClick={() => setPage(p => Math.max(1, p - 1))}
@@ -395,7 +400,7 @@ export default function AdminPaymentsPage() {
               {t('previous')}
             </Button>
 
-            <span className="flex items-center px-4">
+            <span className="px-2 text-center">
               {t('pageOf', { current: page, total: pagination.pages })}
             </span>
 

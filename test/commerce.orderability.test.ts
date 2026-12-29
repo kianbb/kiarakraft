@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { collectPreflightIssues } from '../lib/orderPreflight';
-import { decrementOrderableStock } from '../lib/orderStock';
+import { decrementOrderedStock } from '../lib/orderStock';
 
 async function run() {
   const approved = {
@@ -13,6 +13,7 @@ async function run() {
   for (const product of [
     { ...approved, active: false },
     { ...approved, isTest: true },
+    { ...approved, eligibilityStatus: 'REVIEW' },
     { ...approved, eligibilityStatus: 'PENDING' },
     { ...approved, eligibilityStatus: 'REJECTED' },
   ]) {
@@ -42,13 +43,12 @@ async function run() {
       },
     },
   };
-  await decrementOrderableStock(successful, [{ productId: 'p1', quantity: 2 }]);
+  await decrementOrderedStock(successful, [{ productId: 'p1', quantity: 2 }]);
   assert.deepEqual(writes, [
     {
       where: {
         active: true,
         isTest: false,
-        eligibilityStatus: 'APPROVED',
         id: 'p1',
         stock: { gte: 2 },
       },
@@ -56,11 +56,10 @@ async function run() {
     },
   ]);
 
-  // An eligibility change after preflight results in zero matching rows at the
-  // conditional write. The helper must fail the surrounding payment transaction.
+  // Stock exhaustion at the conditional write must fail the entire capture.
   let attempts = 0;
   await assert.rejects(
-    decrementOrderableStock(
+    decrementOrderedStock(
       {
         product: {
           updateMany: async () => {

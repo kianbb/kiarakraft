@@ -58,7 +58,7 @@ export default function ReviewPage() {
 
     const fetchOrderDetails = async () => {
       try {
-        const response = await fetch(`/api/orders/${orderId}`);
+        const response = await fetch(`/api/orders/${orderId}?locale=${locale}`);
         if (!response.ok) {
           router.push('/account/orders');
           return;

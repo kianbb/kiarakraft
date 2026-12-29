@@ -1,30 +1,32 @@
 import './require-opt-in';
+import { pendingAssessment, transitionListing } from '@/lib/product-moderation';
 import { prisma } from '@/lib/prisma';
 import { assessProductForHandcrafted } from '@/lib/moderation';
 
 async function main() {
   console.log('Backfilling handcrafted eligibility...');
-  const client: any = prisma as any;
-  const products: any[] = await client.product.findMany({
+  const products = await prisma.product.findMany({
+    where: pendingAssessment,
     include: { category: { select: { slug: true } } },
   });
 
   let updated = 0;
   for (const p of products) {
-    if (p.eligibilityStatus && p.eligibilityStatus !== 'PENDING') continue;
     const res = await assessProductForHandcrafted({
       title: p.title,
       description: p.description,
       categorySlug: p.category?.slug,
     });
-    await client.product.update({
-      where: { id: p.id },
-      data: {
-        eligibilityStatus: res.status,
-        eligibilityConfidence: res.confidence ?? null,
-        eligibilityReasons: res.reasons?.join('; ').slice(0, 1000) || null,
-      },
+    const { count } = await prisma.product.updateMany({
+      where: { id: p.id, revision: p.revision, ...pendingAssessment },
+      data: transitionListing(p, {
+        type: 'assessment',
+        status: res.status,
+        confidence: res.confidence ?? null,
+        reasons: res.reasons?.join('; ').slice(0, 1000) ?? '',
+      }),
     });
+    if (!count) continue;
     updated++;
     if (updated % 10 === 0)
       console.log(`Updated ${updated}/${products.length}`);

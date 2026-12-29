@@ -27,23 +27,26 @@ The local databases are `kiarakraft_dev` and `kiarakraft_test`. Writing test com
 
 ## Commands
 
-| Command                                            | Purpose                                                              |
-| -------------------------------------------------- | -------------------------------------------------------------------- |
-| `npm run dev:local`                                | Run the app with isolated local settings                             |
-| `npm run db:local:start` / `npm run db:local:stop` | Manage this checkout's PostgreSQL instance                           |
-| `npm test`                                         | Run database-free unit and application regressions                   |
-| `npm run test:tooling`                             | Check environment, database and tooling boundaries                   |
-| `npm run db:test:prepare`                          | Apply migrations and synthetic fixtures to the guarded test database |
-| `npm run test:integration`                         | Run guarded database-writing tests                                   |
-| `npm run verify`                                   | Run formatting, type, lint, unit/tooling and locale checks           |
-| `npm run build:local` / `npm run start:local`      | Build and serve the local production build                           |
-| `npm run security:secrets`                         | Scan staged content with redacted output                             |
-| `npm run security:secrets -- --tracked`            | Scan tracked working files                                           |
-| `npm run security:secrets -- --all-history`        | Scan reachable Git history                                           |
-| `npm run security:audit`                           | Audit production dependencies                                        |
-| `npm run test:legacy:moderation`                   | Run the separate legacy moderation suite                             |
+| Command                                                 | Purpose                                                              |
+| ------------------------------------------------------- | -------------------------------------------------------------------- |
+| `npm run dev:local`                                     | Run the app with isolated local settings                             |
+| `npm run db:local:start` / `npm run db:local:stop`      | Manage this checkout's PostgreSQL instance                           |
+| `npm test`                                              | Run database-free unit and application regressions                   |
+| `npm run test:tooling`                                  | Check environment, database and tooling boundaries                   |
+| `npm run db:test:prepare`                               | Apply migrations and synthetic fixtures to the guarded test database |
+| `npm run test:integration`                              | Run guarded database-writing tests                                   |
+| `npm run verify`                                        | Run formatting, type, lint, unit/tooling and locale checks           |
+| `npm run build:local` / `npm run start:local`           | Build and serve the local production build                           |
+| `npm run build:local:test` / `npm run start:local:test` | Build and serve against the marked synthetic test database           |
+| `npm run security:secrets`                              | Scan staged content with redacted output                             |
+| `npm run security:secrets -- --tracked`                 | Scan tracked working files                                           |
+| `npm run security:secrets -- --all-history`             | Scan reachable Git history                                           |
+| `npm run security:audit`                                | Audit production dependencies                                        |
+| `npm run test:legacy:moderation`                        | Run the separate legacy moderation suite                             |
 
 Both `npm run build` and `build:local` use isolated settings. The deployment build uses its deployment environment. Builds do not apply migrations; hosted migrations require a separate reviewed operation.
+
+Use `npm run build:local:test` and `npm run start:local:test` before `npm run test:e2e` or `npm run test:e2e:screens`. The browser launcher requires the running app and fixtures to use the same marked loopback test database. Run the browser suite and other database-writing tests sequentially.
 
 Next.js uses Turbopack for local development and for both build launchers. The Node.js request entry point, `proxy.ts`, handles locale routing and the preliminary auth redirects for seller and admin pages. Protected server pages and API routes perform their own authorization.
 

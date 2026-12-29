@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -70,13 +70,16 @@ interface ShippingResponse {
 export default function AdminShippingPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const t = useTranslations('admin');
 
   const [shippingData, setShippingData] = useState<ShippingResponse | null>(
     null
   );
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(
+    () => searchParams.get('order') ?? ''
+  );
   const [statusFilter, setStatusFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -254,8 +257,8 @@ export default function AdminShippingPage() {
         <h1 className="text-3xl font-bold mb-8">{t('shippingManagement')}</h1>
 
         {/* Filters */}
-        <div className="bg-white rounded-lg border p-6 mb-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="mb-6 rounded-lg border bg-white p-4 sm:p-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <Label htmlFor="search">{t('search')}</Label>
               <div className="flex gap-2">
@@ -263,10 +266,15 @@ export default function AdminShippingPage() {
                   id="search"
                   placeholder={t('searchPlaceholder')}
                   value={searchTerm}
+                  className="min-w-0"
                   onChange={e => setSearchTerm(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleSearch()}
                 />
-                <Button variant="outline" onClick={handleSearch}>
+                <Button
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={handleSearch}
+                >
                   <Search className="h-4 w-4" />
                 </Button>
               </div>
@@ -316,12 +324,15 @@ export default function AdminShippingPage() {
         {/* Shipping Records */}
         <div className="space-y-4">
           {shippingData?.shippingRecords.map(shipping => (
-            <div key={shipping.id} className="bg-white rounded-lg border p-6">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div
+              key={shipping.id}
+              className="rounded-lg border bg-white p-4 sm:p-6"
+            >
+              <div className="grid grid-cols-1 items-start gap-4 wrap-anywhere lg:grid-cols-12">
                 {/* Order Info */}
-                <div className="lg:col-span-3">
+                <div className="min-w-0 lg:col-span-3">
                   <div className="font-semibold text-sm text-gray-600">
-                    Order #{shipping.order.id.slice(-8)}
+                    {t('orderId')} <bdi>{shipping.order.id.slice(-8)}</bdi>
                   </div>
                   <div className="font-medium">
                     {shipping.order.address.fullName}
@@ -331,15 +342,15 @@ export default function AdminShippingPage() {
                     {shipping.order.address.province}
                   </div>
                   <div className="text-sm text-gray-600">
-                    {shipping.order.user.email}
+                    <bdi>{shipping.order.user.email}</bdi>
                   </div>
                 </div>
 
                 {/* Items */}
-                <div className="lg:col-span-3">
+                <div className="min-w-0 lg:col-span-3">
                   <div className="text-sm">
                     {shipping.order.items.map((item, idx) => (
-                      <div key={idx} className="truncate">
+                      <div key={idx}>
                         {item.quantity}x {item.product.title}
                       </div>
                     ))}
@@ -347,8 +358,8 @@ export default function AdminShippingPage() {
                 </div>
 
                 {/* Shipping Info */}
-                <div className="lg:col-span-2">
-                  <div className="flex items-center gap-2 mb-2">
+                <div className="min-w-0 lg:col-span-2">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
                     {getMethodIcon(shipping.method)}
                     <span className="text-sm font-medium">
                       {shipping.method}
@@ -357,7 +368,7 @@ export default function AdminShippingPage() {
                   {getStatusBadge(shipping.status)}
                   {shipping.trackingNo && (
                     <div className="text-xs font-mono mt-1">
-                      {shipping.trackingNo}
+                      <bdi>{shipping.trackingNo}</bdi>
                     </div>
                   )}
                 </div>
@@ -374,7 +385,7 @@ export default function AdminShippingPage() {
 
                 {/* Actions */}
                 <div className="lg:col-span-2">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
                       size="sm"
@@ -445,7 +456,7 @@ export default function AdminShippingPage() {
                     </div>
                   </div>
 
-                  <div className="flex gap-2 mt-4">
+                  <div className="mt-4 flex flex-wrap gap-2">
                     <Button
                       disabled={
                         !allowedShippingStatuses(
@@ -472,7 +483,7 @@ export default function AdminShippingPage() {
 
         {/* Pagination */}
         {shippingData && shippingData.pagination.totalPages > 1 && (
-          <div className="flex justify-center gap-2 mt-8">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
             <Button
               variant="outline"
               disabled={!shippingData.pagination.hasPrev}
@@ -481,7 +492,7 @@ export default function AdminShippingPage() {
               {t('previous')}
             </Button>
 
-            <span className="px-4 py-2">
+            <span className="px-2 text-center">
               {t('pageInfo', {
                 current: currentPage,
                 total: shippingData.pagination.totalPages,

@@ -137,12 +137,15 @@ model Cart {
 }
 
 model CartItem {
-  id        String  @id @default(cuid())
-  cartId    String
-  productId String
-  quantity  Int     @default(1)
-  cart      Cart    @relation(fields: [cartId], references: [id])
-  product   Product @relation(fields: [productId], references: [id])
+  id               String          @id @default(cuid())
+  cartId           String
+  productId        String
+  quantity         Int             @default(1)
+  snapshotTitle    String?
+  snapshotTitleEn  String?
+  snapshotImageUrl String?
+  cart             Cart            @relation(fields: [cartId], references: [id])
+  product          Product         @relation(fields: [productId], references: [id])
 
   @@unique([cartId, productId])
 }
@@ -178,14 +181,17 @@ model Payment {
 }
 
 model OrderItem {
-  id             String          @id @default(cuid())
-  orderId        String
-  productId      String
-  unitPriceToman Int
-  quantity       Int
-  order          Order           @relation(fields: [orderId], references: [id])
-  product        Product         @relation(fields: [productId], references: [id])
-  returnRequest  ReturnRequest?
+  id               String          @id @default(cuid())
+  orderId          String
+  productId        String
+  unitPriceToman   Int
+  snapshotTitle    String?
+  snapshotTitleEn  String?
+  snapshotImageUrl String?
+  quantity         Int
+  order            Order           @relation(fields: [orderId], references: [id])
+  product          Product         @relation(fields: [productId], references: [id])
+  returnRequest    ReturnRequest?
 }
 
 model Address {

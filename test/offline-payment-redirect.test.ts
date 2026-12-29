@@ -1,6 +1,9 @@
+import * as listingTitle from '../lib/listing-title';
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
+import * as orderPreflight from '../lib/orderPreflight';
+import * as paymentsPreflight from '../lib/paymentsPreflight';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { orderIdSchema } from '../lib/validation';
 import { loadRoute } from './helpers/load-route';
@@ -126,10 +129,19 @@ async function main() {
   let configuredAdapter: typeof OfflineAdapter | null = OfflineAdapter;
   let checkoutReads = 0;
   let checkoutWrites = 0;
+  const product = {
+    title: 'Synthetic craft',
+    active: true,
+    stock: 1,
+    isTest: false,
+    eligibilityStatus: 'APPROVED',
+  };
+  const item = { productId: 'synthetic-product', quantity: 1 };
   const { POST } = loadRoute<{ POST: Handler }>(
     'app/api/payments/create/route.ts',
     {
       '@/lib/json-input': jsonInput,
+      '@/lib/listing-title': listingTitle,
       'next/server': { NextResponse },
       '@/lib/auth': {
         auth: async () => ({ user: { email: 'synthetic@example.test' } }),
@@ -146,7 +158,14 @@ async function main() {
             findFirst: async () => ({ totalToman: 2000 }),
             findUnique: async () => ({ status: 'PENDING' }),
           },
-          orderItem: { findMany: async () => [] },
+          orderItem: { findMany: async () => [{ ...item, product }] },
+          $transaction(fn: (tx: unknown) => unknown) {
+            return fn(this);
+          },
+          $queryRaw: async (query: TemplateStringsArray) =>
+            query[0].includes('FROM "OrderItem"')
+              ? [{ ...item, ...product }]
+              : [{ totalToman: 2000 }],
           payment: {
             findUnique: async () => null,
             create: async ({
@@ -166,8 +185,8 @@ async function main() {
       '@/lib/payments': { getOfflinePaymentAdapter: () => configuredAdapter },
       '@/lib/csrf': { withCSRF: bypass },
       '@/lib/rateLimit': { withRateLimit },
-      '@/lib/orderPreflight': { collectPreflightIssues: () => [] },
-      '@/lib/paymentsPreflight': {},
+      '@/lib/orderPreflight': orderPreflight,
+      '@/lib/paymentsPreflight': paymentsPreflight,
       '@/lib/validation': {
         parseOrderId: (id: unknown) => {
           assert.equal(id, orderId);

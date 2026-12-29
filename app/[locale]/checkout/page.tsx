@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
-import { useTranslations } from 'next-intl';
+import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -16,7 +16,8 @@ import {
 } from '@/components/ui/select';
 import { formatPrice } from '@/lib/utils';
 import { CreditCard, Package, ChevronLeft, ChevronRight } from 'lucide-react';
-import { CartItemWithProduct, Address } from '@/types/database';
+import type { Address } from '@/types/database';
+import type { CartLine } from '@/lib/cart';
 import { AddressSelector } from '@/components/checkout/AddressSelector';
 import {
   ShippingMethodSelector,
@@ -25,11 +26,22 @@ import {
 
 export default function CheckoutPage() {
   const { data: session, status } = useSession();
+  const buyerId = session?.user?.id;
   const router = useRouter();
+  const locale = useLocale();
   const t = useTranslations('checkout');
+  const cart = useTranslations('cart');
+  const common = useTranslations('common');
 
   // State
-  const [cartItems, setCartItems] = useState<CartItemWithProduct[]>([]);
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [changedItems, setChangedItems] = useState<string[]>([]);
+  const revised = changedItems.length > 0;
+  const revisionNotice = useRef<HTMLDivElement>(null);
+  const [cartLoadFailed, setCartLoadFailed] = useState(false);
+  const cartItems = lines
+    .filter(item => !item.unavailable)
+    .filter(item => !revised || item.quantity <= item.product.stock);
   const [loading, setLoading] = useState(true);
   const [currentStep, setCurrentStep] = useState(1);
   const [placing, setPlacing] = useState(false);
@@ -53,38 +65,43 @@ export default function CheckoutPage() {
     }>
   >([]);
 
-  const fetchCart = useCallback((signal?: AbortSignal) => {
-    return fetch('/api/cart', { signal })
-      .then(async response => {
-        if (signal?.aborted) return;
-        if (response.ok) {
-          const data = await response.json();
-          if (signal?.aborted) return;
-          setCartItems(data);
-        }
-      })
-      .catch(() => {
-        if (signal?.aborted) return;
-        console.error('Error fetching cart');
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
+  const fetchCart = useCallback(
+    (signal: AbortSignal) => {
+      return fetch(`/api/cart?locale=${locale}`, { signal })
+        .then(async response => {
+          if (!response.ok) throw new Error('Cart unavailable');
+          const data: CartLine[] = await response.json();
+          if (signal.aborted) return;
+          setLines(data);
+          setCartLoadFailed(false);
+        })
+        .catch(() => {
+          if (!signal.aborted) setCartLoadFailed(true);
+        })
+        .finally(() => {
+          if (!signal.aborted) setLoading(false);
+        });
+    },
+    [locale]
+  );
 
   useEffect(() => {
     if (status === 'loading') return;
-    if (!session) {
-      router.push('/auth/login');
+    if (!buyerId) {
+      router.push(`/${locale}/auth/login`);
       return;
     }
     const controller = new AbortController();
     void fetchCart(controller.signal);
     return () => controller.abort();
-  }, [session, status, router, fetchCart]);
+  }, [buyerId, status, locale, router, fetchCart]);
+
+  useEffect(() => {
+    if (revised) revisionNotice.current?.focus();
+  }, [changedItems, revised]);
 
   const calculateSubtotal = () => {
-    return cartItems.reduce((total: number, item: CartItemWithProduct) => {
+    return cartItems.reduce((total: number, item) => {
       return total + item.product.priceToman * item.quantity;
     }, 0);
   };
@@ -139,10 +156,11 @@ export default function CheckoutPage() {
 
     try {
       // Create order first
-      const orderResponse = await fetch('/api/orders', {
+      const orderResponse = await fetch(`/api/orders?locale=${locale}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          itemIds: cartItems.map(item => item.id),
           addressId: selectedAddress.id,
           shippingMethod: selectedShippingMethod,
           shippingPrice: shippingPrice,
@@ -152,9 +170,16 @@ export default function CheckoutPage() {
 
       if (!orderResponse.ok) {
         if (orderResponse.status === 409) {
-          const err = await orderResponse.json();
-          if (Array.isArray(err?.details)) setPreflightIssues(err.details);
-          alert(t('paymentPreflightIssues'));
+          const { itemIds, revisedCart } = await orderResponse.json();
+          const affected = new Set<string>(itemIds);
+          // Name the affected lines from the buyer's previous selection,
+          // never from a listing which may now be private.
+          const titles = cartItems
+            .filter(item => affected.has(item.id))
+            .map(item => item.product.title);
+          setChangedItems(titles.length ? titles : [cart('unavailable')]);
+          setCartLoadFailed(!Array.isArray(revisedCart));
+          setLines(Array.isArray(revisedCart) ? revisedCart : []);
           return;
         }
         alert(t('orderFailed'));
@@ -164,18 +189,21 @@ export default function CheckoutPage() {
       const order = await orderResponse.json();
 
       // Create payment and get redirect URL
-      const paymentResponse = await fetch('/api/payments/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId: order.id,
-        }),
-      });
+      const paymentResponse = await fetch(
+        `/api/payments/create?locale=${locale}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: order.id,
+          }),
+        }
+      );
 
       if (paymentResponse.ok) {
         const { redirectUrl } = await paymentResponse.json();
         // Redirect to payment gateway or confirmation page
-        window.location.href = redirectUrl;
+        window.location.assign(redirectUrl);
       } else {
         if (paymentResponse.status === 409) {
           // Stock or activity preflight failed
@@ -186,7 +214,7 @@ export default function CheckoutPage() {
           alert(t('paymentPreflightIssues'));
           // If server canceled the order and restored the cart, send user to cart to fix
           if (error?.orderCanceled && error?.cartRestored) {
-            router.push('/cart');
+            router.push(`/${locale}/cart`);
             return;
           }
           // Otherwise stay on checkout to let user adjust quantities
@@ -230,18 +258,62 @@ export default function CheckoutPage() {
     );
   }
 
+  const changeNotice = revised && (
+    <div
+      ref={revisionNotice}
+      role="alert"
+      tabIndex={-1}
+      className="scroll-mt-24 rounded-md border border-amber-400 bg-amber-50 p-4 text-amber-950"
+    >
+      <p className="font-semibold">{t('cartChanged')}</p>
+      <ul className="my-2 list-disc ps-5">
+        {changedItems.map((title, index) => (
+          <li key={index}>{title}</li>
+        ))}
+      </ul>
+      {cartItems.length > 0 && <p>{t('reviewChanges')}</p>}
+      <Link className="underline" href={`/${locale}/cart`}>
+        {t('goToCart')}
+      </Link>
+    </div>
+  );
+
+  if (cartLoadFailed) {
+    return (
+      <div className="container mx-auto py-8 px-4 space-y-4">
+        {changeNotice}
+        <div role="alert">
+          <p>{t('cartLoadFailed')}</p>
+          {!revised && (
+            <Link className="underline" href={`/${locale}/cart`}>
+              {t('goToCart')}
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (cartItems.length === 0) {
     return (
       <div className="min-h-screen py-8">
         <div className="container mx-auto px-4 text-center">
           <Package className="h-16 w-16 mx-auto mb-6 text-muted-foreground opacity-50" />
-          <h1 className="text-2xl font-bold mb-4">{t('emptyCart')}</h1>
+          <h1 className="text-2xl font-bold mb-4">
+            {lines.length ? cart('noneAvailable') : t('emptyCart')}
+          </h1>
+          {changeNotice}
+          {!revised && lines.length > 0 && (
+            <Link className="underline" href={`/${locale}/cart`}>
+              {t('goToCart')}
+            </Link>
+          )}
           <p className="text-muted-foreground mb-6">
             {t('emptyCartDescription')}
           </p>
-          <Link href="/explore">
-            <Button size="lg">{t('startShopping')}</Button>
-          </Link>
+          <Button size="lg" asChild>
+            <Link href={`/${locale}/explore`}>{t('startShopping')}</Link>
+          </Button>
         </div>
       </div>
     );
@@ -264,7 +336,7 @@ export default function CheckoutPage() {
   return (
     <div className="min-h-screen py-8">
       <div className="container mx-auto px-4">
-        <h1 className="text-3xl font-bold mb-8">{t('checkout')}</h1>
+        <h1 className="text-3xl font-bold mb-8">{t('title')}</h1>
 
         {preflightIssues.length > 0 && (
           <div className="mb-8 rounded-md border border-red-300 bg-red-50 p-4 text-red-900">
@@ -275,7 +347,10 @@ export default function CheckoutPage() {
             <ul className="list-disc pl-6 space-y-1 text-sm">
               {preflightIssues.map((iss, idx) => (
                 <li key={idx}>
-                  <span className="font-medium">{iss.title || 'Item'}</span>:{' '}
+                  <span className="font-medium">
+                    {iss.title || cart('unavailable')}
+                  </span>
+                  :{' '}
                   {iss.reason === 'inactive'
                     ? t('inactiveProduct')
                     : t('insufficientStockDetail', {
@@ -287,11 +362,9 @@ export default function CheckoutPage() {
             </ul>
             <p className="text-sm mt-3">{t('adjustCart')}</p>
             <div className="mt-3">
-              <Link href="/cart">
-                <Button variant="destructive" size="sm">
-                  {t('goToCart')}
-                </Button>
-              </Link>
+              <Button variant="destructive" size="sm" asChild>
+                <Link href={`/${locale}/cart`}>{t('goToCart')}</Link>
+              </Button>
             </div>
           </div>
         )}
@@ -307,7 +380,7 @@ export default function CheckoutPage() {
                       currentStep === step.number
                         ? 'bg-blue-600 text-white'
                         : step.completed
-                          ? 'bg-green-600 text-white'
+                          ? 'bg-green-700 text-white'
                           : 'bg-gray-200 text-gray-600'
                     }`}
                   >
@@ -362,7 +435,7 @@ export default function CheckoutPage() {
                     )
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label={t('paymentMethod')}>
                     <SelectValue placeholder={t('selectPaymentMethod')} />
                   </SelectTrigger>
                   <SelectContent>
@@ -410,10 +483,10 @@ export default function CheckoutPage() {
               <Button
                 variant="outline"
                 onClick={handlePrevStep}
-                disabled={currentStep === 1}
+                disabled={placing || currentStep === 1}
               >
                 <ChevronLeft className="w-4 h-4 mr-1" />
-                {t('previous')}
+                {common('previous')}
               </Button>
 
               {currentStep < 3 ? (
@@ -421,10 +494,10 @@ export default function CheckoutPage() {
                   onClick={handleNextStep}
                   disabled={!canProceedToStep(currentStep + 1)}
                 >
-                  {t('next')}
+                  {common('next')}
                   <ChevronRight className="w-4 h-4 ml-1" />
                 </Button>
-              ) : (
+              ) : !revised ? (
                 <Button
                   onClick={handlePlaceOrder}
                   disabled={
@@ -433,7 +506,7 @@ export default function CheckoutPage() {
                 >
                   {placing ? t('placing') : t('placeOrder')}
                 </Button>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -441,9 +514,11 @@ export default function CheckoutPage() {
           <div className="lg:sticky lg:top-8 space-y-6">
             <h2 className="text-xl font-semibold">{t('orderSummary')}</h2>
 
+            {changeNotice}
+
             {/* Items */}
             <div className="space-y-3">
-              {cartItems.map((item: CartItemWithProduct) => (
+              {cartItems.map(item => (
                 <div
                   key={item.id}
                   className="flex justify-between items-center"
@@ -495,6 +570,15 @@ export default function CheckoutPage() {
                 <span>{formatPrice(calculateTotal())}</span>
               </div>
             </div>
+            {revised && currentStep === 3 && (
+              <Button
+                className="w-full"
+                onClick={handlePlaceOrder}
+                disabled={placing}
+              >
+                {placing ? t('placing') : t('confirmRevisedOrder')}
+              </Button>
+            )}
           </div>
         </div>
       </div>

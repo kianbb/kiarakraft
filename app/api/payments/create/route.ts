@@ -1,3 +1,4 @@
+import { listingLocale } from '@/lib/listing-title';
 import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -7,7 +8,11 @@ import type { PaymentAdapter } from '@/lib/payments/adapter';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, paymentRateLimit } from '@/lib/rateLimit';
 import { collectPreflightIssues } from '@/lib/orderPreflight';
-import { cancelOrderAndRestoreCart } from '@/lib/paymentsPreflight';
+import {
+  cancelOrderAndRestoreCart,
+  lockPendingOrder,
+  lockOrderProducts,
+} from '@/lib/paymentsPreflight';
 import { parseOrderId } from '@/lib/validation';
 import { checkPaymentPatterns } from '@/lib/payment-monitor';
 import * as Sentry from '@sentry/nextjs';
@@ -91,60 +96,14 @@ export const POST = withRateLimit(
         },
       });
 
-      const insufficient = collectPreflightIssues(
-        items.map(it => ({
-          productId: it.productId,
-          quantity: it.quantity,
-          product: {
-            title: it.product?.title || 'Unknown',
-            stock: it.product?.stock ?? 0,
-            active: it.product?.active ?? false,
-            isTest: it.product?.isTest ?? true,
-            eligibilityStatus: it.product?.eligibilityStatus ?? 'PENDING',
-          },
-        }))
-      );
-
+      const locale = listingLocale(request.url);
+      const insufficient = collectPreflightIssues(items, locale);
       if (insufficient.length > 0) {
-        // If preflight fails, auto-cancel the pending order and restore the user's cart
-        const flags = await prisma.$transaction(async tx =>
-          cancelOrderAndRestoreCart(
-            tx as unknown as import('@/lib/paymentsPreflight').MinimalTx,
-            user.id,
-            orderId,
-            items.map(it => ({
-              productId: it.productId,
-              quantity: it.quantity,
-            }))
-          )
+        const flags = await prisma.$transaction(tx =>
+          cancelOrderAndRestoreCart(tx, user.id, orderId, items)
         );
-
         return NextResponse.json(
-          {
-            error: 'insufficient_stock',
-            details: insufficient,
-            ...flags,
-          },
-          { status: 409 }
-        );
-      }
-
-      // Check if payment already exists and the order is still pending
-      const [existingPayment, freshOrder] = await Promise.all([
-        prisma.payment.findUnique({ where: { orderId } }),
-        prisma.order.findUnique({ where: { id: orderId } }),
-      ]);
-
-      if (existingPayment) {
-        return NextResponse.json(
-          { error: 'Payment already exists for this order' },
-          { status: 400 }
-        );
-      }
-
-      if (!freshOrder || freshOrder.status !== 'PENDING') {
-        return NextResponse.json(
-          { error: 'Order no longer pending' },
+          { error: 'insufficient_stock', details: insufficient, ...flags },
           { status: 409 }
         );
       }
@@ -196,16 +155,44 @@ export const POST = withRateLimit(
         );
       }
 
-      // Save payment record
-      await prisma.payment.create({
-        data: {
-          orderId,
-          gateway: adapter.gateway,
-          status: 'PENDING',
-          amountToman: order.totalToman,
-          authority: result.authority || null,
-        },
+      const conflict = await prisma.$transaction(async tx => {
+        const locked = await lockPendingOrder(tx, user.id, orderId);
+        const changed = { error: 'Order or payment changed' };
+        if (!locked || locked.totalToman !== order.totalToman) return changed;
+        if (
+          await tx.payment.findUnique({
+            where: { orderId },
+            select: { id: true },
+          })
+        )
+          return changed;
+
+        const current = await lockOrderProducts(tx, orderId);
+        if (!current.length || current.length !== items.length) return changed;
+        const issues = collectPreflightIssues(current, locale);
+        if (issues.length) {
+          const flags = await cancelOrderAndRestoreCart(
+            tx,
+            user.id,
+            orderId,
+            current
+          );
+          return { error: 'insufficient_stock', details: issues, ...flags };
+        }
+        await tx.payment.create({
+          data: {
+            orderId,
+            gateway: adapter.gateway,
+            status: 'PENDING',
+            amountToman: locked.totalToman,
+            authority: result.authority || null,
+          },
+        });
+        return null;
       });
+      if (conflict) {
+        return NextResponse.json(conflict, { status: 409 });
+      }
 
       return NextResponse.json({ redirectUrl: result.redirectUrl });
     } catch {

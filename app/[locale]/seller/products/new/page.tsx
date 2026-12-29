@@ -172,8 +172,11 @@ export default function NewProductPage() {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-          <div className="space-y-4">
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="grid grid-cols-1 gap-6"
+        >
+          <div className="grid min-w-0 grid-cols-1 gap-4">
             <div>
               <Label htmlFor="name">{t('productTitle')}</Label>
               <Input
@@ -299,13 +302,15 @@ export default function NewProductPage() {
             </div>
           </div>
 
-          <div className="flex gap-4 pt-6 border-t">
-            <Link href={`/${locale}/seller/products`}>
-              <Button variant="outline" type="button">
-                {t('cancel')}
-              </Button>
-            </Link>
-            <Button type="submit" disabled={creating} className="flex-1">
+          <div className="flex min-w-0 flex-col gap-4 border-t pt-6 sm:flex-row sm:items-start">
+            <Button asChild variant="outline">
+              <Link href={`/${locale}/seller/products`}>{t('cancel')}</Link>
+            </Button>
+            <Button
+              type="submit"
+              disabled={creating}
+              className="h-auto min-h-10 min-w-0 flex-1 whitespace-normal"
+            >
               {creating ? t('creating') : t('createProduct')}
             </Button>
           </div>

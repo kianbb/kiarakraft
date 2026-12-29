@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { publicProductSelect } from '@/lib/public-product';
+import { isPublicProduct, publicProductSelect } from '@/lib/public-product';
+import { listingLocale, orderItemTitle } from '@/lib/listing-title';
 import { returnIneligibility } from '@/lib/return-eligibility';
 import {
   buyerShippingSelect,
@@ -62,6 +63,7 @@ export async function GET(
       shipping,
     });
     const returnEligible = ineligibility === null;
+    const locale = listingLocale(request.url);
     return NextResponse.json(
       {
         ...receipt,
@@ -70,6 +72,14 @@ export async function GET(
         returnNeedsSupport: ineligibility === 'delivery_unconfirmed',
         items: items.map(({ returnRequest, ...item }) => ({
           ...item,
+          product: {
+            ...item.product,
+            title: orderItemTitle(item, locale) ?? '—',
+            ...(!isPublicProduct(item.product) && {
+              translations: [],
+              description: '',
+            }),
+          },
           returnEligible: returnEligible && !returnRequest,
         })),
       },

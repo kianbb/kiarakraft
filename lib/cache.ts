@@ -1,5 +1,5 @@
 import { unstable_cache } from 'next/cache';
-import { revalidateTag } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 
 /**
  * Cache tags for different data types
@@ -44,6 +44,18 @@ export function createCachedFunction<T extends unknown[], R>(
 export async function revalidateProduct(productId: string) {
   revalidateTag(CACHE_TAGS.PRODUCTS, {});
   revalidateTag(`${CACHE_TAGS.PRODUCT}:${productId}`, {});
+}
+
+export async function revalidateProductPublication(product: {
+  id: string;
+  slug: string;
+}) {
+  await revalidateProduct(product.id);
+  for (const locale of ['fa', 'en']) {
+    revalidatePath(`/${locale}`);
+    revalidatePath(`/${locale}/product/${product.slug}`);
+    revalidatePath(`/${locale}/admin/moderation`);
+  }
 }
 
 export async function revalidateSeller(sellerId: string) {

@@ -15,18 +15,18 @@ import { ArrowLeft, Settings, Save, Info } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 
 interface SellerProfileData {
-  id: string;
-  handle?: string;
-  shopName: string;
-  displayName: string;
-  bio?: string;
-  avatarUrl?: string;
-  bannerUrl?: string;
-  phone?: string;
-  address?: string;
-  website?: string;
-  verified: boolean;
-  createdAt: string | Date;
+  createdAt: string;
+  sellerProfile: {
+    handle: string;
+    shopName: string;
+    displayName: string;
+    bio: string | null;
+    avatarUrl: string | null;
+    bannerUrl: string | null;
+    phone: string | null;
+    address: string | null;
+    website: string | null;
+  } | null;
 }
 
 const settingsSchema = z.object({
@@ -93,20 +93,21 @@ export default function SellerSettingsPage() {
         .then(async response => {
           if (signal?.aborted) return;
           if (response.ok) {
-            const profileData = await response.json();
+            const profileData: SellerProfileData = await response.json();
             if (signal?.aborted) return;
             setProfile(profileData);
 
+            const shop = profileData.sellerProfile;
             reset({
-              handle: profileData.handle || '',
-              shopName: profileData.shopName || '',
-              displayName: profileData.displayName || '',
-              bio: profileData.bio || '',
-              avatarUrl: profileData.avatarUrl || '',
-              bannerUrl: profileData.bannerUrl || '',
-              phone: profileData.phone || '',
-              address: profileData.address || '',
-              website: profileData.website || '',
+              handle: shop?.handle ?? '',
+              shopName: shop?.shopName ?? '',
+              displayName: shop?.displayName ?? '',
+              bio: shop?.bio ?? '',
+              avatarUrl: shop?.avatarUrl ?? '',
+              bannerUrl: shop?.bannerUrl ?? '',
+              phone: shop?.phone ?? '',
+              address: shop?.address ?? '',
+              website: shop?.website ?? '',
             });
           }
         })
@@ -162,7 +163,12 @@ export default function SellerSettingsPage() {
       const response = await fetch('/api/seller/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          ...data,
+          avatarUrl: data.avatarUrl?.trim() || null,
+          bannerUrl: data.bannerUrl?.trim() || null,
+          website: data.website?.trim() || null,
+        }),
       });
 
       if (response.ok) {
@@ -358,7 +364,8 @@ export default function SellerSettingsPage() {
                 <p className="text-sm text-green-600 mt-2">
                   Your shop is now accessible at:{' '}
                   <code className="bg-green-100 px-1 rounded">
-                    kiarakraft.com/shop/{profile?.handle || 'your-handle'}
+                    kiarakraft.com/shop/
+                    {profile.sellerProfile?.handle || 'your-handle'}
                   </code>
                 </p>
               </div>

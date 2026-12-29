@@ -1,8 +1,10 @@
+import { listingLocale } from '@/lib/listing-title';
 import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { publicProductSelect } from '@/lib/public-product';
+import { lockCartProduct } from '@/lib/orderStock';
+import { cartItemSelect, cartLine } from '@/lib/cart';
 import { validateCSRF } from '@/lib/csrf';
 
 export async function PUT(
@@ -50,10 +52,7 @@ export async function PUT(
         id,
         cart: { userId: user.id },
       },
-      include: {
-        product: true,
-        cart: true,
-      },
+      select: { productId: true },
     });
 
     if (!cartItem) {
@@ -68,24 +67,34 @@ export async function PUT(
       return NextResponse.json({ message: 'Item removed from cart' });
     }
 
-    if (cartItem.product.stock < quantity) {
-      return NextResponse.json(
-        { error: 'Insufficient stock' },
-        { status: 400 }
-      );
-    }
-
-    const updatedItem = await prisma.cartItem.update({
-      where: { id },
-      data: { quantity },
-      include: {
-        product: {
-          select: publicProductSelect,
+    return await prisma.$transaction(async tx => {
+      const product = await lockCartProduct(tx, cartItem.productId);
+      if (!product) {
+        return NextResponse.json(
+          { error: 'Cart item not found' },
+          { status: 404 }
+        );
+      }
+      if (product.stock < quantity) {
+        return NextResponse.json(
+          { error: 'Insufficient stock' },
+          { status: 400 }
+        );
+      }
+      const updatedItem = await tx.cartItem.update({
+        where: { id },
+        data: {
+          quantity,
+          snapshotTitle: product.snapshotTitle,
+          snapshotTitleEn: product.snapshotTitleEn,
+          snapshotImageUrl: product.snapshotImageUrl,
         },
-      },
+        select: cartItemSelect,
+      });
+      return NextResponse.json(
+        cartLine(updatedItem, listingLocale(request.url))
+      );
     });
-
-    return NextResponse.json(updatedItem);
   } catch (error) {
     console.error('Error updating cart item:', error);
     return NextResponse.json(

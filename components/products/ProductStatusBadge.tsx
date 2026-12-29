@@ -11,14 +11,16 @@ import { useTranslations, useLocale } from 'next-intl';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
+import { badgeVariants } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { CheckCircle, XCircle, Clock, AlertCircle } from 'lucide-react';
 import { ProductWithRelations } from '@/types/database';
+import { GALLERY_REVIEW_REASON } from '@/lib/product-moderation';
 import { useHydrated } from '@/lib/use-hydrated';
 
 interface ProductStatusBadgeProps {
@@ -384,16 +386,17 @@ export function ProductStatusBadge({
     <>
       {/* Clickable Badge */}
       <Dialog>
-        <DialogTrigger asChild>
-          <Badge
-            className="cursor-pointer hover:opacity-80 transition-opacity"
-            variant={getStatusVariant()}
-          >
-            {getStatusIcon()}
-            {t(
-              `eligibility_${currentProduct.eligibilityStatus?.toLowerCase()}`
-            ) || currentProduct.eligibilityStatus}
-          </Badge>
+        <DialogTrigger
+          type="button"
+          className={badgeVariants({
+            variant: getStatusVariant(),
+            className: 'cursor-pointer hover:opacity-80',
+          })}
+        >
+          {getStatusIcon()}
+          {t(
+            `eligibility_${currentProduct.eligibilityStatus?.toLowerCase()}`
+          ) || currentProduct.eligibilityStatus}
         </DialogTrigger>
 
         {/* Detail Modal - Render consistently to avoid hydration issues */}
@@ -403,6 +406,16 @@ export function ProductStatusBadge({
             <>
               <DialogHeader>
                 <DialogTitle>{t('productReviewStatus')}</DialogTitle>
+                {currentProduct.eligibilityStatus === 'REVIEW' && (
+                  <DialogDescription>
+                    {t(
+                      currentProduct.eligibilityReasons ===
+                        GALLERY_REVIEW_REASON
+                        ? 'galleryReviewDescription'
+                        : 'manualReviewDescription'
+                    )}
+                  </DialogDescription>
+                )}
               </DialogHeader>
 
               <div className="space-y-4">
@@ -418,12 +431,6 @@ export function ProductStatusBadge({
                     <Clock className="w-16 h-16 text-yellow-500 animate-pulse" />
                   )}
                 </div>
-
-                {currentProduct.eligibilityStatus === 'REVIEW' && (
-                  <p className="text-sm text-center text-muted-foreground">
-                    {t('manualReviewDescription')}
-                  </p>
-                )}
 
                 {/* Progress Bar for PENDING */}
                 {currentProduct.eligibilityStatus === 'PENDING' &&

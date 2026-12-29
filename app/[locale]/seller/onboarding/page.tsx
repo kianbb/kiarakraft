@@ -27,7 +27,7 @@ export default async function SellerOnboardingPage({
 
   const t = await getTranslations({ locale, namespace: 'seller' });
   return (
-    <main className="container mx-auto max-w-2xl px-4 py-8">
+    <section className="container mx-auto max-w-2xl px-4 py-8">
       <h1 className="mb-4 text-3xl font-bold">{t('sellerOnboarding')}</h1>
       <p className="mb-4 text-muted-foreground">
         {t('manualVerificationDescription')}
@@ -38,6 +38,6 @@ export default async function SellerOnboardingPage({
       >
         {t('updateProfile')}
       </Link>
-    </main>
+    </section>
   );
 }

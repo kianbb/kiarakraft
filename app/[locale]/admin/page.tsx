@@ -10,6 +10,7 @@ import {
   Star,
   RotateCcw,
   ShoppingBag,
+  PackageCheck,
 } from 'lucide-react';
 
 export default async function AdminDashboard({
@@ -82,6 +83,13 @@ export default async function AdminDashboard({
       href: `/${locale}/admin/shipping`,
       icon: Truck,
       color: 'bg-orange-500',
+    },
+    {
+      title: t('productModeration'),
+      description: t('productModerationDesc'),
+      href: `/${locale}/admin/moderation`,
+      icon: PackageCheck,
+      color: 'bg-teal-700',
     },
     {
       title: t('reviewsTitle'),

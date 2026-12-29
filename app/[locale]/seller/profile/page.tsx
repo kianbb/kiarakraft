@@ -14,20 +14,21 @@ import { Label } from '@/components/ui/label';
 import { ArrowLeft, User, Save } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 
-// Type for the seller profile data structure
 interface SellerProfileData {
   id: string;
   email: string;
-  name?: string;
-  bio?: string;
-  phone?: string;
-  address?: string;
-  website?: string;
-  createdAt: string | Date;
+  name: string | null;
+  createdAt: string;
+  sellerProfile: {
+    bio: string | null;
+    phone: string | null;
+    address: string | null;
+    website: string | null;
+  } | null;
 }
 
 const profileSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name: z.string().trim().min(1, 'Name is required').max(100),
   bio: z.string().optional(),
   phone: z.string().optional(),
   address: z.string().optional(),
@@ -67,17 +68,17 @@ export default function SellerProfilePage() {
         .then(async response => {
           if (signal?.aborted) return;
           if (response.ok) {
-            const profileData = await response.json();
+            const profileData: SellerProfileData = await response.json();
             if (signal?.aborted) return;
             setProfile(profileData);
 
             // Populate form with existing data
             reset({
-              name: profileData.name || '',
-              bio: profileData.bio || '',
-              phone: profileData.phone || '',
-              address: profileData.address || '',
-              website: profileData.website || '',
+              name: profileData.name ?? '',
+              bio: profileData.sellerProfile?.bio ?? '',
+              phone: profileData.sellerProfile?.phone ?? '',
+              address: profileData.sellerProfile?.address ?? '',
+              website: profileData.sellerProfile?.website ?? '',
             });
           }
         })
@@ -133,7 +134,13 @@ export default function SellerProfilePage() {
       const response = await fetch('/api/seller/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          name: data.name === profile.name ? undefined : data.name,
+          bio: data.bio,
+          phone: data.phone,
+          address: data.address,
+          website: data.website?.trim() || null,
+        }),
       });
 
       if (response.ok) {

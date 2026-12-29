@@ -6,10 +6,32 @@ import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { z } from 'zod';
 import { SHIPPING_METHODS, SHIPPING_PRICES } from '@/lib/shipping';
-import { isPublicProduct } from '@/lib/public-product';
+import { cartItemSelect, cartLine, type CartLine } from '@/lib/cart';
+import {
+  listingLocale,
+  listingTitleTranslations,
+  snapshotListingTitle,
+} from '@/lib/listing-title';
+import { availableForCheckout } from '@/lib/product-moderation';
+import {
+  collectPreflightIssues,
+  type PreflightIssue,
+} from '@/lib/orderPreflight';
+
+class CartConflict extends Error {
+  constructor(
+    readonly itemIds: string[],
+    readonly details: PreflightIssue[] = [],
+    readonly cartId?: string,
+    readonly selectedIds?: string[]
+  ) {
+    super('Stock validation failed');
+  }
+}
 
 // Validation schema for order creation
 const createOrderSchema = z.object({
+  itemIds: z.array(z.string().max(100)).min(1).max(50).optional(),
   addressId: z.string().max(50),
   shippingMethod: z.enum(SHIPPING_METHODS),
 });
@@ -44,7 +66,8 @@ export const POST = withRateLimit(
         );
       }
 
-      const { addressId, shippingMethod } = validation.data;
+      const { addressId, shippingMethod, itemIds } = validation.data;
+      const locale = listingLocale(request.url);
       const shippingPrice = SHIPPING_PRICES[shippingMethod];
 
       // Validate address belongs to user
@@ -61,12 +84,16 @@ export const POST = withRateLimit(
         where: { userId: user.id },
         include: {
           items: {
-            include: { product: true },
+            // A listing made public again after the checkout page loaded
+            // must not be added to the buyer's purchase without consent.
+            where: itemIds ? { id: { in: itemIds } } : undefined,
+            orderBy: { productId: 'asc' },
           },
         },
       });
 
       if (!cart || cart.items.length === 0) {
+        if (itemIds) throw new CartConflict(itemIds);
         return NextResponse.json({ error: 'Cart is empty' }, { status: 400 });
       }
 
@@ -99,50 +126,47 @@ export const POST = withRateLimit(
           })
         );
 
-        // Validate all products exist and are available
-        const validationIssues: string[] = [];
-        for (let i = 0; i < cartItems.length; i++) {
-          const item = cartItems[i];
-          const product = currentProducts[i];
-
-          if (!product) {
-            validationIssues.push(`Product ${item.productId} not found`);
-            continue;
-          }
-
-          if (!isPublicProduct(product)) {
-            validationIssues.push(`Product ${product.title} is not available`);
-          }
-
-          if (product.stock < item.quantity) {
-            validationIssues.push(`Insufficient stock for ${product.title}`);
-          }
-        }
-
-        if (validationIssues.length > 0) {
-          throw new Error(
-            JSON.stringify({
-              type: 'validation',
-              issues: validationIssues,
-            })
+        const selected = cartItems.map((item, index) => ({
+          ...item,
+          product: currentProducts[index],
+        }));
+        // Legacy callers omit itemIds and only order available lines. An
+        // explicit selection must succeed in full, even if a line disappeared.
+        const lines = itemIds
+          ? selected
+          : selected.filter(
+              ({ product }) => product && availableForCheckout(product)
+            );
+        if (!lines.length) {
+          throw new CartConflict(
+            selected.map(item => item.id),
+            collectPreflightIssues(selected, locale),
+            cart.id
           );
         }
+        const issues = collectPreflightIssues(lines, locale);
+        const blocked = new Set(issues.map(issue => issue.productId));
+        const validIds = new Set(
+          lines
+            .filter(item => !blocked.has(item.productId))
+            .map(item => item.id)
+        );
+        const affected = (itemIds ?? lines.map(item => item.id)).filter(
+          id => !validIds.has(id)
+        );
+        if (affected.length)
+          throw new CartConflict(affected, issues, cart.id, itemIds);
 
-        // Calculate totals using CURRENT prices from database
-        const subtotal = cartItems.reduce((total, item, index) => {
-          const currentPrice = currentProducts[index].priceToman;
-          return total + currentPrice * item.quantity;
-        }, 0);
+        const subtotal = lines.reduce(
+          (sum, item) => sum + item.product.priceToman * item.quantity,
+          0
+        );
 
         const total = subtotal + shippingPrice;
 
         // Validate total amount (prevent overflow and unrealistic amounts)
         if (!Number.isFinite(total) || total <= 0 || total > 1000000000) {
-          throw new Error(
-            JSON.stringify({
-              type: 'invalid_total',
-            })
-          );
+          return null;
         }
         // Create order
         const newOrder = await tx.order.create({
@@ -164,47 +188,87 @@ export const POST = withRateLimit(
           },
         });
 
-        // Create order items with current prices
-        for (let i = 0; i < cartItems.length; i++) {
-          const item = cartItems[i];
-          const currentProduct = currentProducts[i];
-
+        const translations = await tx.productTranslation.findMany({
+          where: {
+            ...listingTitleTranslations.where,
+            productId: { in: lines.map(item => item.productId) },
+          },
+          select: { ...listingTitleTranslations.select, productId: true },
+        });
+        // Capture titles and prices while the products are still locked.
+        for (const item of lines) {
           await tx.orderItem.create({
             data: {
               orderId: newOrder.id,
               productId: item.productId,
               quantity: item.quantity,
-              unitPriceToman: currentProduct.priceToman, // Use current price from database
+              unitPriceToman: item.product.priceToman,
+              ...snapshotListingTitle({
+                ...item.product,
+                translations: translations.filter(
+                  row => row.productId === item.productId
+                ),
+              }),
+              snapshotImageUrl: item.snapshotImageUrl,
             },
           });
         }
 
-        // Clear cart
-        await tx.cartItem.deleteMany({
-          where: { cartId: cart.id },
-        });
+        // Roll back the entire order if a concurrent cart edit won the race.
+        const changed: string[] = [];
+        for (const item of lines) {
+          const removed = await tx.cartItem.deleteMany({
+            where: { cartId: cart.id, id: item.id, quantity: item.quantity },
+          });
+          if (!removed.count) changed.push(item.id);
+        }
+        if (changed.length)
+          throw new CartConflict(changed, [], cart.id, itemIds);
 
         return newOrder;
       });
 
+      if (!order) {
+        return NextResponse.json(
+          { error: 'Invalid order total' },
+          { status: 400 }
+        );
+      }
       return NextResponse.json(order);
     } catch (error) {
-      // Handle custom validation errors
-      if (error instanceof Error && error.message.startsWith('{')) {
-        try {
-          const errorData = JSON.parse(error.message);
-          if (errorData.type === 'validation') {
-            return NextResponse.json(
-              { error: 'Stock validation failed', details: errorData.issues },
-              { status: 409 }
+      if (error instanceof CartConflict) {
+        let revisedCart: CartLine[] | null = [];
+        if (error.cartId) {
+          try {
+            const rows = await prisma.$transaction(
+              tx =>
+                tx.cartItem.findMany({
+                  where: {
+                    cartId: error.cartId,
+                    id: error.selectedIds
+                      ? { in: error.selectedIds }
+                      : undefined,
+                  },
+                  select: cartItemSelect,
+                }),
+              { isolationLevel: 'RepeatableRead' }
             );
-          } else if (errorData.type === 'invalid_total') {
-            return NextResponse.json(
-              { error: 'Invalid order total' },
-              { status: 400 }
+            revisedCart = rows.map(row =>
+              cartLine(row, listingLocale(request.url))
             );
+          } catch {
+            revisedCart = null;
           }
-        } catch {}
+        }
+        return NextResponse.json(
+          {
+            error: error.message,
+            itemIds: error.itemIds,
+            details: error.details,
+            revisedCart,
+          },
+          { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
+        );
       }
 
       console.error('Error creating order:', error);

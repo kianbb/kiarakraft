@@ -1,3 +1,5 @@
+import * as listingTitle from '../lib/listing-title';
+import { isPublicProduct } from '../lib/public-product';
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
@@ -96,6 +98,10 @@ async function run() {
     product: {
       id: 'synthetic-product',
       title: 'Ceramic bowl',
+      eligibilityStatus: 'APPROVED',
+      active: true,
+      isTest: false,
+      translations: [],
       slug: 'ceramic-bowl',
     },
   };
@@ -294,7 +300,8 @@ async function run() {
     {
       'next/server': { NextResponse },
       '@/lib/auth': { auth },
-      '@/lib/public-product': { publicProductSelect },
+      '@/lib/public-product': { publicProductSelect, isPublicProduct },
+      '@/lib/listing-title': listingTitle,
       '@/lib/order-read': orderRead,
       '@/lib/return-eligibility': returnEligibility,
       '@/lib/prisma': {

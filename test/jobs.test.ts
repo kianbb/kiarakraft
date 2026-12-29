@@ -1,3 +1,4 @@
+import * as moderation from '../lib/product-moderation';
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
@@ -392,6 +393,7 @@ async function run() {
         captureMessage: (_message: string, context: unknown) =>
           reports.push(context),
       },
+      '@/lib/product-moderation': moderation,
       '@/lib/log': {
         log: {
           error: (event: string, fields: unknown) =>

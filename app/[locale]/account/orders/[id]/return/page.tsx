@@ -79,9 +79,12 @@ function ReturnRequest({
     const controller = new AbortController();
     const fetchOrder = async () => {
       try {
-        const response = await fetch(`/api/orders/${orderId}`, {
-          signal: controller.signal,
-        });
+        const response = await fetch(
+          `/api/orders/${orderId}?locale=${locale}`,
+          {
+            signal: controller.signal,
+          }
+        );
         if (!response.ok) throw new Error('Failed to fetch order');
 
         const order: Order = await response.json();

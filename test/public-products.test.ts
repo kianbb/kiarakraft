@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
 import { prisma } from '../lib/prisma';
+import { ProductJsonLd } from '../components/seo/JsonLd';
 import { GET as listProducts } from '../app/api/products/route';
 import { GET as getProduct } from '../app/api/products/[id]/route';
 import {
@@ -33,12 +34,13 @@ const fixture = {
     id: 'seller-one',
     handle: 'potter',
     shopName: 'Potter',
-    displayName: 'Potter',
+    displayName: 'Public Potter',
     verified: true,
     bio: null,
     region: null,
     avatarUrl: null,
     userId: privateValue,
+    user: { name: privateValue },
     phone: privateValue,
     address: privateValue,
     nationalIdHash: privateValue,
@@ -91,6 +93,18 @@ async function run() {
   const dto = toPublicProduct(fixture, 'en');
   assert.equal(dto.title, 'Pottery');
   assert.equal(dto.seller.handle, 'potter');
+  for (const locale of ['fa', 'en']) {
+    const { data } = ProductJsonLd({
+      locale,
+      product: {
+        ...toPublicProduct(fixture, locale),
+        images: fixture.images.map(({ url }) => ({ url })),
+      },
+    }).props;
+    assert.equal(data.brand.name, 'Public Potter');
+    assert.equal(data.offers.seller.name, 'Public Potter');
+    assert.ok(!JSON.stringify(data).includes(privateValue));
+  }
   assert.equal(
     JSON.stringify(dto).includes(privateValue),
     false,
@@ -150,6 +164,7 @@ async function run() {
     assert.equal(listing.status, 200);
     const listBody = await listing.json();
     assert.equal(listBody[0].title, 'Pottery');
+    assert.equal(listBody[0].seller.displayName, 'Public Potter');
     assert.equal(JSON.stringify(listBody).includes(privateValue), false);
     const detail = await getProduct(request, {
       params: Promise.resolve({ id: fixture.id }),

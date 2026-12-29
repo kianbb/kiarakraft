@@ -80,6 +80,7 @@ export function safeEnvironment({
   source = process.env,
   config = readLocalConfig(),
 } = {}) {
+  /** @type {Record<string, string>} */
   const env = {};
   for (const key of [
     'PATH',
@@ -169,7 +170,8 @@ export function safeEnvironment({
   if (source.CI) env.CI = 'true';
   // Nested CI launchers have no generated local config. Carry forward only
   // the explicit test target already checked above; children validate it again.
-  if (ciTestUrl) env.KK_TEST_DATABASE_URL = env.DATABASE_URL;
+  if (selectedKind === 'test' && databaseUrl)
+    env.KK_TEST_DATABASE_URL = databaseUrl;
   if (source.NEXT_URL) {
     const url = new URL(source.NEXT_URL);
     if (

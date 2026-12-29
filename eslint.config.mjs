@@ -34,8 +34,4 @@ export default defineConfig([
     files: ['{app,components,lib}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
     rules: { 'no-console': ['error', { allow: ['warn', 'error'] }] },
   },
-  {
-    files: ['playwright.config.js', 'e2e/**/*.js'],
-    rules: { '@typescript-eslint/no-require-imports': 'off' },
-  },
 ]);

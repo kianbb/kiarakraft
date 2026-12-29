@@ -1,15 +1,12 @@
 import { NextResponse } from 'next/server';
+import { publicProductWhere } from '@/lib/public-product';
 import { db } from '@/lib/db';
 
 export async function GET() {
   try {
     // Get all active and approved products
     const products = await db.product.findMany({
-      where: {
-        active: true,
-        isTest: false,
-        eligibilityStatus: 'APPROVED', // Only include approved products in sitemap
-      },
+      where: publicProductWhere,
       select: {
         slug: true,
         updatedAt: true,

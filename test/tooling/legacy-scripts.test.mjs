@@ -47,3 +47,24 @@ test('legacy reset remains disabled even with the opt-in', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Database resets are disabled/);
 });
+
+test('historical approval scripts stop before loading providers or the database', () => {
+  for (const entry of [
+    '../approve-all-products.ts',
+    '../fix-review-products.ts',
+    'approve-products.ts',
+  ]) {
+    const result = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', join(legacy, entry)],
+      {
+        cwd: legacy,
+        env: { ...env, KIARA_ALLOW_LEGACY_SCRIPT: '1' },
+        encoding: 'utf8',
+        timeout: 5000,
+      }
+    );
+    assert.equal(result.status, 1, entry);
+    assert.match(result.stderr, /Direct product approval is disabled/, entry);
+  }
+});

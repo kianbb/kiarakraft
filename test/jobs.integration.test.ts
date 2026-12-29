@@ -2,6 +2,7 @@ import '../scripts/dev/guard-test.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma';
+import type { Prisma } from '@prisma/client';
 import { loadRoute } from './helpers/load-route';
 import * as progress from '../lib/progress-messages';
 import * as productInput from '../lib/product-input';
@@ -16,6 +17,10 @@ import {
   reviseProductImages,
 } from '../lib/jobs/product-enqueue';
 import type { JobHandlers } from '../lib/jobs/registry';
+import * as moderation from '../lib/product-moderation';
+import { publicProductWhere } from '../lib/public-product';
+
+const { decideProductReview, reviewPageQuery } = moderation;
 
 async function run() {
   const prefix = 'job-' + randomUUID();
@@ -80,6 +85,7 @@ async function run() {
                 callback(tx),
             },
           },
+          '@/lib/product-moderation': moderation,
           '@/lib/progress-messages': progress,
           './handlers': { handlers },
           './policy': policy,
@@ -322,6 +328,7 @@ async function run() {
         '@/lib/prisma': { prisma },
         '@/lib/ai-budget': {},
         '@/lib/cache': {},
+        '@/lib/product-moderation': moderation,
         '@/lib/progress-messages': progress,
         './product-enqueue': productJobs,
         './registry': registry,
@@ -370,14 +377,24 @@ async function run() {
       where: { payload: { path: ['productId'], equals: productId } },
     });
     assert.equal(queued.length, 2);
-    assert.ok(queued.every(job => job.sourceRevision === 1));
+    // Pending translations follow the new revision. The old assessment is
+    // fenced off because the changed gallery now requires an operator.
+    assert.equal(
+      queued.find(job => job.type === 'PRODUCT_TRANSLATION')?.sourceRevision,
+      1
+    );
+    assert.equal(
+      queued.find(job => job.type === 'PRODUCT_ASSESSMENT')?.sourceRevision,
+      0
+    );
     assert.deepEqual(queued.map(job => job.type).sort(), [
       'PRODUCT_ASSESSMENT',
       'PRODUCT_TRANSLATION',
     ]);
     await prisma.product.update({
       where: { id: productId },
-      data: { revision: { increment: 1 } },
+      // Start an independent pending revision for the worker race tests.
+      data: { revision: { increment: 1 }, ...moderation.newListing(false) },
     });
     assert.equal((await runJobs(options)).succeeded, 2);
     assert.equal(
@@ -437,6 +454,7 @@ async function run() {
         where: { id: productId },
         data: {
           revision: { increment: 1 },
+          ...moderation.newListing(false),
           title: 'کاسه',
           images: { create: { url: 'https://images.invalid/synthetic' } },
         },
@@ -507,16 +525,23 @@ async function run() {
       },
     });
     assert.equal(deadline.failed, 1);
+    assert.equal((await readProduct()).eligibilityStatus, 'REVIEW');
     assert.equal(
       (await readProduct()).eligibilityReasons,
-      policy.MANUAL_REVIEW
+      moderation.MANUAL_REVIEW
     );
 
-    for (const [revision, status, reasons, expected] of [
-      [source.revision, 'PENDING', assessing, policy.MANUAL_REVIEW],
-      [source.revision - 1, 'PENDING', assessing, assessing],
-      [source.revision, 'APPROVED', 'approved', 'approved'],
-      [source.revision, 'PENDING', 'staff note', 'staff note'],
+    for (const [revision, status, reasons, expected, expectedStatus] of [
+      [
+        source.revision,
+        'PENDING',
+        assessing,
+        moderation.MANUAL_REVIEW,
+        'REVIEW',
+      ],
+      [source.revision - 1, 'PENDING', assessing, assessing, 'PENDING'],
+      [source.revision, 'APPROVED', 'approved', 'approved', 'APPROVED'],
+      [source.revision, 'PENDING', 'staff note', 'staff note', 'PENDING'],
     ] as const) {
       await prepareAssessment(revision, status, reasons);
       await prisma.job.updateMany({
@@ -530,7 +555,7 @@ async function run() {
       });
       assert.equal((await runJobs(options)).failed, 1);
       const current = await readProduct();
-      assert.equal(current.eligibilityStatus, status);
+      assert.equal(current.eligibilityStatus, expectedStatus);
       assert.equal(current.eligibilityReasons, expected);
     }
 
@@ -558,11 +583,10 @@ async function run() {
         },
       },
       '@/lib/deployment-policy': { isStagingDeployment: () => false },
-      '@/lib/jobs/policy': policy,
       '@/lib/jobs/product-enqueue': productJobs,
       '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
       '@/lib/product-input': productInput,
-      '@/lib/progress-messages': progress,
+      '@/lib/product-moderation': moderation,
       '@/lib/cache': { revalidateProduct: async () => {} },
       '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
       '@sentry/nextjs': { setUser() {}, captureException() {} },
@@ -583,11 +607,17 @@ async function run() {
       prisma.productTranslation.findUniqueOrThrow({ where: english });
     // Only a generated translation is invalidated by a source edit.
     await edit({ description: 'Updated text' });
+    assert.equal((await readProduct()).eligibilityStatus, 'PENDING');
     assert.equal(
       await prisma.productTranslation.findUnique({ where: english }),
       null
     );
     assert.equal((await runJobs(options)).succeeded, 2);
+    assert.equal((await readProduct()).eligibilityStatus, 'REVIEW');
+    assert.equal(
+      (await readProduct()).eligibilityReasons,
+      moderation.MANUAL_REVIEW
+    );
     assert.equal(
       (await readEnglish()).sourceHash,
       productJobs.productSourceHash(await readProduct())
@@ -650,8 +680,8 @@ async function run() {
       assert.deepEqual(await readEnglish(), original);
       assert.equal(
         (await runJobs(options)).claimed,
-        1,
-        'only assessment is due'
+        0,
+        'a listing under manual review cannot restart automatic assessment'
       );
       assert.deepEqual(await readEnglish(), original);
     }
@@ -692,8 +722,141 @@ async function run() {
         .title,
       persianTitle
     );
+
+    const reviewed = await prisma.product.findFirstOrThrow({
+      where: { ...reviewPageQuery(1).where, id: productId },
+      select: reviewPageQuery(1).select,
+    });
+    await prisma.$transaction(async tx => {
+      await reviseProductImages(tx, productId, product.sellerId);
+      await tx.listingImage.create({
+        data: { productId, url: '/synthetic-review.png' },
+      });
+    });
+    const decision = {
+      id: productId,
+      revision: reviewed.revision,
+      decision: 'approve',
+      reason: '',
+    } as const;
+    assert.equal(await decideProductReview(prisma, decision), undefined);
+    assert.equal((await readProduct()).eligibilityStatus, 'REVIEW');
+    const revised = await prisma.product.findFirstOrThrow({
+      where: { ...reviewPageQuery(1).where, id: productId },
+      select: reviewPageQuery(1).select,
+    });
+    assert.equal(revised.images.length, reviewed.images.length + 1);
+    assert.ok(
+      await decideProductReview(prisma, {
+        ...decision,
+        revision: revised.revision,
+      })
+    );
+    assert.equal((await readProduct()).eligibilityStatus, 'APPROVED');
+
+    const visible = () =>
+      prisma.product.findFirst({
+        where: { id: productId, ...publicProductWhere },
+        select: { revision: true },
+      });
+    const changeGallery = (
+      change: (tx: Prisma.TransactionClient) => Promise<unknown>
+    ) =>
+      prisma.$transaction(async tx => {
+        await reviseProductImages(tx, productId, product.sellerId);
+        await change(tx);
+      });
+    await assert.rejects(
+      changeGallery(async () => {
+        throw new Error('synthetic gallery write failure');
+      }),
+      /synthetic gallery write failure/
+    );
+    assert.equal((await visible())?.revision, revised.revision);
+
+    const addedImage = `${productId}-second-photo`;
+    for (const change of [
+      (tx: Prisma.TransactionClient) =>
+        tx.listingImage.create({
+          data: {
+            id: addedImage,
+            productId,
+            url: '/synthetic-detail.png',
+            sortOrder: 1,
+          },
+        }),
+      (tx: Prisma.TransactionClient) =>
+        tx.listingImage.update({
+          where: { id: addedImage, productId },
+          data: { sortOrder: 2 },
+        }),
+      (tx: Prisma.TransactionClient) =>
+        tx.listingImage.delete({
+          where: { id: addedImage, productId },
+        }),
+    ]) {
+      const approved = await visible();
+      assert.ok(approved);
+      await changeGallery(change);
+      assert.equal(await visible(), null);
+      const queued = await prisma.product.findFirstOrThrow({
+        where: { ...reviewPageQuery(1).where, id: productId },
+      });
+      assert.equal(queued.revision, approved.revision + 1);
+      assert.equal(queued.eligibilityConfidence, null);
+      assert.equal(queued.eligibilityReasons, moderation.GALLERY_REVIEW_REASON);
+      assert.equal(
+        await decideProductReview(prisma, {
+          ...decision,
+          revision: approved.revision,
+        }),
+        undefined
+      );
+      await edit({
+        description: 'Updated after photo edit ' + queued.revision,
+      });
+      const saved = await readProduct();
+      assert.equal(saved.revision, queued.revision + 1);
+      assert.equal(saved.eligibilityStatus, 'REVIEW');
+      assert.equal(saved.eligibilityReasons, moderation.GALLERY_REVIEW_REASON);
+      assert.equal(await visible(), null);
+      assert.equal((await runJobs(options)).claimed, 0);
+      // Even an explicitly queued assessment for the latest revision is inert.
+      await enqueue(
+        'PRODUCT_ASSESSMENT',
+        { productId },
+        {
+          sourceRevision: saved.revision,
+          dedupeKey: assessment,
+        }
+      );
+      assert.equal((await runJobs(options)).succeeded, 1);
+      assert.equal((await read(assessment)).note, 'superseded');
+      assert.equal(
+        (await readProduct()).eligibilityReasons,
+        moderation.GALLERY_REVIEW_REASON
+      );
+      assert.equal(await visible(), null);
+      assert.equal(
+        await decideProductReview(prisma, {
+          ...decision,
+          revision: queued.revision,
+        }),
+        undefined
+      );
+      assert.ok(
+        await decideProductReview(prisma, {
+          ...decision,
+          revision: saved.revision,
+        })
+      );
+      assert.equal((await visible())?.revision, saved.revision);
+    }
     console.log(
       'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, seller copy preservation, disabled enhancement, invalid payloads, UTC and retention passed'
+    );
+    console.log(
+      'Gallery add, reorder and removal require latest-revision approval across seller saves and queued assessments.'
     );
   } finally {
     await prisma.rateLimit.deleteMany({

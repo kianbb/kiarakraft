@@ -1,68 +1,71 @@
+import { listingLocale } from '@/lib/listing-title';
+import { lockCartProduct } from '@/lib/orderStock';
 import { readJsonObject } from '@/lib/json-input';
+import { log } from '@/lib/log';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { publicProductSelect } from '@/lib/public-product';
+import { cartItemSelect, cartLine } from '@/lib/cart';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, cartRateLimit } from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
 
-export const GET = withRateLimit(cartRateLimit, async function GET() {
-  try {
-    const session = await auth();
+export const GET = withRateLimit(
+  cartRateLimit,
+  async function GET(request: NextRequest) {
+    try {
+      const session = await auth();
 
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    // Attach user context for observability
-    Sentry.setUser({ email: session.user.email });
+      if (!session?.user?.email) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+      // Attach user context for observability
+      Sentry.setUser({ email: session.user.email });
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    }
-
-    // Get or create cart for user
-    let cart = await prisma.cart.findUnique({
-      where: { userId: user.id },
-    });
-
-    if (!cart) {
-      cart = await prisma.cart.create({
-        data: { userId: user.id },
+      const user = await prisma.user.findUnique({
+        where: { email: session.user.email },
       });
+
+      if (!user) {
+        return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      }
+
+      // Get or create cart for user
+      let cart = await prisma.cart.findUnique({
+        where: { userId: user.id },
+      });
+
+      if (!cart) {
+        cart = await prisma.cart.create({
+          data: { userId: user.id },
+        });
+      }
+
+      // Keep publication and the separately loaded gallery on the same snapshot.
+      const cartItems = await prisma.$transaction(
+        tx =>
+          tx.cartItem.findMany({
+            where: { cartId: cart.id },
+            select: cartItemSelect,
+          }),
+        { isolationLevel: 'RepeatableRead' }
+      );
+      return NextResponse.json(
+        cartItems.map(item => cartLine(item, listingLocale(request.url))),
+        {
+          headers: { 'Cache-Control': 'private, no-store' },
+        }
+      );
+    } catch (error) {
+      log.error('cart.fetch_failed', { error });
+      Sentry.captureException(error);
+      return NextResponse.json(
+        { error: 'Failed to fetch cart' },
+        { status: 500 }
+      );
     }
-
-    const cartItems = await prisma.cartItem.findMany({
-      where: { cart: { userId: user.id } },
-      include: {
-        product: {
-          select: publicProductSelect,
-        },
-      },
-    });
-
-    // Filter out products that are no longer eligible
-    const eligibleCartItems = cartItems.filter(
-      item =>
-        item.product.active &&
-        !item.product.isTest &&
-        item.product.eligibilityStatus === 'APPROVED'
-    );
-
-    return NextResponse.json(eligibleCartItems);
-  } catch (error) {
-    console.error('Error fetching cart:', error);
-    Sentry.captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to fetch cart' },
-      { status: 500 }
-    );
   }
-});
+);
 
 export const POST = withRateLimit(
   cartRateLimit,
@@ -123,28 +126,6 @@ export const POST = withRateLimit(
         );
       }
 
-      // Check if product exists and is active, approved, and not a test product
-      // Note: findUnique only accepts unique fields; using findFirst for compound filters
-      const product = await prisma.product.findFirst({
-        where: {
-          id: productId,
-          active: true,
-          isTest: false,
-          eligibilityStatus: 'APPROVED', // Only allow approved products in cart
-        },
-      });
-
-      if (!product) {
-        return NextResponse.json({ error: 'Not found' }, { status: 404 });
-      }
-
-      if (product.stock < quantity) {
-        return NextResponse.json(
-          { error: 'Insufficient stock' },
-          { status: 400 }
-        );
-      }
-
       // Use transaction to prevent race conditions
       try {
         const cartItem = await prisma.$transaction(async tx => {
@@ -160,60 +141,45 @@ export const POST = withRateLimit(
             );
           }
 
-          // Check current stock with row lock
-          const currentProduct = await tx.product.findUnique({
-            where: { id: productId },
-          });
+          const currentProduct = await lockCartProduct(tx, productId);
+          if (!currentProduct) return null;
 
-          if (!currentProduct || currentProduct.stock < quantity) {
+          if (currentProduct.stock < quantity) {
             throw new Error('Insufficient stock');
           }
 
-          // Check if item already in cart
-          const existingItem = await tx.cartItem.findUnique({
-            where: {
-              cartId_productId: {
-                cartId: cart.id,
-                productId: productId,
-              },
-            },
+          const key = { cartId: cart.id, productId };
+          const existing = await tx.cartItem.findUnique({
+            where: { cartId_productId: key },
           });
-
-          if (existingItem) {
-            // Check if new total quantity exceeds stock
-            const newQuantity = existingItem.quantity + quantity;
-            if (newQuantity > currentProduct.stock) {
-              throw new Error('Insufficient stock for requested quantity');
-            }
-
-            // Update quantity
-            return await tx.cartItem.update({
-              where: { id: existingItem.id },
-              data: { quantity: newQuantity },
-              include: {
-                product: {
-                  select: publicProductSelect,
-                },
-              },
-            });
-          } else {
-            // Create new cart item
-            return await tx.cartItem.create({
-              data: {
-                cartId: cart.id,
-                productId: productId,
-                quantity: quantity,
-              },
-              include: {
-                product: {
-                  select: publicProductSelect,
-                },
-              },
-            });
+          const newQuantity = (existing?.quantity ?? 0) + quantity;
+          if (newQuantity > currentProduct.stock) {
+            throw new Error('Insufficient stock for requested quantity');
           }
+          const { snapshotTitle, snapshotTitleEn, snapshotImageUrl } =
+            currentProduct;
+          const data = {
+            quantity: newQuantity,
+            snapshotTitle,
+            snapshotTitleEn,
+            snapshotImageUrl,
+          };
+          return existing
+            ? tx.cartItem.update({
+                where: { id: existing.id },
+                data,
+                select: cartItemSelect,
+              })
+            : tx.cartItem.create({
+                data: { ...key, ...data },
+                select: cartItemSelect,
+              });
         });
-
-        return NextResponse.json(cartItem);
+        if (!cartItem)
+          return NextResponse.json({ error: 'Not found' }, { status: 404 });
+        return NextResponse.json(
+          cartLine(cartItem, listingLocale(request.url))
+        );
       } catch (error) {
         if (error instanceof Error && error.message.includes('stock')) {
           return NextResponse.json({ error: error.message }, { status: 400 });
@@ -221,7 +187,7 @@ export const POST = withRateLimit(
         throw error;
       }
     } catch (error) {
-      console.error('Error adding to cart:', error);
+      log.error('cart.add_failed', { error });
       Sentry.captureException(error);
       return NextResponse.json(
         { error: 'Failed to add to cart' },

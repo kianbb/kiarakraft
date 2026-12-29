@@ -1,5 +1,3 @@
-export const MANUAL_REVIEW =
-  'AI assessment unavailable - manual review required';
 export const JOB_TIMEOUT_MS = 120_000;
 export const JOB_LEASE_SECONDS = 180;
 export const MAX_BATCH_SIZE = 25;

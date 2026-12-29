@@ -153,6 +153,7 @@ async function verifyJobWriters(guarded) {
         const dependencies = {
           'node:crypto': { randomUUID },
           '@/lib/prisma': { prisma: db },
+          '@/lib/product-moderation': library('product-moderation'),
           './policy': library('jobs/policy'),
           './registry': library('jobs/registry'),
         };
@@ -163,6 +164,7 @@ async function verifyJobWriters(guarded) {
             ...dependencies,
             './enqueue': queue,
             './schedule': {},
+            '@/lib/cache': {},
             '@/lib/deployment-policy': library('deployment-policy'),
           }
         );

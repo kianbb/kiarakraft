@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { captureMessage } from '@sentry/nextjs';
 import type { Job, Prisma } from '@prisma/client';
+import { pendingAssessment, transitionListing } from '@/lib/product-moderation';
 import { getBilingualProgress } from '@/lib/progress-messages';
 import { log } from '@/lib/log';
 import { prisma } from '@/lib/prisma';
@@ -10,7 +11,6 @@ import {
   JOB_TIMEOUT_MS,
   MAX_BATCH_SIZE,
   retryDelaySeconds,
-  MANUAL_REVIEW,
 } from './policy';
 import {
   dispatch,
@@ -77,7 +77,7 @@ async function failAttempt(
         where: {
           id: assessment.data.productId,
           revision,
-          eligibilityStatus: 'PENDING',
+          ...pendingAssessment,
           OR: [
             { eligibilityReasons: null },
             {
@@ -91,10 +91,9 @@ async function failAttempt(
             },
           ],
         },
-        data: {
-          eligibilityReasons: MANUAL_REVIEW,
-          eligibilityConfidence: null,
-        },
+        data: transitionListing(pendingAssessment, {
+          type: 'assessmentUnavailable',
+        }),
       });
       if (!(await record(client))) throw new LeaseLost();
     };

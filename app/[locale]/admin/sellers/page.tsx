@@ -209,8 +209,8 @@ export default function AdminSellersPage() {
     <div className="min-h-screen py-8">
       <div className="container mx-auto px-4">
         <div className="flex items-center gap-3 mb-8">
-          <Shield className="h-8 w-8 text-primary" />
-          <div>
+          <Shield className="h-8 w-8 shrink-0 text-primary" />
+          <div className="min-w-0 wrap-anywhere">
             <h1 className="text-3xl font-bold">{t('sellerVerification')}</h1>
             <p className="text-muted-foreground">
               {t('verificationDescription')}
@@ -220,19 +220,19 @@ export default function AdminSellersPage() {
 
         {/* Filters */}
         <div className="flex flex-col sm:flex-row gap-4 mb-6">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder={t('searchSellers')}
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                className="pl-10"
+                className="ps-10"
               />
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant={filter === 'all' ? 'default' : 'outline'}
               onClick={() => setFilter('all')}
@@ -260,20 +260,28 @@ export default function AdminSellersPage() {
         {/* Sellers List */}
         <div className="space-y-4">
           {filteredSellers.map(seller => (
-            <div key={seller.id} className="bg-white border rounded-lg p-6">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <h3 className="text-lg font-semibold">{seller.shopName}</h3>
-                    <Badge variant={seller.verified ? 'default' : 'secondary'}>
+            <div
+              key={seller.id}
+              className="rounded-lg border bg-white p-4 sm:p-6"
+            >
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                <div className="min-w-0 flex-1 wrap-anywhere">
+                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <h3 className="min-w-0 text-lg font-semibold">
+                      {seller.shopName}
+                    </h3>
+                    <Badge
+                      variant={seller.verified ? 'default' : 'secondary'}
+                      className="gap-1"
+                    >
                       {seller.verified ? (
                         <>
-                          <CheckCircle className="h-3 w-3 mr-1" />
+                          <CheckCircle className="h-3 w-3 shrink-0" />
                           {t('statusVerified')}
                         </>
                       ) : (
                         <>
-                          <Clock className="h-3 w-3 mr-1" />
+                          <Clock className="h-3 w-3 shrink-0" />
                           {t('statusPending')}
                         </>
                       )}
@@ -285,25 +293,25 @@ export default function AdminSellersPage() {
                   </p>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium">{t('email')}:</span>
-                      {seller.user.email}
+                    <div>
+                      <span className="font-medium">{t('email')}:</span>{' '}
+                      <bdi>{seller.user.email}</bdi>
                     </div>
                     {seller.phone && (
                       <div className="flex items-center gap-2">
-                        <Phone className="h-4 w-4" />
+                        <Phone className="h-4 w-4 shrink-0" />
                         {seller.phone}
                       </div>
                     )}
                     {seller.province && seller.city && (
                       <div className="flex items-center gap-2">
-                        <MapPin className="h-4 w-4" />
+                        <MapPin className="h-4 w-4 shrink-0" />
                         {seller.city}, {seller.province}
                       </div>
                     )}
                     {seller.website && (
                       <div className="flex items-center gap-2">
-                        <Globe className="h-4 w-4" />
+                        <Globe className="h-4 w-4 shrink-0" />
                         <a
                           href={seller.website}
                           target="_blank"
@@ -322,13 +330,14 @@ export default function AdminSellersPage() {
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap gap-2 sm:shrink-0 sm:flex-col">
                   <Button
                     variant="outline"
                     size="sm"
+                    className="gap-2"
                     onClick={() => setSelectedSeller(seller)}
                   >
-                    <Eye className="h-4 w-4 mr-2" />
+                    <Eye className="h-4 w-4" />
                     {t('review')}
                   </Button>
 
@@ -336,11 +345,12 @@ export default function AdminSellersPage() {
                     <Button
                       variant="outline"
                       size="sm"
+                      className="gap-2"
                       onClick={() => {
                         setSelectedSeller(seller);
                       }}
                     >
-                      <FileText className="h-4 w-4 mr-2" />
+                      <FileText className="h-4 w-4" />
                       {t('documents')}
                     </Button>
                   )}

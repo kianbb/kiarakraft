@@ -76,6 +76,7 @@ async function run() {
     },
     $transaction: async (fn: TransactionFn) => {
       const tx = {
+        $queryRaw: async () => [{ totalToman: 1000 }],
         order: { updateMany: async () => ({ count: 1 }) },
         cart: { upsert: async () => ({ id: 'c1' }) },
         cartItem: { upsert: async () => ({}) },

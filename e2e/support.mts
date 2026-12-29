@@ -1,0 +1,721 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type Page,
+  type Response,
+} from '@playwright/test';
+import type { Cart, CartItem } from '@prisma/client';
+import { localDir, root } from '../scripts/dev/environment.mjs';
+import { browserTarget } from '../scripts/dev/browser-target.mjs';
+import { connectLocal, verifyIdentity } from '../scripts/dev/database.mjs';
+import { MODERATION_PAGE_SIZE } from '../lib/product-moderation';
+import fa from '../locales/fa.json' with { type: 'json' };
+import en from '../locales/en.json' with { type: 'json' };
+import {
+  cartRateIdentifiers,
+  clearRateLimits,
+  readRateLimits,
+  restoreRateLimits,
+} from './rate-limits.mjs';
+
+export { expect };
+export const locales = ['fa', 'en'] as const;
+export type Locale = (typeof locales)[number];
+export const messages = { fa, en };
+export const seededBowl = 'synthetic-ceramic-bowl';
+const bowlId = 'kk_local_bowl';
+const roles = ['buyer', 'seller', 'admin'] as const;
+type Role = (typeof roles)[number];
+const buyer = 'kk_local_buyer';
+const seller = 'kk_local_shop';
+const email = (role: Role) => `${role}@kiarakraft.invalid`;
+const userIds = roles.map(role => `kk_local_${role}`);
+const imagePath = path.join(root, 'e2e/fixtures/synthetic-bowl.png');
+const fixtureImage = readFileSync(imagePath);
+const imageUrl =
+  'https://res.cloudinary.com/kiarakraft-e2e/image/upload/synthetic-bowl.png';
+
+type Scenario = {
+  title: string;
+  search: string;
+  sellerEmail: string;
+  addEarlierReviews: () => Promise<void>;
+  readSellerShop: () => Promise<{ handle: string; displayName: string }>;
+  readListingImages: (productId: string) => Promise<Array<{ id: string }>>;
+  waitForReview: (slug: string) => Promise<void>;
+  newPage: () => Promise<Page>;
+  resetCartRateLimits: () => Promise<void>;
+  useSeededCart: () => void;
+  expectNotification: (orderId: string, type: string) => Promise<void>;
+};
+
+export const test = base.extend<{ scenario: Scenario }>({
+  scenario: async (
+    { browser, viewport, isMobile, hasTouch, locale, baseURL },
+    runScenario
+  ) => {
+    const { origin, env } = browserTarget();
+    assert.equal(baseURL, origin);
+    const [a, b, c, suffix] = randomBytes(4);
+    const ip = `127.${a}.${b}.${c}`;
+    const search = `fixture${randomBytes(6).toString('hex')}${suffix}`;
+    const title = `Synthetic ceramic bowl ${search}`;
+    const sellerEmail = `seller-${search}@kiarakraft.invalid`;
+    const contexts: BrowserContext[] = [];
+    let usesSeededCart = false;
+    const cartRates = cartRateIdentifiers(ip);
+    const sharedRates = [
+      ...cartRates,
+      ...roles.flatMap(role => [
+        `account_lock:${email(role)}`,
+        `login_attempts:${email(role)}`,
+      ]),
+      'user:kk_local_seller:/api/seller/products',
+      'jobs:opportunistic',
+    ];
+
+    const db = await connectLocal(env.DATABASE_URL, env.KK_DATABASE_KIND);
+    try {
+      await verifyIdentity(db, env.KK_DATABASE_KIND);
+      const readCarts = async () =>
+        (
+          await db.query<Cart>(
+            'SELECT * FROM "Cart" WHERE "userId" = ANY($1::text[]) OR "userId"=(SELECT id FROM "User" WHERE email=$2) ORDER BY id',
+            [userIds, sellerEmail]
+          )
+        ).rows;
+      const readBuyerItems = async () =>
+        (
+          await db.query<CartItem>(
+            'SELECT i.* FROM "CartItem" i JOIN "Cart" c ON c.id=i."cartId" WHERE c."userId"=$1 ORDER BY i.id',
+            [buyer]
+          )
+        ).rows;
+      const carts = await readCarts();
+      const items = await readBuyerItems();
+      const rates = await readRateLimits(db, sharedRates);
+      const resetCartRateLimits = async () => {
+        await clearRateLimits(db, cartRates);
+      };
+      const existingBuyerCart = carts.find(cart => cart.userId === buyer);
+      if (existingBuyerCart && items.length > 0) {
+        await db.query('DELETE FROM "CartItem" WHERE "cartId"=$1', [
+          existingBuyerCart.id,
+        ]);
+      }
+      try {
+        await resetCartRateLimits();
+        await runScenario({
+          title,
+          search,
+          sellerEmail,
+          resetCartRateLimits,
+          readSellerShop: async () => {
+            const { rows } = await db.query<{
+              handle: string;
+              displayName: string;
+            }>(
+              `SELECT s.handle, s."displayName" FROM "SellerProfile" s JOIN "User" u ON u.id=s."userId"
+               WHERE u.email=$1 AND u.role='SELLER'`,
+              [sellerEmail]
+            );
+            assert.equal(rows.length, 1, 'Expected the synthetic seller shop.');
+            return rows[0];
+          },
+          readListingImages: async productId => {
+            const { rows } = await db.query<{ id: string }>(
+              `SELECT i.id FROM "ListingImage" i JOIN "Product" p ON p.id=i."productId"
+               JOIN "SellerProfile" s ON s.id=p."sellerId" JOIN "User" u ON u.id=s."userId"
+               WHERE p.id=$1 AND p.title=$2 AND u.email=$3 AND u.role='SELLER'
+               ORDER BY i."sortOrder", i.id`,
+              [productId, title, sellerEmail]
+            );
+            return rows;
+          },
+          addEarlierReviews: async () => {
+            const inserted = await db.query(
+              `INSERT INTO "Product" (id, "sellerId", title, slug, description, "priceToman", "eligibilityStatus", "createdAt", "updatedAt")
+               SELECT $2 || '-' || n, s.id, 'Synthetic earlier review ' || n, $2 || '-' || n,
+                      'Pagination fixture', 1, 'REVIEW', now() - interval '1 day', now()
+               FROM "SellerProfile" s JOIN "User" u ON u.id=s."userId"
+               CROSS JOIN generate_series(1, $3::int) AS n WHERE u.email=$1 AND s.verified`,
+              [sellerEmail, search, MODERATION_PAGE_SIZE]
+            );
+            assert.equal(inserted.rowCount, MODERATION_PAGE_SIZE);
+          },
+          waitForReview: async slug => {
+            await expect
+              .poll(
+                async () =>
+                  (
+                    await db.query(
+                      'SELECT "eligibilityStatus" FROM "Product" WHERE slug=$1',
+                      [slug]
+                    )
+                  ).rows[0]?.eligibilityStatus,
+                { timeout: 15000 }
+              )
+              .toBe('REVIEW');
+          },
+          useSeededCart: () => {
+            usesSeededCart = true;
+          },
+          expectNotification: async (orderId, type) => {
+            await expect
+              .poll(async () =>
+                (
+                  await db.query(
+                    `SELECT payload->>'channel' AS channel FROM "Job"
+                     WHERE type='NOTIFICATION' AND payload->>'orderId'=$1 AND payload->>'event'=$2
+                       AND attempts>0 AND status<>'RUNNING' ORDER BY channel`,
+                    [orderId, type]
+                  )
+                ).rows.map(row => row.channel)
+              )
+              .toEqual(['email', 'push']);
+          },
+          newPage: async () => {
+            const context = await browser.newContext({
+              baseURL: origin,
+              viewport,
+              isMobile,
+              hasTouch,
+              locale,
+              serviceWorkers: 'block',
+            });
+            contexts.push(context);
+            await context.route('**/*', async route => {
+              const url = new URL(route.request().url());
+              const source =
+                url.pathname === '/_next/image'
+                  ? url.searchParams.get('url')
+                  : null;
+              if (
+                url.href === imageUrl ||
+                source === imageUrl ||
+                (url.origin === origin &&
+                  /^\/placeholder(?:-product)?\.jpg$/.test(
+                    source ?? url.pathname
+                  ))
+              ) {
+                return route.fulfill({
+                  contentType: 'image/png',
+                  body: fixtureImage,
+                });
+              }
+              if (
+                url.origin !== origin ||
+                (source && !/^\/(?!\/)/.test(source))
+              ) {
+                return route.abort('blockedbyclient');
+              }
+              if (
+                url.pathname.startsWith('/api/') &&
+                url.pathname !== '/api/health'
+              ) {
+                return route.continue({
+                  headers: {
+                    ...route.request().headers(),
+                    'x-forwarded-for': ip,
+                  },
+                });
+              }
+              return route.continue();
+            });
+            return context.newPage();
+          },
+        });
+      } finally {
+        await Promise.all(contexts.map(context => context.close()));
+        await db.query('BEGIN');
+        try {
+          const account = (
+            await db.query<{ id: string; shopId: string }>(
+              'SELECT u.id, s.id AS "shopId" FROM "User" u JOIN "SellerProfile" s ON s."userId"=u.id WHERE u.email=$1 AND u.role=\'SELLER\'',
+              [sellerEmail]
+            )
+          ).rows[0];
+          const products = (
+            await db.query<{ id: string }>(
+              'SELECT id FROM "Product" WHERE ("sellerId"=$1 AND title=$2) OR "sellerId"=$3',
+              [seller, title, account?.shopId ?? null]
+            )
+          ).rows.map(row => row.id);
+          const orders = (
+            await db.query<{ id: string }>(
+              'SELECT DISTINCT o.id FROM "Order" o JOIN "OrderItem" i ON i."orderId"=o.id WHERE o."userId"=$1 AND o."addressId"=$2 AND i."productId"=ANY($3::text[])',
+              [buyer, 'kk_local_address', products]
+            )
+          ).rows.map(row => row.id);
+          await db.query(
+            `DELETE FROM "Job" WHERE payload->>'productId'=ANY($1::text[]) OR payload->>'orderId'=ANY($2::text[])`,
+            [products, orders]
+          );
+          await db.query(
+            'DELETE FROM "NotificationLog" WHERE "userId"=$1 AND data->>\'orderId\'=ANY($2::text[])',
+            [buyer, orders]
+          );
+          for (const table of ['Payment', 'OrderShipping', 'OrderItem']) {
+            await db.query(
+              `DELETE FROM "${table}" WHERE "orderId"=ANY($1::text[])`,
+              [orders]
+            );
+          }
+          await db.query('DELETE FROM "Order" WHERE id=ANY($1::text[])', [
+            orders,
+          ]);
+
+          const testCartProducts = usesSeededCart
+            ? [bowlId, ...products]
+            : products;
+          await db.query(
+            'DELETE FROM "CartItem" i USING "Cart" c WHERE c.id=i."cartId" AND c."userId"=$1 AND i."productId"=ANY($2::text[])',
+            [buyer, testCartProducts]
+          );
+          assert.deepEqual(
+            await readBuyerItems(),
+            [],
+            'Unexpected concurrent change to the synthetic buyer cart.'
+          );
+          for (const cart of await readCarts()) {
+            if (carts.some(previous => previous.id === cart.id)) continue;
+            const removed = await db.query(
+              'DELETE FROM "Cart" WHERE id=$1 AND "userId"=$2 AND NOT EXISTS (SELECT 1 FROM "CartItem" WHERE "cartId"=$1)',
+              [cart.id, cart.userId]
+            );
+            assert.equal(
+              removed.rowCount,
+              1,
+              'A newly created synthetic cart contains unexpected items.'
+            );
+          }
+          for (const item of items) {
+            await db.query(
+              'INSERT INTO "CartItem" (id, "cartId", "productId", quantity, "snapshotTitle", "snapshotImageUrl", "snapshotTitleEn") VALUES ($1,$2,$3,$4,$5,$6,$7)',
+              [
+                item.id,
+                item.cartId,
+                item.productId,
+                item.quantity,
+                item.snapshotTitle,
+                item.snapshotImageUrl,
+                item.snapshotTitleEn,
+              ]
+            );
+          }
+
+          for (const table of ['ListingImage', 'ProductTranslation']) {
+            await db.query(
+              `DELETE FROM "${table}" WHERE "productId"=ANY($1::text[])`,
+              [products]
+            );
+          }
+          await db.query(
+            'DELETE FROM "AuditLog" WHERE "targetId"=ANY($1::text[])',
+            [products]
+          );
+          await db.query('DELETE FROM "Product" WHERE id=ANY($1::text[])', [
+            products,
+          ]);
+          if (account) {
+            await db.query(
+              'DELETE FROM "SellerProfile" WHERE id=$1 AND "userId"=$2',
+              [account.shopId, account.id]
+            );
+            await db.query('DELETE FROM "User" WHERE id=$1 AND email=$2', [
+              account.id,
+              sellerEmail,
+            ]);
+            await db.query(
+              'DELETE FROM "RateLimit" WHERE identifier LIKE $1 OR identifier=ANY($2::text[])',
+              [
+                `user:${account.id}:%`,
+                [
+                  `account_lock:${sellerEmail}`,
+                  `login_attempts:${sellerEmail}`,
+                ],
+              ]
+            );
+          }
+
+          await db.query(
+            'DELETE FROM "RateLimit" WHERE identifier=$1 OR identifier LIKE $2 OR identifier LIKE $3',
+            [`ip_attempts:${ip}`, `ip:${ip}:%`, `ip:${ip},%:%`]
+          );
+          await restoreRateLimits(db, sharedRates, rates);
+          assert.deepEqual(
+            await readCarts(),
+            carts,
+            'Synthetic cart baseline changed.'
+          );
+          assert.deepEqual(
+            await readBuyerItems(),
+            items,
+            'Synthetic cart items were not restored.'
+          );
+          await db.query('COMMIT');
+        } catch (error) {
+          await db.query('ROLLBACK');
+          throw error;
+        }
+      }
+    } finally {
+      await db.end();
+    }
+  },
+});
+
+function expectResponse(response: Response | null, status?: number) {
+  if (!response) throw new Error('Navigation did not return an HTTP response.');
+  if (status === undefined ? response.ok() : response.status() === status)
+    return;
+
+  // A response event provides status before Chromium can reliably supply a body.
+  const { pathname } = new URL(response.url());
+  throw new Error(
+    `${response.request().method()} ${pathname} returned HTTP ${response.status()}${status === undefined ? '' : ` (expected ${status})`}`
+  );
+}
+
+export async function openPage(page: Page, locale: Locale, route = '') {
+  expectResponse(await page.goto(`/${locale}${route}`), 200);
+  await expect(page.locator('html')).toHaveAttribute('lang', locale);
+  await expect(page.locator('html')).toHaveAttribute(
+    'dir',
+    locale === 'fa' ? 'rtl' : 'ltr'
+  );
+  // The language switcher and cart render after the global navigation hydrates.
+  await expect(
+    page.getByRole('link', {
+      name: new RegExp(messages[locale].navigation.cart),
+    })
+  ).toBeVisible();
+}
+
+export async function signIn(
+  page: Page,
+  locale: Locale,
+  role: Role | { email: string; password: string },
+  destination: string
+) {
+  const credentials = typeof role === 'string' ? seededCredentials(role) : role;
+  await openPage(
+    page,
+    locale,
+    `/auth/login?callbackUrl=${encodeURIComponent(destination)}`
+  );
+  await page
+    .getByLabel(messages[locale].auth.email, { exact: true })
+    .fill(credentials.email);
+  try {
+    await page
+      .getByLabel(messages[locale].auth.password, { exact: true })
+      .fill(credentials.password);
+  } catch {
+    throw new Error('Could not fill the synthetic password field.');
+  }
+  await page
+    .getByRole('button', { name: messages[locale].auth.login, exact: true })
+    .click();
+  await expect(page).toHaveURL(
+    url => url.pathname + url.search === destination
+  );
+}
+
+function seededCredentials(role: Role) {
+  const file = path.join(localDir, 'credentials.json');
+  if (statSync(file).mode & 0o077)
+    throw new Error(
+      'Synthetic credentials require owner-only file permissions.'
+    );
+  const { password } = JSON.parse(readFileSync(file, 'utf8'));
+  if (typeof password !== 'string' || !password)
+    throw new Error('Synthetic password is missing. Run npm run setup.');
+  return { email: email(role), password };
+}
+
+export async function addToCart(page: Page, locale: Locale) {
+  const [added] = await Promise.all([
+    page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === '/api/cart' &&
+        response.request().method() === 'POST'
+    ),
+    page
+      .getByRole('button', {
+        name: messages[locale].product.addToCart,
+        exact: true,
+      })
+      .click(),
+  ]);
+  expectResponse(added);
+}
+
+export async function fillSeededCart(
+  page: Page,
+  scenario: Scenario,
+  locale: Locale
+) {
+  scenario.useSeededCart();
+  await signIn(page, locale, 'buyer', `/${locale}/product/${seededBowl}`);
+  await addToCart(page, locale);
+}
+
+export async function onboardSeller(
+  page: Page,
+  operator: Page,
+  scenario: Scenario,
+  locale: Locale
+) {
+  const t = messages[locale];
+  const credentials = {
+    email: scenario.sellerEmail,
+    password: randomBytes(18).toString('base64url') + 'Aa7!',
+  };
+  const shopName = `Synthetic studio ${scenario.search}`;
+  const displayName = 'Synthetic Maker';
+  await openPage(page, locale, '/auth/register');
+  const form = page.getByRole('main').locator('form');
+  await form.getByLabel(t.auth.name, { exact: true }).fill('Synthetic Seller');
+  await form.getByLabel(t.auth.email, { exact: true }).fill(credentials.email);
+  await form.getByLabel(t.auth.role, { exact: true }).selectOption('SELLER');
+  await form.getByLabel(t.auth.shopName, { exact: true }).fill(shopName);
+  await form.getByLabel(t.auth.displayName, { exact: true }).fill(displayName);
+  try {
+    await form
+      .getByLabel(t.auth.password, { exact: true })
+      .fill(credentials.password);
+    await form
+      .getByLabel(t.auth.confirmPassword, { exact: true })
+      .fill(credentials.password);
+  } catch {
+    throw new Error(
+      'Could not fill the synthetic registration password fields.'
+    );
+  }
+  const [registered] = await Promise.all([
+    page.waitForResponse(
+      res =>
+        new URL(res.url()).pathname === '/api/auth/register' &&
+        res.request().method() === 'POST'
+    ),
+    form.getByRole('button', { name: t.auth.register, exact: true }).click(),
+  ]);
+  expectResponse(registered);
+  await expect(page).toHaveURL(`/${locale}/auth/login`);
+  await signIn(page, locale, credentials, `/${locale}/seller/onboarding`);
+  await expect(
+    page.getByRole('heading', { name: t.seller.sellerOnboarding })
+  ).toBeVisible();
+  await page
+    .getByRole('link', { name: t.seller.updateProfile, exact: true })
+    .click();
+  const bio = 'I make synthetic ceramics for the local browser tests.';
+  const fullName = 'Synthetic Private Account Name';
+  await page.getByLabel(t.seller.fullName, { exact: true }).fill(fullName);
+  const website = page.getByLabel(t.seller.website, { exact: true });
+  await expect(website).toHaveValue('');
+  await page.getByLabel(t.seller.bio, { exact: true }).fill(bio);
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      res =>
+        new URL(res.url()).pathname === '/api/seller/profile' &&
+        res.request().method() === 'PUT'
+    ),
+    page
+      .getByRole('button', { name: t.seller.updateProfile, exact: true })
+      .click(),
+  ]);
+  expectResponse(saved);
+  expectResponse(await page.reload(), 200);
+  await expect(page.getByLabel(t.seller.fullName, { exact: true })).toHaveValue(
+    fullName
+  );
+  await expect(page.getByLabel(t.seller.bio, { exact: true })).toHaveValue(bio);
+  await expect(website).toHaveValue('');
+  const shop = await scenario.readSellerShop();
+  expect(shop.displayName).toBe(displayName);
+
+  await signIn(operator, locale, 'admin', `/${locale}/admin/sellers`);
+  await operator.getByPlaceholder(t.admin.searchSellers).fill(shopName);
+  await expect(
+    operator.getByRole('heading', { name: shopName, exact: true })
+  ).toBeVisible();
+  await operator
+    .getByRole('button', { name: t.admin.review, exact: true })
+    .click();
+  await operator
+    .getByPlaceholder(t.admin.addNotesPlaceholder)
+    .fill('Verified synthetic artisan for browser tests.');
+  const [verified] = await Promise.all([
+    operator.waitForResponse(
+      res =>
+        new URL(res.url()).pathname === '/api/admin/sellers/verify' &&
+        res.request().method() === 'POST'
+    ),
+    operator.getByRole('button', { name: t.admin.verify, exact: true }).click(),
+  ]);
+  expectResponse(verified);
+  await expect(
+    operator.getByRole('heading', { name: t.admin.reviewSeller })
+  ).toHaveCount(0);
+  await expect(
+    operator.getByText(t.admin.statusVerified, { exact: true })
+  ).toBeVisible();
+  return { ...shop, fullName };
+}
+
+export async function updateListing(
+  page: Page,
+  locale: Locale,
+  editPath: string,
+  description: string
+) {
+  const t = messages[locale].seller;
+  await openPage(page, locale, editPath.slice(locale.length + 1));
+  await page
+    .getByLabel(t.productDescription, { exact: true })
+    .fill(description);
+  const [updated] = await Promise.all([
+    page.waitForResponse(
+      res =>
+        /^\/api\/seller\/products\/[^/]+$/.test(new URL(res.url()).pathname) &&
+        res.request().method() === 'PUT'
+    ),
+    page.getByRole('button', { name: t.updateProduct, exact: true }).click(),
+  ]);
+  expectResponse(updated);
+  await expect(page).toHaveURL(`/${locale}/seller/products`);
+}
+
+export async function createListing(
+  page: Page,
+  scenario: Scenario,
+  locale: Locale
+) {
+  const t = messages[locale];
+  await openPage(page, locale, '/seller');
+  await expect(
+    page.getByRole('heading', { name: t.seller.dashboard })
+  ).toBeVisible();
+  await page
+    .getByRole('link', { name: new RegExp(t.seller.manageProducts) })
+    .click();
+  await page
+    .locator(`a[href="/${locale}/seller/products/new"]`)
+    .first()
+    .click();
+  await expect(
+    page.getByRole('heading', { name: t.seller.addProduct })
+  ).toBeVisible();
+  await page
+    .getByLabel(t.seller.productTitle, { exact: true })
+    .fill(scenario.title);
+  await page
+    .getByLabel(t.seller.productDescription, { exact: true })
+    .fill('A synthetic handmade bowl for local browser testing.');
+  await page.getByLabel(t.seller.productPrice).fill('100000');
+  await page.getByLabel(t.seller.productStock).fill('3');
+  await page.getByRole('main').getByRole('combobox').click();
+  await page
+    .getByRole('option', { name: t.categories.ceramics, exact: true })
+    .click();
+
+  // Cloudinary is disabled locally. DevTools can omit disk-backed file bytes
+  // from multipart request data, so verify the selected file on the input.
+  const uploadUrl = new URL('/api/upload/image', page.url()).href;
+  await page.route(uploadUrl, route =>
+    route.fulfill({
+      json: { url: imageUrl, publicId: 'synthetic-bowl' },
+    })
+  );
+  const imageName = path.basename(imagePath);
+  const files = [imageName, 'synthetic-bowl-detail.png'].map(name => ({
+    name,
+    mimeType: 'image/png',
+    buffer: fixtureImage,
+  }));
+  const input = page.locator('input[type="file"]');
+  const uploads: Response[] = [];
+  await Promise.all([
+    page.waitForResponse(response => {
+      if (response.url() !== uploadUrl) return false;
+      uploads.push(response);
+      return uploads.length === files.length;
+    }),
+    input.setInputFiles(files),
+  ]);
+  for (const uploaded of uploads) {
+    expectResponse(uploaded);
+    expect(uploaded.request().method()).toBe('POST');
+    expect(uploaded.request().headers()['content-type']).toMatch(
+      /^multipart\/form-data;\s*boundary=/i
+    );
+  }
+  const selectedFile = await input.evaluate(
+    async (element: HTMLInputElement) => {
+      const file = element.files?.[0];
+      if (!file) return null;
+      return {
+        name: file.name,
+        type: file.type,
+        bytes: Array.from(new Uint8Array(await file.arrayBuffer())),
+      };
+    }
+  );
+  expect(selectedFile).toEqual({
+    name: imageName,
+    type: 'image/png',
+    bytes: Array.from(fixtureImage),
+  });
+  await expect(
+    page.getByRole('img', { name: imageName, exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: 'synthetic-bowl-detail.png', exact: true })
+  ).toBeVisible();
+
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === '/api/seller/products' &&
+        response.request().method() === 'POST'
+    ),
+    page
+      .getByRole('button', { name: t.seller.createProduct, exact: true })
+      .click(),
+  ]);
+  expectResponse(response);
+  await expect(page).toHaveURL(`/${locale}/seller/products`);
+  const listing = page.getByRole('article').filter({
+    has: page.getByRole('heading', { name: scenario.title, exact: true }),
+  });
+  const view = listing.getByRole('link', { name: t.seller.view, exact: true });
+  await expect(view).toBeVisible();
+  const href = await view.getAttribute('href');
+  const productPrefix = `/${locale}/product/`;
+  if (!href || !href.startsWith(productPrefix)) {
+    throw new Error(
+      'The seller listing did not link to its localized product page.'
+    );
+  }
+  const slug = href.slice(productPrefix.length);
+  expect(slug).toContain(scenario.search);
+  await scenario.waitForReview(slug);
+  const editLink = listing.getByRole('link', {
+    name: t.seller.edit,
+    exact: true,
+  });
+  const editPath = await editLink.getAttribute('href');
+  const productId = editPath?.match(
+    new RegExp(`^/${locale}/seller/products/([^/?#]+)/edit$`)
+  )?.[1];
+  if (!editPath || !productId)
+    throw new Error('The seller listing did not link to its editor.');
+  return { slug, editPath, productId };
+}

@@ -1,3 +1,4 @@
+import { listingTitleTranslations, orderItemTitle } from '@/lib/listing-title';
 import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/db';
@@ -21,6 +22,7 @@ async function getUserOrders(userId: string) {
         include: {
           product: {
             include: {
+              translations: listingTitleTranslations,
               images: {
                 take: 1,
                 orderBy: { sortOrder: 'asc' },
@@ -186,7 +188,7 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
                           {item.product.images[0] && (
                             <OptimizedImage
                               src={item.product.images[0].url}
-                              alt={item.product.title}
+                              alt={orderItemTitle(item, locale) ?? '—'}
                               fill
                               className="object-cover"
                               sizes="48px"
@@ -207,7 +209,7 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
                       <p className="text-sm text-gray-500">
                         {order.items
                           .slice(0, 2)
-                          .map(item => item.product.title)
+                          .map(item => orderItemTitle(item, locale) ?? '—')
                           .join(', ')}
                         {order.items.length > 2 && '...'}
                       </p>

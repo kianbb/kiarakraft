@@ -8,6 +8,7 @@ async function run() {
   const calls: string[] = [];
   let orderStatus = 'PENDING';
   const mockTx: MinimalTx = {
+    $queryRaw: async <T>() => [{ totalToman: 1000 }] as T,
     order: {
       updateMany: async args => {
         calls.push('order.updateMany');
@@ -15,6 +16,7 @@ async function run() {
           id: 'order-1',
           userId: 'user-1',
           status: 'PENDING',
+          payment: null,
         });
         if (orderStatus !== args.where.status) return { count: 0 };
         orderStatus = args.data.status;

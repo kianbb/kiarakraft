@@ -11,6 +11,15 @@ export async function GET() {
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
       environment: process.env.NODE_ENV,
+      ...(process.env.KK_LOCAL_PRODUCTION_BUILD === '1' &&
+      process.env.KK_ISOLATED === '1'
+        ? {
+            isolatedLocalDatabase: process.env.KK_DATABASE_KIND,
+            isolatedLocalDatabasePort: process.env.DATABASE_URL
+              ? new URL(process.env.DATABASE_URL).port
+              : undefined,
+          }
+        : {}),
       version: process.env.npm_package_version || '1.0.0',
       services: {
         database: 'connected',

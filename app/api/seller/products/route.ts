@@ -1,5 +1,5 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
-import { MANUAL_REVIEW } from '@/lib/jobs/policy';
+import { newListing } from '@/lib/product-moderation';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -17,7 +17,6 @@ import {
 } from '@/lib/input-sanitization';
 import * as Sentry from '@sentry/nextjs';
 import { withCSRF } from '@/lib/csrf';
-import { getBilingualProgress } from '@/lib/progress-messages';
 
 export const runtime = 'nodejs';
 
@@ -198,10 +197,7 @@ export const POST = withRateLimit(
             categoryId,
             sellerId: sellerProfile.id,
             active: sellerProfile.verified,
-            eligibilityStatus: manualReview ? 'REVIEW' : 'PENDING',
-            eligibilityReasons: manualReview
-              ? MANUAL_REVIEW
-              : getBilingualProgress('step1'),
+            ...newListing(manualReview),
           },
         });
 
