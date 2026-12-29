@@ -57,7 +57,9 @@ function mentions(fact: Fact, texts: string[]): boolean {
   const pattern = aliases
     .map(normalize)
     .map(alias => {
-      const literal = alias.replace(/\./g, '\\.').replace(/ /g, ' *');
+      const literal = alias
+        .replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+        .replace(/ /g, ' *');
       // Normalization joins a Persian half-space before attached suffixes.
       return /[آ-ی]$/.test(alias) ? `${literal}(?:هایی|های|ها|ای|ی)?` : literal;
     })

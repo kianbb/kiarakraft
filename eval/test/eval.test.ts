@@ -337,3 +337,28 @@ test('Persian fields cannot pass validation with English-only copy', () => {
     ['titleFa', 'photoTips.0']
   );
 });
+
+test('treats regular expression characters in aliases literally', () => {
+  const special: Item['reference'] = {
+    ...reference,
+    technique: [{ label: 'Inlay (c+)', aliases: ['inlay (c+)', 'a|b'] }],
+  };
+  const literal = scoreDraft(
+    {
+      ...draft,
+      descriptionEn: 'Wood box, inlay (c+) finish.',
+      titleEn: 'Wooden box',
+    },
+    special
+  );
+  assert.deepEqual(literal.missingFacts, []);
+  const other = scoreDraft(
+    {
+      ...draft,
+      descriptionEn: 'Wood box with a plain finish.',
+      titleEn: 'Wooden box b',
+    },
+    special
+  );
+  assert.deepEqual(other.missingFacts, ['Inlay (c+)']);
+});
