@@ -20,6 +20,8 @@ import * as shipping from '../lib/shipping';
 import * as validation from '../lib/validation';
 import * as preflight from '../lib/orderPreflight';
 import * as payment from '../lib/paymentsPreflight';
+import * as productJobs from '../lib/jobs/product-enqueue';
+import { extractPublicIdFromUrl } from '../lib/cloudinary';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { loadRoute } from './helpers/load-route';
 
@@ -79,12 +81,17 @@ async function run() {
   const { GET: receipt } = loadRoute<
     typeof import('../app/api/orders/[id]/route')
   >('app/api/orders/[id]/route.ts', dependencies);
+  const revalidated: [string, string | undefined][] = [];
   const { getUserWishlist, toggleWishlistAction, removeFromWishlistAction } =
     loadRoute<typeof import('../lib/actions/wishlist')>(
       'lib/actions/wishlist.ts',
       {
         ...dependencies,
-        'next/cache': { revalidatePath() {} },
+        'next/cache': {
+          revalidatePath(path: string, type?: string) {
+            revalidated.push([path, type]);
+          },
+        },
         'next/navigation': { redirect: assert.fail },
       }
     );
@@ -161,6 +168,9 @@ async function run() {
       assert.equal((await add(post({ productId, quantity: 2 }))).status, 200);
     }
     assert.equal((await toggleWishlistAction(withdrawn)).isInWishlist, true);
+    assert.deepEqual(revalidated.splice(0), [
+      ['/[locale]/account/wishlist', 'page'],
+    ]);
     const legacySave = await prisma.wishlistItem.create({
       data: { userId: id, productId: sale },
     });
@@ -573,6 +583,143 @@ async function run() {
     }
     console.log(
       '✓ Overlapping payment requests serialize in both lock orders and restore only the original cart snapshot'
+    );
+
+    const deletedAssets: string[] = [];
+    const imageDelete = loadRoute<typeof import('../lib/product-image-delete')>(
+      'lib/product-image-delete.ts',
+      {
+        './jobs/product-enqueue': productJobs,
+        './cloudinary': {
+          extractPublicIdFromUrl,
+          async deleteImageFromCloudinary(url: string) {
+            deletedAssets.push(url);
+            return true;
+          },
+        },
+      }
+    );
+    const sellerDependencies = {
+      ...dependencies,
+      '@/lib/auth': {
+        auth: async () => ({
+          user: { email: 'seller@kiarakraft.invalid', role: 'SELLER' },
+        }),
+      },
+      '@/lib/deployment-policy': {},
+      '@/lib/jobs/product-enqueue': productJobs,
+      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+      '@/lib/product-image-delete': imageDelete,
+      '@/lib/product-image-input': {},
+      '@/lib/cloudinary': {},
+      'next/cache': { revalidateTag() {} },
+    };
+    const { deleteProductImage } = loadRoute<
+      typeof import('../lib/actions/upload')
+    >('lib/actions/upload.ts', sellerDependencies);
+    const { DELETE: deleteViaApi } = loadRoute<
+      typeof import('../app/api/seller/products/[id]/images/[imageId]/route')
+    >(
+      'app/api/seller/products/[id]/images/[imageId]/route.ts',
+      sellerDependencies
+    );
+    const deleteGalleryCover = async (imageId: string) => {
+      const response = await deleteViaApi(
+        new NextRequest('http://127.0.0.1/api/synthetic', { method: 'DELETE' }),
+        { params: Promise.resolve({ id: withdrawn, imageId }) }
+      );
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+
+    for (const snapshot of ['wishlist', 'cart', 'order', 'none'] as const) {
+      const url = `https://res.cloudinary.com/synthetic/image/upload/${id}-${snapshot}.png`;
+      await update(withdrawn, { eligibilityStatus: 'APPROVED', stock: 4 });
+      const cover = await prisma.listingImage.create({
+        data: { productId: withdrawn, url, sortOrder: -100 },
+      });
+      if (snapshot === 'wishlist') {
+        assert.equal(
+          (await toggleWishlistAction(withdrawn)).isInWishlist,
+          true
+        );
+        // The delivery version can change while the asset ID stays the same.
+        await prisma.listingImage.update({
+          where: { id: cover.id },
+          data: { url: url.replace('/upload/', '/upload/v2/') },
+        });
+      }
+      if (snapshot === 'cart' || snapshot === 'order') {
+        assert.equal(
+          (await add(post({ productId: withdrawn, quantity: 1 }))).status,
+          200
+        );
+      }
+      let savedOrderId: string | undefined;
+      if (snapshot === 'order') {
+        const result = await checkout();
+        assert.equal(result.status, 200);
+        savedOrderId = (await result.json()).id;
+      }
+      const result =
+        snapshot === 'wishlist'
+          ? await deleteProductImage(cover.id, withdrawn)
+          : await deleteGalleryCover(cover.id);
+      assert.equal(result.success, true);
+      assert.equal(result.cloudDeleted, snapshot === 'none');
+      assert.deepEqual(
+        deletedAssets.splice(0),
+        snapshot === 'none' ? [url] : []
+      );
+      assert.equal(
+        await prisma.listingImage.count({ where: { id: cover.id } }),
+        0
+      );
+
+      if (snapshot === 'wishlist') {
+        const entry = (await getUserWishlist()).find(
+          item => item.productId === withdrawn
+        );
+        assert.ok(entry?.unavailable);
+        assert.equal(entry.imageUrl, url);
+        revalidated.length = 0;
+        assert.equal(
+          (await toggleWishlistAction(withdrawn)).isInWishlist,
+          false
+        );
+        assert.deepEqual(revalidated.splice(0), [
+          ['/[locale]/account/wishlist', 'page'],
+        ]);
+      }
+      if (snapshot === 'cart') {
+        const [entry] = await read();
+        assert.ok(entry.unavailable);
+        assert.equal(entry.imageUrl, url);
+        assert.equal(
+          (
+            await remove(new NextRequest('http://127.0.0.1/api/cart/item'), {
+              params: Promise.resolve({ id: entry.id }),
+            })
+          ).status,
+          200
+        );
+      }
+      if (savedOrderId) {
+        const response = await receipt(
+          new NextRequest('http://127.0.0.1/api/synthetic'),
+          {
+            params: Promise.resolve({ id: savedOrderId }),
+          }
+        );
+        assert.equal(response.status, 200);
+        assert.equal(
+          (await response.json()).items[0].product.images[0].url,
+          url
+        );
+      }
+    }
+    console.log(
+      '✓ Both gallery deletion entry points preserve snapshot covers and remove gallery rows'
     );
   } finally {
     await prisma.event.deleteMany({ where: { actorId: id } });

@@ -5,8 +5,8 @@ import {
 } from './listing-title';
 import { canPurchase, settlementProductWhere } from './product-moderation';
 
-// A gallery edit must wait until the cart write and product projection finish.
-export async function lockCartProduct(
+// A gallery edit must wait for the buyer's snapshot write to finish.
+export async function lockListingSnapshot(
   tx: Prisma.TransactionClient,
   productId: string
 ) {
@@ -21,17 +21,15 @@ export async function lockCartProduct(
   `;
   if (!product || !canPurchase(product)) return null;
   // Read the image after the lock, in case the gallery changed while waiting.
-  const [cover, translations] = await Promise.all([
-    tx.listingImage.findFirst({
-      where: { productId },
-      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-      select: { url: true },
-    }),
-    tx.productTranslation.findMany({
-      ...listingTitleTranslations,
-      where: { ...listingTitleTranslations.where, productId },
-    }),
-  ]);
+  const cover = await tx.listingImage.findFirst({
+    where: { productId },
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { url: true },
+  });
+  const translations = await tx.productTranslation.findMany({
+    ...listingTitleTranslations,
+    where: { ...listingTitleTranslations.where, productId },
+  });
   return {
     stock: product.stock,
     ...snapshotListingTitle({ ...product, translations }),

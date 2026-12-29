@@ -524,6 +524,49 @@ for (const locale of locales) {
       },
       { timeout: 30_000 }
     );
+
+    await test.step(
+      'Remove the purchased cover and verify order history thumbnails',
+      async () => {
+        const [cover] = await scenario.readListingImages(productId);
+        const removed = await seller.request.delete(
+          `/api/seller/products/${productId}/images/${cover.id}`,
+          {
+            headers: { origin: new URL(seller.url()).origin },
+            maxRedirects: 0,
+            timeout: 10_000,
+          }
+        );
+        // Status only: reading waited response bodies can hang in Chromium.
+        // Integration tests assert that a referenced asset is not deleted.
+        expect(removed.status()).toBe(200);
+        await scenario.waitForReview(slug);
+
+        await openPage(buyer, locale, '/account/orders');
+        // The thumbnail and the title both link to the order.
+        const orderLink = buyer
+          .locator(`a[href="/${locale}/account/orders/${orderId}"]`)
+          .first();
+        const thumbnails = [
+          orderLink.getByRole('img', { name: scenario.title, exact: true }),
+          buyer.getByRole('img', { name: scenario.title, exact: true }),
+        ];
+        for (const [index, thumbnail] of thumbnails.entries()) {
+          if (index === 1) await orderLink.click();
+          await expect(thumbnail).toBeVisible();
+          await expect
+            .poll(() =>
+              thumbnail.evaluate(
+                (image: HTMLImageElement) =>
+                  image.getBoundingClientRect().height > 0 &&
+                  image.naturalWidth > 0
+              )
+            )
+            .toBe(true);
+        }
+      },
+      { timeout: 25_000 }
+    );
   });
 }
 

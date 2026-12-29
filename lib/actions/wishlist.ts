@@ -5,9 +5,8 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { publicProductWhere } from '@/lib/public-product';
-import { snapshotListingTitle } from '@/lib/listing-title';
-import { readWishlist, wishlistSnapshotSelect } from '@/lib/wishlist';
+import { lockListingSnapshot } from '@/lib/orderStock';
+import { readWishlist } from '@/lib/wishlist';
 
 const toggleWishlistSchema = z.object({
   productId: z.string().min(1, 'Product ID is required'),
@@ -57,10 +56,7 @@ export async function toggleWishlistAction(
           await tx.wishlistItem.delete({ where: { id: existing.id } });
           return { success: true, isInWishlist: false };
         }
-        const product = await tx.product.findUnique({
-          where: { id: productId, ...publicProductWhere },
-          select: wishlistSnapshotSelect,
-        });
+        const product = await lockListingSnapshot(tx, productId);
         if (!product) {
           return {
             success: false,
@@ -75,23 +71,15 @@ export async function toggleWishlistAction(
             error: `Maximum of ${MAX_WISHLIST_ITEMS} wishlist items allowed`,
           };
         }
+        const { snapshotTitle, snapshotTitleEn, snapshotImageUrl } = product;
         await tx.wishlistItem.create({
-          data: {
-            ...key,
-            ...snapshotListingTitle(product),
-            snapshotImageUrl: product.images[0]?.url ?? null,
-          },
+          data: { ...key, snapshotTitle, snapshotTitleEn, snapshotImageUrl },
         });
         return { success: true, isInWishlist: true };
-      },
-      { isolationLevel: 'RepeatableRead' }
+      }
     );
     if (!result.success) return result;
 
-    // Revalidate pages that might show wishlist state
-    revalidatePath('/');
-    revalidatePath('/explore');
-    revalidatePath('/[locale]/(public)/product/[slug]', 'page');
     revalidatePath('/[locale]/account/wishlist', 'page');
 
     return result;

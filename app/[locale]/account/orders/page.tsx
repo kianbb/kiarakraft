@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Package, ChevronRight, Truck, CheckCircle, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { OptimizedImage } from '@/components/ui/optimized-image';
+import Image from 'next/image';
 
 interface OrdersPageProps {
   params: Promise<{ locale: string }>;
@@ -189,7 +189,7 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
                           style={{ zIndex: 3 - index }}
                         >
                           {item.product.images[0] ? (
-                            <OptimizedImage
+                            <Image
                               src={item.product.images[0].url}
                               alt={item.product.title}
                               fill

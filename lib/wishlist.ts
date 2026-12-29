@@ -6,7 +6,7 @@ import {
 } from './listing-title';
 import { publicProductWhere } from './public-product';
 
-export const wishlistSnapshotSelect = {
+const wishlistSnapshotSelect = {
   title: true,
   translations: listingTitleTranslations,
   images: {

@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { OptimizedImage } from '@/components/ui/optimized-image';
+import Image from 'next/image';
 import { CopyOrderIdButton } from '@/components/order/CopyOrderIdButton';
 import { returnIneligibility } from '@/lib/return-eligibility';
 import {
@@ -274,7 +274,7 @@ export default async function OrderDetailPage({
                 <div key={item.id} className="flex gap-4">
                   <div className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-gray-100">
                     {item.product.images[0] ? (
-                      <OptimizedImage
+                      <Image
                         src={item.product.images[0].url}
                         alt={item.product.title}
                         fill
