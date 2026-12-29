@@ -43,3 +43,8 @@ One task: apply the shared publication rule in `lib/product-moderation.ts` every
 - The Playwright suite cannot exercise product-view recording because the bot filter ignores HeadlessChrome; add an HTTP or integration test that posts a view with a normal user agent and `Sec-Fetch-Site: same-origin`, checks de-duplication and the absence of an actor ID. (Claude verified this manually on 29 December.)
 - Decide whether to keep Plausible and Vercel Analytics now that first-party events exist (inventory in the PR description of the event-table change).
 - The product-view endpoint has one shared budget (120 requests per minute) so no per-visitor data is stored; a flood can stop view counting until the window resets. Revisit with a privacy-preserving per-client limit if traffic grows.
+
+## Snapshots (from Codex review of PR #368)
+
+- `extractPublicIdFromUrl` strips only one transformation segment. Snapshots store the original `ListingImage.url`, so exact matching protects them today; use a canonical Cloudinary asset id if transformed URLs are ever stored.
+- The browser fixture uses one URL for both gallery uploads, so the order-history assertion cannot tell the snapshot from the live image. Give uploads distinct URLs and assert the snapshot URL.
