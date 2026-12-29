@@ -136,8 +136,8 @@ async function main() {
         process.env.NODE_ENV !== 'production',
     },
     {
-      item: 'Email provider configured',
-      checked: !!(process.env.RESEND_API_KEY || process.env.SMTP_HOST),
+      item: 'Resend key configured',
+      checked: !!process.env.RESEND_API_KEY?.trim(),
     },
     {
       item: 'Cloudinary configured for images',

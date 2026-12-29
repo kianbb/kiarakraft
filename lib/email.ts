@@ -1,157 +1,28 @@
-import { Resend } from 'resend';
-import nodemailer from 'smtp-mailer';
-import { ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import {
-  assertProviderAllowed,
-  isStagingDeployment,
-} from './deployment-policy';
+  sendEmail as deliverEmail,
+  type EmailMessage,
+  type EmailResult,
+} from './email/adapter';
 
-// Email configuration
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
-// Force use of custom domain when Resend is available, ignore system EMAIL_FROM override
-const EMAIL_FROM = RESEND_API_KEY
-  ? 'noreply@kiarakraft.com'
-  : process.env.EMAIL_FROM || 'noreply@kiarakraft.com';
-
-// SMTP fallback configuration
-const SMTP_CONFIG = {
-  host: process.env.SMTP_HOST,
-  port: parseInt(process.env.SMTP_PORT || '587'),
-  secure: false, // true for 465, false for other ports
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-  },
+type TemplateEmail = Omit<EmailMessage, 'html' | 'text'> & {
+  react: ReactElement;
+  text?: string;
 };
 
-// Initialize Resend client if API key is available
-const resend =
-  !isStagingDeployment() && RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
+// Render the existing React templates before handing the message to the adapter.
+export async function sendEmail(
+  options: EmailMessage | TemplateEmail
+): Promise<EmailResult> {
+  if (!('react' in options)) return deliverEmail(options);
 
-// Initialize SMTP transporter as fallback
-const smtpTransporter =
-  !isStagingDeployment() &&
-  SMTP_CONFIG.host &&
-  SMTP_CONFIG.auth.user &&
-  SMTP_CONFIG.auth.pass
-    ? nodemailer.createTransport(SMTP_CONFIG)
-    : null;
-
-export interface EmailOptions {
-  to: string | string[];
-  subject: string;
-  html?: string;
-  text?: string;
-  react?: ReactElement;
-  signal?: AbortSignal;
-  idempotencyKey?: string;
-}
-
-export interface EmailResult {
-  success: boolean;
-  messageId?: string;
-  error?: string;
-  provider?: 'resend' | 'smtp';
-}
-
-/**
- * Send email using Resend or SMTP fallback
- */
-export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
   try {
-    assertProviderAllowed('email');
-    const { to, subject, html, text, react, signal } = options;
-
-    // Convert React component to HTML if provided
-    let finalHtml = html;
-    if (react) {
-      // Dynamic import to avoid SSR issues
-      const { renderToStaticMarkup } = await import('react-dom/server');
-      finalHtml = renderToStaticMarkup(react);
-    }
-
-    if (!finalHtml && !text) {
-      throw new Error('Either html, text, or react content must be provided');
-    }
-
-    signal?.throwIfAborted();
-    // Try Resend first
-    if (resend) {
-      try {
-        let result;
-
-        if (react) {
-          // Use React component directly with Resend
-          result = await resend.emails.send({
-            from: EMAIL_FROM,
-            to: Array.isArray(to) ? to : [to],
-            subject,
-            react,
-          });
-        } else {
-          // Use HTML/text content
-          const emailOptions = {
-            from: EMAIL_FROM,
-            to: Array.isArray(to) ? to : [to],
-            subject,
-            ...(finalHtml ? { html: finalHtml } : {}),
-            ...(text ? { text: text } : {}),
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any; // Resend types are too restrictive for HTML/text mode
-
-          result = await resend.emails.send(emailOptions, {
-            idempotencyKey: options.idempotencyKey,
-          });
-        }
-
-        if (result.error || !result.data?.id) {
-          throw new Error('Resend did not accept delivery');
-        }
-        return {
-          success: true,
-          messageId: result.data?.id,
-          provider: 'resend',
-        };
-      } catch (resendError) {
-        // Provider exceptions may contain request bodies or authentication data.
-        console.error(
-          'Resend delivery failed; attempting configured SMTP fallback.'
-        );
-
-        // Fall through to SMTP if Resend fails
-        if (!smtpTransporter) {
-          throw resendError;
-        }
-      }
-    }
-
-    signal?.throwIfAborted();
-    // SMTP fallback
-    if (smtpTransporter) {
-      const result = await smtpTransporter.sendMail({
-        from: EMAIL_FROM,
-        to: Array.isArray(to) ? to.join(', ') : to,
-        subject,
-        html: finalHtml,
-        text,
-      });
-
-      return {
-        success: true,
-        messageId: result.messageId,
-        provider: 'smtp',
-      };
-    }
-
-    throw new Error(
-      'No email provider configured. Please set RESEND_API_KEY or SMTP credentials.'
-    );
+    const { react, ...message } = options;
+    const { render } = await import('@react-email/render');
+    return deliverEmail({ ...message, html: await render(react) });
   } catch {
-    console.error('Email delivery failed');
-    return {
-      success: false,
-      error: 'Email delivery failed',
-    };
+    console.error('Email template rendering failed');
+    return { success: false, error: 'Email delivery failed' };
   }
 }
 

@@ -7,9 +7,6 @@ import ts from 'typescript';
 type Env = Record<string, string | undefined>;
 const accidentalKeys = {
   RESEND_API_KEY: 'test-provider-key',
-  SMTP_HOST: 'smtp.example.invalid',
-  SMTP_USER: 'synthetic',
-  SMTP_PASS: 'synthetic',
   CLOUDINARY_API_KEY: 'synthetic',
   CLOUDINARY_API_SECRET: 'synthetic',
   NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: 'synthetic',
@@ -130,44 +127,22 @@ function cloudinary(env: Env) {
   };
 }
 
-function email(
-  env: Env,
-  failResend: boolean | 'resolved-error' | 'missing-id' = false
-) {
-  const calls = { resendInit: 0, smtpInit: 0, resend: 0, smtp: 0 };
+function email(env: Env) {
+  const calls = { resendInit: 0, local: 0 };
   class Resend {
     constructor() {
       calls.resendInit++;
     }
-    emails = {
-      send: async () => {
-        calls.resend++;
-        if (failResend === true) throw new Error('Synthetic provider failure');
-        if (failResend === 'resolved-error')
-          return {
-            data: null,
-            error: { message: 'Synthetic provider rejection' },
-          };
-        if (failResend === 'missing-id') return { data: null, error: null };
-        return { data: { id: 'synthetic-email' } };
-      },
-    };
   }
+  const capture = () => {
+    calls.local++;
+    return 'synthetic-email';
+  };
   const dependencies = {
     resend: { Resend },
-    'smtp-mailer': {
-      __esModule: true,
-      default: {
-        createTransport: () => {
-          calls.smtpInit++;
-          return {
-            sendMail: async () => {
-              calls.smtp++;
-              return { messageId: 'synthetic-smtp' };
-            },
-          };
-        },
-      },
+    './local': {
+      recordTestEmail: capture,
+      writeDevelopmentEmail: capture,
     },
   };
   return {
@@ -175,18 +150,19 @@ function email(
       sendEmail: (
         options: object
       ) => Promise<{ success: boolean; provider?: string }>;
-    }>('lib/email.ts', env, dependencies),
+    }>('lib/email/adapter.ts', env, dependencies),
     calls,
   };
 }
 
 function notifications(env: Env) {
   const calls = { vapid: 0, push: 0, email: 0, reads: 0, subscription: 0 };
-  const content = { email: '', push: '' };
+  const content = { email: '', push: '', idempotencyKey: '' };
   const loadedModule = load<{
     sendNotification: (
       notification: object,
-      channels?: string[]
+      channels?: string[],
+      options?: { idempotencyKey?: string }
     ) => Promise<Array<{ success: boolean }>>;
     subscribeToPush: (
       id: string,
@@ -221,9 +197,16 @@ function notifications(env: Env) {
         notificationLog: { create: async () => ({}) },
       },
     },
-    '@/lib/email': {
-      sendEmail: async ({ html }: { html: string }) => {
+    '@/lib/email/adapter': {
+      sendEmail: async ({
+        html,
+        idempotencyKey,
+      }: {
+        html: string;
+        idempotencyKey?: string;
+      }) => {
         content.email = html;
+        content.idempotencyKey = idempotencyKey ?? '';
         calls.email++;
         return { success: true };
       },
@@ -595,21 +578,20 @@ async function run() {
       Object.values(upload.calls).reduce((sum, count) => sum + count, 0),
       0
     );
-    const mail = email(env);
-    assert.equal(
-      (
-        await mail.module.sendEmail({
-          to: 'synthetic@example.invalid',
-          text: 'Synthetic',
-          subject: 'Synthetic',
-        })
-      ).success,
-      false
-    );
-    assert.equal(
-      Object.values(mail.calls).reduce((sum, count) => sum + count, 0),
-      0
-    );
+    for (const provider of ['resend', 'development', 'test']) {
+      const mail = email({ ...env, EMAIL_PROVIDER: provider });
+      assert.equal(
+        (
+          await mail.module.sendEmail({
+            to: 'synthetic@example.invalid',
+            text: 'Synthetic',
+            subject: 'Synthetic',
+          })
+        ).success,
+        false
+      );
+      assert.deepEqual(mail.calls, { resendInit: 0, local: 0 });
+    }
     const notification = notifications(env);
     assert.ok(
       (await notification.module.sendNotification(notice)).every(
@@ -727,44 +709,6 @@ async function run() {
     1,
     'A previously initialized SDK cannot bypass a changed staging policy'
   );
-  const mail = email({ ...accidentalKeys });
-  assert.equal(
-    (
-      await mail.module.sendEmail({
-        to: 'synthetic@example.invalid',
-        text: 'Synthetic',
-        subject: 'Synthetic',
-      })
-    ).provider,
-    'resend'
-  );
-  const fallback = email({ ...accidentalKeys }, true);
-  assert.equal(
-    (
-      await fallback.module.sendEmail({
-        to: 'synthetic@example.invalid',
-        text: 'Synthetic',
-        subject: 'Synthetic',
-      })
-    ).provider,
-    'smtp'
-  );
-  for (const mode of ['resolved-error', 'missing-id'] as const) {
-    const rejected = email({ ...accidentalKeys }, mode);
-    const options = {
-      to: 'synthetic@example.invalid',
-      text: 'Synthetic',
-      subject: 'Synthetic',
-    };
-    assert.equal((await rejected.module.sendEmail(options)).provider, 'smtp');
-    assert.equal(rejected.calls.smtp, 1);
-    const noFallback = email(
-      { RESEND_API_KEY: accidentalKeys.RESEND_API_KEY },
-      mode
-    );
-    assert.equal((await noFallback.module.sendEmail(options)).success, false);
-    assert.equal(noFallback.calls.smtp, 0);
-  }
   const normalPush = notifications({ ...accidentalKeys });
   assert.equal(
     (await normalPush.module.sendNotification(notice, ['push']))[0].success,
@@ -778,14 +722,18 @@ async function run() {
     ['en', 'order_shipped', /order was shipped/, /order was shipped/],
     ['fa', 'order_shipped', /ارسال شد/, /ارسال شد/],
   ] as const) {
-    const results = await normalPush.module.sendNotification({
-      ...notice,
-      type,
-      data: { ...notice.data, locale },
-    });
+    const results = await normalPush.module.sendNotification(
+      { ...notice, type, data: { ...notice.data, locale } },
+      ['email', 'push'],
+      { idempotencyKey: 'notification/synthetic-job' }
+    );
     assert.ok(results.every(result => result.success));
     assert.match(normalPush.content.email, email);
     assert.match(normalPush.content.push, push);
+    assert.equal(
+      normalPush.content.idempotencyKey,
+      'notification/synthetic-job'
+    );
     assert.doesNotMatch(
       normalPush.content.email + normalPush.content.push,
       /being prepared|being processed|when your order ships|typically arrive|در حال پردازش|مطلع خواهید شد|روز کاری/i
