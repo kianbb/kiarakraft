@@ -10,7 +10,6 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 ## Moderation
 
-- In order history (`GET /api/orders/[id]`), use the order snapshot for non-public listings and a placeholder for older orders without one. The live gallery can expose unreviewed photos. Source: serious-only Codex review of PR #348 (P2).
 - Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).
 
 ## Background jobs (from Codex review of PR #347)
@@ -28,15 +27,6 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Preflight failures (token-count endpoint rejecting a model or key) are reported as invalid drafts. Report them separately and stop the run.
 - Treat "uncertain" attributes and self-reported uncertainty as passes in the faithfulness score (see decision 0001).
 
-## Checkout and review consistency (from final reviews of PR #348)
-
-One task: apply the shared publication rule in `lib/product-moderation.ts` everywhere a listing or its gallery is read.
-
-- Wishlist reads show the live gallery of listings in review; use the publication filter.
-- Search reads publication state and images in separate queries; read them from one snapshot.
-- Order history (`GET /api/orders/[id]`) shows the live gallery for listings in review; use the order snapshot.
-- `POST /api/orders` without `itemIds` (checkout pages opened before a deploy) still drops unavailable items; reject the whole order as before.
-
 ## Dependencies (from the December dependency batch)
 
 - `pg` warns about concurrent queries on one client in checkout and fulfilment integration tests; `pg` 9 removes that behaviour. Serialize those queries or give each its own client before upgrading.
@@ -48,6 +38,11 @@ One task: apply the shared publication rule in `lib/product-moderation.ts` every
 - The Playwright suite cannot exercise product-view recording because the bot filter ignores HeadlessChrome; add an HTTP or integration test that posts a view with a normal user agent and `Sec-Fetch-Site: same-origin`, checks de-duplication and the absence of an actor ID. (Claude verified this manually on 29 December.)
 - Decide whether to keep Plausible and Vercel Analytics now that first-party events exist (inventory in the PR description of the event-table change).
 - The product-view endpoint has one shared budget (120 requests per minute) so no per-visitor data is stored; a flood can stop view counting until the window resets. Revisit with a privacy-preserving per-client limit if traffic grows.
+
+## Snapshots (from Codex review of PR #368)
+
+- `extractPublicIdFromUrl` strips only one transformation segment. Snapshots store the original `ListingImage.url`, so exact matching protects them today; use a canonical Cloudinary asset id if transformed URLs are ever stored.
+- The browser fixture uses one URL for both gallery uploads, so the order-history assertion cannot tell the snapshot from the live image. Give uploads distinct URLs and assert the snapshot URL.
 
 ## CI
 

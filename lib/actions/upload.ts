@@ -3,11 +3,8 @@
 import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import {
-  uploadImageToCloudinary,
-  UPLOAD_FOLDER,
-  deleteImageFromCloudinary,
-} from '@/lib/cloudinary';
+import { uploadImageToCloudinary, UPLOAD_FOLDER } from '@/lib/cloudinary';
+import { removeListingImage } from '@/lib/product-image-delete';
 import { revalidateTag } from 'next/cache';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import {
@@ -147,18 +144,12 @@ export async function deleteProductImage(imageId: string, productId: string) {
       return { success: false, error: 'Image not found or access denied' };
     }
 
-    // Delete from database
-    await withImageRevision(
+    const cloudDeleted = await removeListingImage(
       prisma,
       productId,
-      user.sellerProfile!.id,
-      async tx => {
-        await tx.listingImage.delete({ where: { id: imageId, productId } });
-      }
+      user.sellerProfile.id,
+      imageId
     );
-
-    // Best-effort delete from Cloudinary
-    const cloudDeleted = await deleteImageFromCloudinary(image.url);
 
     // Revalidate cache
     revalidateTag(`product-${productId}`, {});

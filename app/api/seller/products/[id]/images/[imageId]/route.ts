@@ -5,7 +5,7 @@ import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
-import { deleteImageFromCloudinary } from '@/lib/cloudinary';
+import { removeListingImage } from '@/lib/product-image-delete';
 import { withCSRF } from '@/lib/csrf';
 
 export const runtime = 'nodejs';
@@ -59,16 +59,12 @@ export const DELETE = withRateLimit(
         return NextResponse.json({ error: 'Image not found' }, { status: 404 });
       }
 
-      await withImageRevision(
+      const cloudDeleted = await removeListingImage(
         prisma,
         productId,
-        user.sellerProfile!.id,
-        async tx => {
-          await tx.listingImage.delete({ where: { id: imageId, productId } });
-        }
+        user.sellerProfile.id,
+        imageId
       );
-      // Best-effort delete from Cloudinary
-      const cloudDeleted = await deleteImageFromCloudinary(image.url);
       return NextResponse.json({ success: true, cloudDeleted });
     } catch (error) {
       console.error('Delete image error:', error);

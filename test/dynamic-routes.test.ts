@@ -307,6 +307,13 @@ async function run() {
       '@/lib/prisma': {
         prisma: {
           user: { findUnique: async () => ({ id: 'buyer' }) },
+          async $transaction(
+            read: (tx: unknown) => Promise<unknown>,
+            options: { isolationLevel: string }
+          ) {
+            assert.equal(options.isolationLevel, 'RepeatableRead');
+            return read(this);
+          },
           order: {
             findFirst: async (query: {
               where: { id: string; userId: string };
@@ -487,7 +494,11 @@ async function run() {
   signedIn = true;
 
   const review = { id: 'own-review', body: 'Buyer-authored review' };
-  const wishlistItem = { id: 'own-wishlist', product: item.product };
+  const wishlistItem = {
+    id: 'own-wishlist',
+    unavailable: false,
+    product: { title: item.product.title, slug: item.product.slug },
+  };
   const returnRequest = {
     id: 'own-return',
     reason: 'Buyer-authored return reason',
@@ -537,6 +548,12 @@ async function run() {
       '@/lib/auth': { auth },
       '@/lib/order-read': orderRead,
       '@/lib/seller-profile-read': sellerProfileRead,
+      '@/lib/wishlist': {
+        readWishlist: async (_db: unknown, userId: string) => {
+          assert.equal(userId, buyer.id);
+          return [wishlistItem];
+        },
+      },
       '@/lib/db': {
         db: {
           user: {
@@ -578,7 +595,6 @@ async function run() {
             },
           },
           review: { findMany: ownRows([review]) },
-          wishlistItem: { findMany: ownRows([wishlistItem]) },
           returnRequest: { findMany: ownRows([returnRequest]) },
           sellerProfile: {
             findUnique: async ({

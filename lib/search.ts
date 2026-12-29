@@ -243,8 +243,6 @@ export async function searchProducts(
       LIMIT ${validLimit} OFFSET ${offset}
     `;
 
-    const rawProducts = await prisma.$queryRaw<RawSearchResult[]>(searchSql);
-
     // Count total results with same security measures
     const countSql = Prisma.sql`
       SELECT COUNT(*) as total
@@ -288,28 +286,23 @@ export async function searchProducts(
         )
     `;
 
-    const countResult =
-      await prisma.$queryRaw<Array<{ total: bigint }>>(countSql);
+    // A gallery edit also changes publication state. Read both from the
+    // same snapshot even when the edit commits during a search.
+    const { rawProducts, countResult, images } = await prisma.$transaction(
+      async tx => {
+        const rawProducts = await tx.$queryRaw<RawSearchResult[]>(searchSql);
+        const countResult =
+          await tx.$queryRaw<Array<{ total: bigint }>>(countSql);
+        const images = await tx.listingImage.findMany({
+          where: { productId: { in: rawProducts.map(row => row.id) } },
+          select: { productId: true, url: true, alt: true, sortOrder: true },
+          orderBy: { sortOrder: 'asc' },
+        });
+        return { rawProducts, countResult, images };
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
     total = Number(countResult[0]?.total || 0);
-
-    // Get images for the products from the raw search results
-    const productIds = rawProducts.map(row => row.id);
-    const images = await prisma.listingImage.findMany({
-      where: {
-        productId: {
-          in: productIds,
-        },
-      },
-      select: {
-        productId: true,
-        url: true,
-        alt: true,
-        sortOrder: true,
-      },
-      orderBy: {
-        sortOrder: 'asc',
-      },
-    });
 
     // Create a map of productId -> images for efficient lookup
     // Prefer enhanced image (sortOrder 0) for display
@@ -411,52 +404,55 @@ export async function searchProducts(
       }
     })();
 
-    const [productsResult, totalResult] = await Promise.all([
-      prisma.product.findMany({
-        where,
-        include: {
-          images: {
-            select: {
-              url: true,
-              alt: true,
-              sortOrder: true,
+    const [productsResult, totalResult] = await prisma.$transaction(
+      async tx => {
+        const products = await tx.product.findMany({
+          where,
+          include: {
+            images: {
+              select: {
+                url: true,
+                alt: true,
+                sortOrder: true,
+              },
+              orderBy: {
+                sortOrder: 'asc',
+              },
             },
-            orderBy: {
-              sortOrder: 'asc',
+            translations: {
+              where: {
+                locale: validLocale,
+              },
+              select: {
+                title: true,
+                description: true,
+              },
+            },
+            seller: {
+              select: {
+                id: true,
+                handle: true,
+                displayName: true,
+                shopName: true,
+                verified: true,
+              },
+            },
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
             },
           },
-          translations: {
-            where: {
-              locale: validLocale,
-            },
-            select: {
-              title: true,
-              description: true,
-            },
-          },
-          seller: {
-            select: {
-              id: true,
-              handle: true,
-              displayName: true,
-              shopName: true,
-              verified: true,
-            },
-          },
-          category: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-            },
-          },
-        },
-        orderBy,
-        take: validLimit,
-        skip: offset,
-      }),
-      prisma.product.count({ where }),
-    ]);
+          orderBy,
+          take: validLimit,
+          skip: offset,
+        });
+        return [products, await tx.product.count({ where })] as const;
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
 
     // Transform products to include translations and properly ordered images
     products = productsResult.map(product => {

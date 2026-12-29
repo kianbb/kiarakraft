@@ -13,7 +13,6 @@ import {
   listingTitleTranslations,
   snapshotListingTitle,
 } from '@/lib/listing-title';
-import { availableForCheckout } from '@/lib/product-moderation';
 import {
   collectPreflightIssues,
   type PreflightIssue,
@@ -127,24 +126,12 @@ export const POST = withRateLimit(
           })
         );
 
-        const selected = cartItems.map((item, index) => ({
+        const lines = cartItems.map((item, index) => ({
           ...item,
           product: currentProducts[index],
         }));
-        // Legacy callers omit itemIds and only order available lines. An
-        // explicit selection must succeed in full, even if a line disappeared.
-        const lines = itemIds
-          ? selected
-          : selected.filter(
-              ({ product }) => product && availableForCheckout(product)
-            );
-        if (!lines.length) {
-          throw new CartConflict(
-            selected.map(item => item.id),
-            collectPreflightIssues(selected, locale),
-            cart.id
-          );
-        }
+        // A legacy request selects the whole cart. Every selected line
+        // must pass preflight before any part of the order is written.
         const issues = collectPreflightIssues(lines, locale);
         const blocked = new Set(issues.map(issue => issue.productId));
         const validIds = new Set(

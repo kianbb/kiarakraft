@@ -225,6 +225,7 @@ function entryPoints(
     },
     '@/lib/product-image-input': imageInput,
     '@/lib/product-image-order': {},
+    '@/lib/product-image-delete': {},
     '@/lib/jobs/product-enqueue': {
       withImageRevision: async (
         db: { $transaction: (fn: unknown) => Promise<unknown> },
