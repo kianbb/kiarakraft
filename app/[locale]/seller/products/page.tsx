@@ -49,9 +49,9 @@ export default function SellerProductsPage() {
           setProducts(data);
         }
       })
-      .catch(error => {
+      .catch(() => {
         if (signal?.aborted) return;
-        console.error('Error fetching products:', error);
+        console.error('Error fetching products');
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -91,11 +91,11 @@ export default function SellerProductsPage() {
         );
       } else {
         const error = await response.json();
-        console.error('Delete failed:', error);
+        console.error('Delete failed');
         alert(error.error || 'Failed to delete product');
       }
-    } catch (error) {
-      console.error('Error deleting product:', error);
+    } catch {
+      console.error('Error deleting product');
       alert('Network error: Failed to delete product');
     } finally {
       setDeleting(null);
@@ -248,16 +248,6 @@ export default function SellerProductsPage() {
                         buttonVariants({ variant: 'outline', size: 'sm' }),
                         'flex-1'
                       )}
-                      onClick={() => {
-                        console.log('🔍 Edit button clicked');
-                        console.log('Locale:', locale);
-                        console.log('Product ID:', product.id);
-                        console.log('Product title:', product.title);
-                        console.log(
-                          'Generated href:',
-                          `/${locale}/seller/products/${product.id}/edit`
-                        );
-                      }}
                     >
                       <Edit className="h-4 w-4 mr-1" />
                       {t('edit')}

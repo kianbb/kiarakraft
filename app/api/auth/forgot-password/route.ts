@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { log } from '@/lib/log';
 import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, authRateLimit } from '@/lib/rateLimit';
@@ -104,19 +105,19 @@ const handleForgotPassword = withCSRF(async function (
             });
 
             if (!emailResult.success) {
-              console.error('Password reset email delivery failed');
+              log.error('password_reset_delivery_failed');
               // Don't expose email sending failure to user for security
             } else {
-              console.log('Password reset email submitted');
+              log.info('password_reset_email_submitted');
             }
           }
         } catch {
-          console.error('Password reset issuance failed');
+          log.error('password_reset_issuance_failed');
           // Don't expose internal errors to user
         }
       }
     } catch {
-      console.error('Password reset account lookup failed');
+      log.error('password_reset_lookup_failed');
     }
 
     // Always return success message
@@ -150,7 +151,7 @@ const handleForgotPassword = withCSRF(async function (
       );
     }
 
-    console.error('Forgot password request failed');
+    log.error('password_reset_request_failed');
     return NextResponse.json(
       {
         error: 'An error occurred while processing your request',

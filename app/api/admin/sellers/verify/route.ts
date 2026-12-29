@@ -1,8 +1,10 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email';
+import { log } from '@/lib/log';
 import SellerVerificationEmail from '@/lib/email-templates/SellerVerificationEmail';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
@@ -29,7 +31,9 @@ export const POST = withRateLimit(
         );
       }
 
-      const body = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const body = json.data;
       const { sellerId, action, notes } = body;
 
       // Validate input
@@ -40,7 +44,7 @@ export const POST = withRateLimit(
         );
       }
 
-      if (!action || !['verify', 'reject'].includes(action)) {
+      if (action !== 'verify' && action !== 'reject') {
         return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
       }
 
@@ -97,11 +101,9 @@ export const POST = withRateLimit(
         });
       }
 
-      console.info(
-        action === 'verify'
-          ? 'Seller verification approved and products activated'
-          : 'Seller verification rejected'
-      );
+      log.info('seller_verification_updated', {
+        outcome: action === 'verify' ? 'approved' : 'rejected',
+      });
 
       // Notify seller via email (best-effort)
       try {

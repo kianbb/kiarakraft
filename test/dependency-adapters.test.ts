@@ -5,14 +5,333 @@ import ts from 'typescript';
 import * as Sentry from '@sentry/nextjs';
 import nodemailer from 'smtp-mailer';
 import { render } from '@react-email/render';
+import * as React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import { createElement } from 'react';
-import {
-  telemetryPrivacyOptions,
-  redactTelemetryEvent,
-} from '../lib/telemetry-policy';
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
+import * as telemetryPolicy from '../lib/telemetry-policy';
+import * as jsonInput from '../lib/json-input';
 import { isStagingDeployment } from '../lib/deployment-policy';
+import { loadRoute } from './helpers/load-route';
+
+type TelemetryEnvelope = Parameters<
+  ReturnType<typeof Sentry.createTransport>['send']
+>[0];
+
+const syntheticStreet = 'Test Street 42';
+
+function malformedAddressRequest() {
+  return new NextRequest('http://local.invalid/api/addresses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: syntheticStreet,
+  });
+}
+
+async function parserException() {
+  const error: unknown = await malformedAddressRequest()
+    .json()
+    .catch((error: unknown) => error);
+  assert.ok(error instanceof SyntaxError);
+  assert.ok(error.message.includes(syntheticStreet));
+  return error;
+}
+
+async function testMalformedAddress() {
+  const logs: string[] = [];
+  const options = {
+    console: { ...console, error: (line: string) => logs.push(line) },
+  };
+  const { POST } = loadRoute<typeof import('../app/api/addresses/route')>(
+    'app/api/addresses/route.ts',
+    {
+      'next/server': { NextResponse: Response },
+      '@/lib/json-input': jsonInput,
+      '@/lib/auth': { auth: async () => ({ user: { id: 'synthetic-user' } }) },
+      '@/lib/csrf': { withCSRF: (handler: unknown) => handler },
+      '@/lib/db': { prisma: {} },
+      zod: { z },
+    },
+    options
+  );
+  const response = await POST(malformedAddressRequest());
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'INVALID_JSON' });
+  assert.equal(logs.join(''), '');
+  await assert.rejects(
+    jsonInput.readJsonInput(malformedAddressRequest(), z.object({}), 1024),
+    { message: 'INVALID_JSON', status: 400 }
+  );
+
+  const { log } = loadRoute<typeof import('../lib/log')>(
+    'lib/log.ts',
+    { './telemetry-policy': telemetryPolicy },
+    options
+  );
+  const parseError = await parserException();
+  log.error('body_read_failed', {
+    error: parseError,
+    genericSyntaxError: new SyntaxError(syntheticStreet),
+    driverError: {
+      type: 'entity.parse.failed',
+      message: syntheticStreet,
+      stack: syntheticStreet,
+    },
+    wrappedMessage: parseError.message,
+  });
+  assert.equal(logs.length, 1);
+  assert.ok(!logs[0].includes(syntheticStreet));
+  const fixedError = {
+    name: 'SyntaxError',
+    message: 'Syntax error details omitted',
+  };
+  assert.deepEqual(JSON.parse(logs[0]).fields, {
+    error: fixedError,
+    genericSyntaxError: fixedError,
+    driverError: fixedError,
+    wrappedMessage: fixedError.message,
+  });
+}
+
+async function testAuthJsonBoundary() {
+  const delegated: NextRequest[] = [];
+  const { POST } = loadRoute<
+    typeof import('../app/api/auth/[...nextauth]/route')
+  >('app/api/auth/[...nextauth]/route.ts', {
+    '@/lib/json-input': jsonInput,
+    '@/lib/auth': {
+      handlers: {
+        POST: async (request: NextRequest) => {
+          delegated.push(request);
+          return new Response(await request.text());
+        },
+      },
+    },
+  });
+  const request = (contentType: string, body: string) =>
+    new NextRequest('http://local.invalid/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': contentType },
+      body,
+    });
+  const rejected = await POST(request('application/json', syntheticStreet));
+  assert.equal(rejected.status, 400);
+  assert.deepEqual(await rejected.json(), { error: 'INVALID_JSON' });
+  assert.equal(delegated.length, 0);
+
+  for (const [type, body] of [
+    ['application/json', '{"data":{"sample":true}}'],
+    ['application/x-www-form-urlencoded', 'sample=true'],
+  ]) {
+    const original = request(type, body);
+    assert.equal(await (await POST(original)).text(), body);
+    assert.equal(delegated.at(-1), original);
+  }
+}
+
+function testRedaction() {
+  const phones = [
+    '+98 (21) 5555-0100',
+    '۰۹۱۲۳۴۵۶۷۸۹',
+    '۰۹۱۲‑۳۴۵‑۶۷۸۹',
+    '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹',
+    '٠٩١٢–٣٤٥\u2009٦٧٨٩',
+    '۰۹۱۲\u200c۳۴۵\u00a0۶۷۸۹',
+  ];
+  const message = `Customer buyer@example.invalid, ${phones.join(', ')} at /reset?token=private-sentinel`;
+  const scrubbedPhones = phones.map(() => '[redacted phone]').join(', ');
+  const scrubbed = `Customer [redacted email], ${scrubbedPhones} at /reset`;
+  const event = telemetryPolicy.redactTelemetryEvent<Sentry.Event>({
+    message,
+    exception: { values: [{ type: 'Error', value: message }] },
+    logentry: { message, params: ['private-sentinel'] },
+    request: {
+      cookies: { session: 'private-sentinel' },
+      headers: { Authorization: 'private-sentinel' },
+      data: 'private-sentinel',
+      query_string: 'token=private-sentinel',
+    },
+    breadcrumbs: [
+      { message, data: { headers: 'private-sentinel' } },
+      { category: 'console', message: 'private-sentinel' },
+    ],
+  });
+  assert.equal(event.message, scrubbed);
+  assert.equal(event.exception?.values?.[0]?.value, scrubbed);
+  assert.deepEqual(event.logentry, { message: scrubbed });
+  assert.equal(event.request, undefined);
+  assert.equal(event.breadcrumbs?.length, 1);
+  assert.equal(event.breadcrumbs[0].message, scrubbed);
+  assert.equal(event.breadcrumbs[0].data, undefined);
+  assert.equal(
+    telemetryPolicy.redactTelemetryText('order ck123456789abc, 500ms'),
+    'order ck123456789abc, 500ms'
+  );
+  assert.equal(
+    telemetryPolicy.redactTelemetryText(
+      '12345678-abcd-1234-abcd-123456789012 at /?key=private-sentinel'
+    ),
+    '12345678-abcd-1234-abcd-123456789012 at /'
+  );
+
+  const output: string[] = [];
+  const write = (line: string) => output.push(line);
+  const { log } = loadRoute<typeof import('../lib/log')>(
+    'lib/log.ts',
+    { './telemetry-policy': telemetryPolicy },
+    {
+      env: { NODE_ENV: 'production' },
+      console: { ...console, info: write, warn: write, error: write },
+    }
+  );
+  log.info('ignored_info');
+  log.warn('delivery_warning', {
+    message,
+    nested: { Cookie: 'private-sentinel', authorization: 'private-sentinel' },
+  });
+  log.error('job_failed', {
+    attempts: 3,
+    body: 'private-sentinel',
+    phoneNumber: 5555550100,
+  });
+  assert.equal(output.length, 2);
+  assert.ok(
+    output.every(
+      line => !line.includes('private-sentinel') && !line.includes('\n')
+    )
+  );
+  const [warn, error] = output.map(line => JSON.parse(line));
+  assert.match(warn.timestamp, /^\d{4}-\d{2}-\d{2}T.*Z$/);
+  assert.equal(warn.level, 'warn');
+  assert.equal(warn.event, 'delivery_warning');
+  assert.deepEqual(warn.fields, { message: scrubbed, nested: {} });
+  assert.equal(error.level, 'error');
+  assert.deepEqual(error.fields, { attempts: 3 });
+
+  const info: string[] = [];
+  const { log: localLog } = loadRoute<typeof import('../lib/log')>(
+    'lib/log.ts',
+    { './telemetry-policy': telemetryPolicy },
+    {
+      globals: {
+        process: {
+          env: { NODE_ENV: 'development' },
+          stdout: { write: (line: string) => info.push(line) },
+        },
+      },
+    }
+  );
+  localLog.info('delivery_detail', { message });
+  assert.equal(info.length, 1);
+  assert.ok(info[0].endsWith('\n'));
+  assert.equal(JSON.parse(info[0]).level, 'info');
+  assert.equal(JSON.parse(info[0]).fields.message, scrubbed);
+}
+
+function testClientBoundaries() {
+  let enabled = false;
+  const error = new Error('Synthetic render failure for buyer@example.invalid');
+  const captured: unknown[] = [];
+  const logs: unknown[][] = [];
+  const dependencies = {
+    react: { ...React, useEffect: (effect: () => void) => effect() },
+    'react/jsx-runtime': jsxRuntime,
+    'next-intl': { useTranslations: () => (key: string) => key },
+    'lucide-react': { AlertTriangle: 'svg', RefreshCw: 'svg' },
+    '@/components/ui/button': { Button: 'button' },
+    '@sentry/nextjs': {
+      isEnabled: () => enabled,
+      captureException: (exception: unknown) => captured.push(exception),
+    },
+  };
+  const options = {
+    console: { ...console, error: (...args: unknown[]) => logs.push(args) },
+  };
+  const { ErrorBoundary } = loadRoute<
+    typeof import('../components/providers/ErrorBoundary')
+  >('components/providers/ErrorBoundary.tsx', dependencies, options);
+  const { default: LocaleError } = loadRoute<
+    typeof import('../app/[locale]/error')
+  >('app/[locale]/error.tsx', dependencies, options);
+  const boundary = new ErrorBoundary({ children: null });
+  const renderFailures = () => {
+    boundary.componentDidCatch(error);
+    LocaleError({ error, reset: () => {} });
+  };
+  renderFailures();
+  assert.deepEqual(captured, []);
+  enabled = true;
+  renderFailures();
+  assert.deepEqual(captured, [error, error]);
+  assert.equal(logs.length, 4);
+  assert.ok(!JSON.stringify(logs).includes('buyer@example.invalid'));
+}
+
+async function testRequestHook() {
+  for (const runtime of ['nodejs', 'edge']) {
+    const calls: string[] = [];
+    let enabled = false;
+    const { register, onRequestError } = loadRoute<
+      typeof import('../instrumentation')
+    >(
+      'instrumentation.ts',
+      {
+        '@sentry/nextjs': {
+          isEnabled: () => enabled,
+          captureRequestError: () => calls.push('capture'),
+        },
+        get './sentry.server.config'() {
+          calls.push('server');
+          return {};
+        },
+        get './sentry.edge.config'() {
+          calls.push('edge');
+          return {};
+        },
+        '@/lib/staging-database': {
+          verifyStagingDatabaseTargets: async () => calls.push('staging check'),
+        },
+        '@/lib/security-config': {
+          initializeSecurityConfig: () => calls.push('security check'),
+        },
+      },
+      {
+        env: { NEXT_RUNTIME: runtime },
+        console: { ...console, log() {} },
+      }
+    );
+    // The SDK callback is gated independently of the Next.js request hook.
+    const capture = () =>
+      onRequestError(
+        new Error('Synthetic request failure'),
+        { method: 'GET', path: '/synthetic', headers: {} },
+        {
+          routerKind: 'App Router',
+          routePath: '/synthetic',
+          routeType: 'route',
+        }
+      );
+    capture();
+    assert.deepEqual(calls, []);
+    await register();
+    enabled = true;
+    capture();
+    assert.deepEqual(
+      calls,
+      runtime === 'nodejs'
+        ? ['server', 'staging check', 'security check', 'capture']
+        : ['edge', 'capture']
+    );
+  }
+}
 
 async function run() {
+  await testMalformedAddress();
+  await testAuthJsonBoundary();
+  testRedaction();
+  testClientBoundaries();
+  await testRequestHook();
   // Real SDKs compose only synthetic in-memory content; no delivery provider.
   const mailer = nodemailer.createTransport({
     streamTransport: true,
@@ -33,22 +352,35 @@ async function run() {
   );
 
   const configurations: Parameters<typeof Sentry.init>[0][] = [];
-  for (const name of ['client', 'server', 'edge']) {
-    const code = ts.transpileModule(
-      readFileSync(`sentry.${name}.config.ts`, 'utf8'),
-      {
-        compilerOptions: {
-          module: ts.ModuleKind.CommonJS,
-          target: ts.ScriptTarget.ES2022,
-        },
-      }
-    ).outputText;
-    for (const staged of [false, true]) {
+  const dsn = 'https://test@sentry.example.invalid/1';
+  for (const filename of [
+    'instrumentation-client.ts',
+    'sentry.server.config.ts',
+    'sentry.edge.config.ts',
+  ]) {
+    const isBrowser = filename === 'instrumentation-client.ts';
+    const code = ts.transpileModule(readFileSync(filename, 'utf8'), {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText;
+    for (const mode of ['missing', 'server', 'public', 'staging', 'preview']) {
       const recorded: Parameters<typeof Sentry.init>[0][] = [];
       const env = {
         NODE_ENV: 'production',
-        ...(staged
-          ? { KK_DEPLOYMENT_MODE: 'staging', NEXT_PUBLIC_KK_STAGING: 'true' }
+        ...(mode === 'server' ? { SENTRY_DSN: dsn } : {}),
+        ...(['public', 'staging', 'preview'].includes(mode)
+          ? { NEXT_PUBLIC_SENTRY_DSN: dsn }
+          : {}),
+        ...(mode === 'staging'
+          ? { KK_DEPLOYMENT_MODE: 'staging', SENTRY_DSN: dsn }
+          : {}),
+        ...(mode === 'preview'
+          ? { VERCEL_ENV: 'preview', SENTRY_DSN: dsn }
+          : {}),
+        ...(['staging', 'preview'].includes(mode)
+          ? { NEXT_PUBLIC_KK_STAGING: 'true' }
           : {}),
       };
       vm.runInNewContext(code, {
@@ -64,21 +396,64 @@ async function run() {
             return {
               init: (options: Parameters<typeof Sentry.init>[0]) =>
                 recorded.push(options),
-              httpIntegration: () => ({ name: 'SyntheticHttp' }),
+              withStaticSpan: Sentry.withStaticSpan,
+              httpIntegration: (options: object) => ({ name: 'Http', options }),
             };
-          if (id === './lib/telemetry-policy')
-            return { telemetryPrivacyOptions, redactTelemetryEvent };
+          if (id === './lib/telemetry-policy') return telemetryPolicy;
           if (id === './lib/deployment-policy')
             return { isStagingDeployment: () => isStagingDeployment(env) };
           throw new Error('Unexpected dependency in telemetry configuration');
         },
       });
-      assert.equal(recorded.length, staged ? 0 : 1);
-      if (!staged) configurations.push(recorded[0]);
+      assert.equal(
+        recorded.length,
+        Number(mode === 'public' || (mode === 'server' && !isBrowser)),
+        `${filename} in ${mode}`
+      );
+      if (mode === 'public') {
+        assert.equal(recorded[0].dsn, dsn);
+        assert.equal(
+          recorded[0].tracesSampleRate,
+          filename.includes('edge') ? 0.05 : 0.1
+        );
+        configurations.push(recorded[0]);
+        if (filename === 'sentry.server.config.ts') {
+          const integrations = recorded[0].integrations;
+          assert.equal(typeof integrations, 'function');
+          if (typeof integrations === 'function') {
+            const defaults = [
+              { name: 'Http' },
+              { name: 'ProcessSession' },
+              { name: 'EventFilters' },
+            ];
+            assert.deepEqual(
+              JSON.parse(JSON.stringify(integrations(defaults))),
+              [
+                { name: 'EventFilters' },
+                {
+                  name: 'Http',
+                  options: {
+                    disableIncomingRequestSpans: true,
+                    sessions: false,
+                  },
+                },
+              ]
+            );
+          }
+        }
+      }
     }
   }
 
-  const captured: unknown[] = [];
+  const captured: TelemetryEnvelope[] = [];
+  const trace = {
+    trace_id: '11111111111111111111111111111111',
+    span_id: '1111111111111111',
+    parent_span_id: '2222222222222222',
+    op: 'http.server',
+    status: 'internal_error',
+    origin: 'auto.http.nextjs',
+  } as const;
   // Capture through the installed SDK's real event pipeline and an in-memory
   // transport. A DSN is syntactic only; the transport never accesses its host.
   const previousFetch = globalThis.fetch;
@@ -89,13 +464,13 @@ async function run() {
     for (const configuration of configurations) {
       Sentry.init({
         ...configuration,
-        dsn: 'https://test@sentry.example.invalid/1',
+        dsn,
         defaultIntegrations: false,
         integrations: [],
         debug: false,
         tracesSampleRate: 0,
         transport: () => ({
-          send: async (envelope: unknown) => {
+          send: async (envelope: TelemetryEnvelope) => {
             captured.push(envelope);
             return { statusCode: 200 };
           },
@@ -112,7 +487,12 @@ async function run() {
           data: 'private-sentinel',
         },
         extra: { resetLink: 'private-sentinel' },
-        breadcrumbs: [{ message: 'private-sentinel' }],
+        breadcrumbs: [
+          {
+            message: 'Breadcrumb for buyer@example.invalid',
+            data: { secret: 'private-sentinel' },
+          },
+        ],
         contexts: {
           synthetic: { secret: 'private-sentinel' },
           trace: {
@@ -127,16 +507,56 @@ async function run() {
           userAgent: 'private-sentinel',
         },
       });
+      Sentry.captureEvent({
+        type: 'transaction',
+        transaction: '/reset?token=private-sentinel',
+        start_timestamp: 1,
+        timestamp: 2,
+        sdkProcessingMetadata: {
+          dynamicSamplingContext: {
+            trace_id: '11111111111111111111111111111111',
+            public_key: 'test',
+            transaction: '/reset?token=private-sentinel',
+          },
+        },
+        contexts: {
+          trace: {
+            ...trace,
+            data: { body: 'private-sentinel' },
+            tags: { detail: 'private-sentinel' },
+          },
+        },
+      });
+      const parseError = await parserException();
+      Sentry.captureException(parseError);
+      Sentry.captureEvent({
+        exception: { values: [{ type: 'Error', value: parseError.message }] },
+      });
       assert.equal(await Sentry.flush(2000), true);
       await Sentry.close(2000);
     }
     assert.equal(
       captured.length,
-      3,
-      'Each ordinary runtime config must retain error reporting'
+      12,
+      'Each runtime config must emit scrubbed errors and a transaction'
     );
+    const transactions = captured
+      .flatMap<TelemetryEnvelope[1][number]>(([, items]) => items)
+      .filter(([header]) => header.type === 'transaction');
+    assert.equal(transactions.length, 3);
+    for (const [, event] of transactions) {
+      assert.deepEqual((event as Sentry.Event).contexts?.trace, trace);
+    }
     const payload = JSON.stringify(captured);
     assert.ok(payload.includes('Synthetic operational error'));
+    assert.ok(payload.includes('Breadcrumb for [redacted email]'));
+    assert.ok(!payload.includes('buyer@example.invalid'));
+    assert.ok(!payload.includes(syntheticStreet));
+    const parserValues = captured
+      .flatMap<TelemetryEnvelope[1][number]>(([, items]) => items)
+      .flatMap(([, item]) => (item as Sentry.Event).exception?.values ?? [])
+      .filter(exception => exception.value === 'Syntax error details omitted');
+    assert.equal(parserValues.length, 6);
     assert.ok(
       !payload.includes('private-sentinel'),
       'Unrestricted context and reset URLs must not reach the transport'

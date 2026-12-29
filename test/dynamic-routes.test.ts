@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -624,6 +625,7 @@ async function run() {
   const addressRoute = loadRoute<{ PUT: Handler; DELETE: Handler }>(
     'app/api/addresses/[id]/route.ts',
     {
+      '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
       '@/lib/auth': { auth },
       '@/lib/csrf': { withCSRF: (handler: Handler) => handler },

@@ -108,9 +108,9 @@ export default function AdminShippingPage() {
             setShippingData(data);
           }
         })
-        .catch(error => {
+        .catch(() => {
           if (signal?.aborted) return;
-          console.error('Error fetching shipping records:', error);
+          console.error('Error fetching shipping records');
         })
         .finally(() => {
           if (!signal?.aborted) setLoading(false);
@@ -177,8 +177,8 @@ export default function AdminShippingPage() {
       } else {
         alert(t('updateFailed'));
       }
-    } catch (error) {
-      console.error('Error updating shipping:', error);
+    } catch {
+      console.error('Error updating shipping');
       alert(t('updateFailed'));
     }
   };

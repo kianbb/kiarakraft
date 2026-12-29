@@ -162,12 +162,6 @@ Focus on highlighting handmade qualities and improving marketability.`,
       maxRetries: 0, // Every billable attempt requires its own reservation.
     });
 
-    console.log('🎆 Calling GPT-5 mini for enhancement...', {
-      model: 'gpt-5-mini-2025-08-07',
-      hasImage: !!input.imageUrl,
-      title: input.title?.substring(0, 30),
-    });
-
     // Use GPT-5 mini for analysis (more cost-effective than GPT-5)
     const completion = await openai.chat.completions.create(
       {
@@ -262,9 +256,9 @@ Focus on highlighting handmade qualities and improving marketability.`,
           userId: input.userId,
           signal: input.signal,
         });
-      } catch (error) {
+      } catch {
         input.signal?.throwIfAborted();
-        console.error('Image enhancement failed, using original:', error);
+        console.error('Image enhancement failed, using original');
       }
     }
 
@@ -285,32 +279,9 @@ Focus on highlighting handmade qualities and improving marketability.`,
   } catch (error) {
     input.signal?.throwIfAborted();
     if (error instanceof AIBudgetError) throw error;
-    // Log detailed error information
-    console.error('🚨 AI ENHANCEMENT FAILED - USING BASIC FALLBACK', {
-      error: error instanceof Error ? error.message : error,
-      stack:
-        error instanceof Error
-          ? error.stack?.split('\n').slice(0, 3).join('\n')
-          : undefined,
-      model: 'gpt-5-mini-2025-08-07',
-      hasImage: !!input.imageUrl,
-      apiKeyPresent: !!process.env.OPENAI_API_KEY,
-      title: input.title?.substring(0, 50),
-      timestamp: new Date().toISOString(),
-    });
-
-    // Capture in Sentry for monitoring
-    Sentry.captureException(error, {
-      tags: {
-        component: 'ai-enhancement',
-        fallback: 'true',
-        model: 'gpt-5-mini-2025-08-07',
-      },
-      extra: {
-        productTitle: input.title,
-        hasImage: !!input.imageUrl,
-        userId: input.userId,
-      },
+    console.error('AI enhancement failed');
+    Sentry.captureException(new Error('AI enhancement failed'), {
+      tags: { component: 'ai-enhancement' },
     });
 
     // Don't use fallback - throw error so product stays in review
@@ -407,7 +378,6 @@ async function enhanceImageWithGPTImage1(params: {
       // For now, return as data URL (works but not ideal for large scale)
       const dataUrl = `data:image/png;base64,${base64Image}`;
 
-      console.log('Image successfully enhanced with GPT Image 1 (base64)');
       return dataUrl;
     }
 
@@ -439,8 +409,6 @@ export async function enhanceProductBeforeApproval(product: {
   imageUrl?: string;
 }> {
   try {
-    console.log(`🎨 Enhancing product presentation for: ${product.title}`);
-
     const enhancement = await enhanceProductPresentation({
       title: product.title,
       description: product.description,
@@ -471,19 +439,6 @@ export async function enhanceProductBeforeApproval(product: {
       hasImageEnhancement ||
       hasTags
     ) {
-      console.log(`✨ Enhanced with ${enhancement.confidence}% confidence`);
-      console.log(
-        `   Title enhancement: ${hasTitleEnhancement ? 'Yes' : 'No'}`
-      );
-      console.log(`   Text enhancement: ${hasTextEnhancement ? 'Yes' : 'No'}`);
-      console.log(
-        `   Image enhancement: ${hasImageEnhancement ? 'Yes' : 'No'}`
-      );
-      console.log(
-        `   Tags added: ${hasTags ? enhancement.suggestedTags.length : 0}`
-      );
-      console.log(`   Improvements: ${enhancement.improvements.join(', ')}`);
-
       return {
         enhanced: true,
         title: enhancement.enhancedTitle || product.title,
@@ -496,12 +451,9 @@ export async function enhanceProductBeforeApproval(product: {
       };
     }
 
-    console.log(
-      `⚠️ No enhancements generated (confidence: ${enhancement.confidence}%)`
-    );
     return { enhanced: false };
   } catch (error) {
-    console.error('Enhancement failed:', error);
+    console.error('Enhancement failed');
     // Re-throw the error so it bubbles up to the async processing
     throw error;
   }

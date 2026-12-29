@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -25,7 +26,9 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       }
 
-      const { orderId: rawOrderId } = await request.json();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const { orderId: rawOrderId } = json.data;
       const orderId = parseOrderId(rawOrderId);
 
       const payment = await prisma.payment.findUnique({

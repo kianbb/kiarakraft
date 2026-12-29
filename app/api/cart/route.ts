@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -83,6 +84,10 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }
 
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const { productId, quantity } = json.data;
+
       // Get or create cart for user
       let cart = await prisma.cart.findUnique({
         where: { userId: user.id },
@@ -93,8 +98,6 @@ export const POST = withRateLimit(
           data: { userId: user.id },
         });
       }
-
-      const { productId, quantity } = await request.json();
 
       // Input validation and bounds checking
       if (
@@ -108,7 +111,12 @@ export const POST = withRateLimit(
         );
       }
 
-      if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 1000) {
+      if (
+        typeof quantity !== 'number' ||
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        quantity > 1000
+      ) {
         return NextResponse.json(
           { error: 'Invalid quantity. Must be between 1 and 1000.' },
           { status: 400 }

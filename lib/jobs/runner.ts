@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { captureMessage } from '@sentry/nextjs';
 import type { Job, Prisma } from '@prisma/client';
 import { getBilingualProgress } from '@/lib/progress-messages';
+import { log } from '@/lib/log';
 import { prisma } from '@/lib/prisma';
 import { handlers as defaultHandlers } from './handlers';
 import {
@@ -226,9 +227,7 @@ async function runAttempt(job: Job, handlers: JobHandlers, timeoutMs: number) {
 function reportFailure(job: Attempt) {
   const tags = { jobId: job.id, jobType: job.type };
   try {
-    process.stderr.write(
-      JSON.stringify({ event: 'job_failed', ...tags }) + '\n'
-    );
+    log.error('job_failed', tags);
     captureMessage('Background job failed', { level: 'error', tags });
   } catch {
     // Telemetry must never change a committed outcome.

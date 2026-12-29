@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { withImageRevision } from '@/lib/jobs/product-enqueue';
@@ -104,8 +105,16 @@ export const PATCH = withRateLimit(
 
       const productId = params.id;
       const imageId = params.imageId;
-      const { alt } = await request.json().catch(() => ({ alt: '' }));
-      const trimmed = (alt || '').trim();
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      const { alt } = json.data;
+      if (alt != null && typeof alt !== 'string') {
+        return NextResponse.json(
+          { error: 'Invalid alt text' },
+          { status: 400 }
+        );
+      }
+      const trimmed = (alt ?? '').trim();
       if (trimmed.length > 200)
         return NextResponse.json(
           { error: 'Alt text too long (max 200 chars)' },

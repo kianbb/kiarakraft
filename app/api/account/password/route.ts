@@ -88,7 +88,7 @@ export const POST = withRateLimit(
       );
       if (!isPasswordValid) {
         // Log failed attempt for security monitoring
-        console.warn(`Failed password change attempt for user ${user.id}`);
+        console.warn('Failed password change attempt');
 
         return NextResponse.json(
           { error: 'Current password is incorrect' },
@@ -125,8 +125,6 @@ export const POST = withRateLimit(
           { status: 409 }
         );
       }
-
-      console.log(`Password changed successfully for user ${user.id}`);
 
       return NextResponse.json({
         success: true,

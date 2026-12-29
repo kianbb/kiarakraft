@@ -1,3 +1,4 @@
+import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
@@ -128,6 +129,7 @@ async function main() {
   const { POST } = loadRoute<{ POST: Handler }>(
     'app/api/payments/create/route.ts',
     {
+      '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
       '@/lib/auth': {
         auth: async () => ({ user: { email: 'synthetic@example.test' } }),
@@ -175,6 +177,7 @@ async function main() {
       '@/lib/payment-monitor': {
         checkPaymentPatterns: async () => ({ suspicious: false }),
       },
+      '@/lib/log': { log: { error() {}, warn() {} } },
       '@sentry/nextjs': {
         setUser: () => {},
         captureException: (error: unknown) => assert.fail(String(error)),

@@ -5,7 +5,6 @@ import { useEffect } from 'react';
 export default function ServiceWorkerRegistration() {
   useEffect(() => {
     const handleUpdateFound = (registration: ServiceWorkerRegistration) => {
-      console.log('[SW] Update found');
       const newWorker = registration.installing;
 
       if (newWorker) {
@@ -21,10 +20,6 @@ export default function ServiceWorkerRegistration() {
     };
 
     const showUpdateAvailable = (registration: ServiceWorkerRegistration) => {
-      console.log('[SW] Update available');
-
-      // You can show a toast/notification here
-      // For now, we'll just log it
       if (
         window.confirm(
           'A new version of the app is available. Reload to update?'
@@ -46,8 +41,6 @@ export default function ServiceWorkerRegistration() {
           await navigator.serviceWorker.getRegistration();
 
         if (existingRegistration) {
-          console.log('[SW] Service Worker already registered');
-
           // Check for updates
           existingRegistration.update();
 
@@ -65,15 +58,9 @@ export default function ServiceWorkerRegistration() {
         }
 
         // Register new service worker
-        console.log('[SW] Registering Service Worker...');
         const registration = await navigator.serviceWorker.register('/sw.js', {
           scope: '/',
         });
-
-        console.log(
-          '[SW] Service Worker registered successfully:',
-          registration.scope
-        );
 
         // Handle updates
         registration.addEventListener('updatefound', () =>
@@ -82,11 +69,10 @@ export default function ServiceWorkerRegistration() {
 
         // Handle controlling
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          console.log('[SW] Controller changed - reloading page');
           window.location.reload();
         });
-      } catch (error) {
-        console.warn('[SW] Service Worker registration failed:', error);
+      } catch {
+        console.warn('[SW] Service Worker registration failed');
       }
     };
 

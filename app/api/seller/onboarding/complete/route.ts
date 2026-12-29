@@ -9,7 +9,11 @@ import {
   fingerprintNationalId,
   IdentityKeyError,
 } from '@/lib/identity-fingerprint';
-import { readJsonInput, JsonInputError } from '@/lib/json-input';
+import {
+  readJsonInput,
+  JsonInputError,
+  InvalidJsonError,
+} from '@/lib/json-input';
 import { sellerOnboardingSchema } from '@/lib/seller-onboarding-input';
 import { ownedReadyDocuments } from '@/lib/seller-document-store';
 import { SellerDocumentError } from '@/lib/seller-documents';
@@ -107,8 +111,6 @@ export const POST = withRateLimit(
           { status: 409 }
         );
 
-      console.log('Seller onboarding completed');
-
       return NextResponse.json({
         success: true,
         message:
@@ -132,7 +134,12 @@ export const POST = withRateLimit(
         );
       if (error instanceof JsonInputError)
         return NextResponse.json(
-          { error: 'VALIDATION_ERROR' },
+          {
+            error:
+              error instanceof InvalidJsonError
+                ? error.message
+                : 'VALIDATION_ERROR',
+          },
           { status: error.status }
         );
       // Prisma/provider/parser errors can contain submitted identity data.

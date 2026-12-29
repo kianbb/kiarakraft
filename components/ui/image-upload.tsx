@@ -78,7 +78,7 @@ export function ImageUpload({
         const newImages = await Promise.all(uploadPromises);
         onImagesChange([...images, ...newImages]);
       } catch (error) {
-        console.error('Upload error:', error);
+        console.error('Upload error');
         alert(error instanceof Error ? error.message : t('uploadFailed'));
       } finally {
         setUploading(false);

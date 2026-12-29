@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { readJsonObject } from '@/lib/json-input';
 import { withRateLimit, createRateLimiter } from '@/lib/rateLimit';
 import { isValidEmail, sendEmail } from '@/lib/email';
 import {
@@ -18,10 +19,12 @@ export const POST = withRateLimit(
   async (req: NextRequest) => {
     try {
       const contentType = req.headers.get('content-type') || '';
-      let payload: { name?: string; email?: string; message?: string } = {};
+      let payload: Record<string, unknown>;
 
       if (contentType.includes('application/json')) {
-        payload = await req.json();
+        const json = await readJsonObject(req);
+        if (!json.ok) return json.response;
+        payload = json.data;
       } else if (contentType.includes('application/x-www-form-urlencoded')) {
         const form = await req.formData();
         payload = {
@@ -40,23 +43,35 @@ export const POST = withRateLimit(
       }
 
       // Sanitize and validate all inputs
-      const nameValidation = sanitizeAndValidate(payload.name || '', {
-        maxLength: 100,
-        minLength: 1,
-        sanitizationLevel: SanitizationLevel.STRICT,
-        allowEmpty: false,
-        detectThreats: true,
-      });
+      const {
+        name: submittedName,
+        email: submittedEmail,
+        message: submittedMessage,
+      } = payload;
+      const nameValidation = sanitizeAndValidate(
+        typeof submittedName === 'string' ? submittedName : '',
+        {
+          maxLength: 100,
+          minLength: 1,
+          sanitizationLevel: SanitizationLevel.STRICT,
+          allowEmpty: false,
+          detectThreats: true,
+        }
+      );
 
-      const emailInput = (payload.email || '').trim();
+      const emailInput =
+        typeof submittedEmail === 'string' ? submittedEmail.trim() : '';
 
-      const messageValidation = sanitizeAndValidate(payload.message || '', {
-        maxLength: 2000,
-        minLength: 10,
-        sanitizationLevel: SanitizationLevel.STRICT,
-        allowEmpty: false,
-        detectThreats: true,
-      });
+      const messageValidation = sanitizeAndValidate(
+        typeof submittedMessage === 'string' ? submittedMessage : '',
+        {
+          maxLength: 2000,
+          minLength: 10,
+          sanitizationLevel: SanitizationLevel.STRICT,
+          allowEmpty: false,
+          detectThreats: true,
+        }
+      );
 
       // Check for validation errors
       const validationErrors: string[] = [];

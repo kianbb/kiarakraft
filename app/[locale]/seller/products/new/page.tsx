@@ -105,7 +105,7 @@ export default function NewProductPage() {
         router.push(`/${locale}/seller/products`);
       } else {
         const errorData = await response.json();
-        console.error('Product creation error:', errorData);
+        console.error('Product creation error');
 
         // Build detailed error message
         let errorMessage = t('errorCreatingProduct');
@@ -130,7 +130,7 @@ export default function NewProductPage() {
         alert(errorMessage);
       }
     } catch (error) {
-      console.error('Error creating product:', error);
+      console.error('Error creating product');
       alert(
         t('errorCreatingProduct') +
           '\n\n' +

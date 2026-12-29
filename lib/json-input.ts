@@ -1,4 +1,6 @@
-import { z } from 'zod';
+import type { z } from 'zod';
+
+export const INVALID_JSON = 'INVALID_JSON';
 
 export class JsonInputError extends Error {
   constructor(
@@ -10,8 +12,64 @@ export class JsonInputError extends Error {
   }
 }
 
-// Bound bytes while reading rather than trusting Content-Length or buffering an
-// arbitrarily large JSON body. This is an input boundary, not a remote-fetch guard.
+export class InvalidJsonError extends JsonInputError {
+  constructor() {
+    super(INVALID_JSON, 400);
+  }
+}
+
+// A parser or decoder exception can contain submitted data. It stays here.
+export async function readJsonBody(
+  request: Pick<Request, 'body'>,
+  maxBytes = Infinity
+): Promise<unknown> {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let size = 0;
+  try {
+    reader = request.body?.getReader();
+    if (!reader) throw new InvalidJsonError();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let text = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return JSON.parse(text + decoder.decode()) as unknown;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        // Cancel without waiting for an untrusted source's cancellation hook.
+        void reader.cancel().catch(() => {});
+        break;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    throw new InvalidJsonError();
+  } finally {
+    reader?.releaseLock();
+  }
+  throw new JsonInputError('JSON input is too large', 413);
+}
+
+export async function readJsonObject(
+  request: Pick<Request, 'body'>
+): Promise<
+  | { ok: true; data: Record<string, unknown> }
+  | { ok: false; response: Response }
+> {
+  try {
+    const data = await readJsonBody(request);
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      return { ok: true, data: data as Record<string, unknown> };
+    }
+  } catch (error) {
+    if (!(error instanceof InvalidJsonError)) throw error;
+  }
+  return {
+    ok: false,
+    response: Response.json({ error: INVALID_JSON }, { status: 400 }),
+  };
+}
+
+// Preserve the schema, content type and byte limits of bounded inputs.
 export async function readJsonInput<T extends z.ZodType>(
   request: Pick<Request, 'headers' | 'body'>,
   schema: T,
@@ -30,36 +88,7 @@ export async function readJsonInput<T extends z.ZodType>(
       throw new JsonInputError('JSON input is too large', 413);
     }
   }
-  if (!request.body) throw new JsonInputError('Invalid JSON body', 400);
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let size = 0;
-  let text = '';
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) {
-        // Cancel without waiting for an untrusted source's cancellation hook.
-        void reader.cancel().catch(() => {});
-        throw new JsonInputError('JSON input is too large', 413);
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-  } catch (error) {
-    if (error instanceof JsonInputError) throw error;
-    throw new JsonInputError('Invalid JSON body', 400);
-  } finally {
-    reader.releaseLock();
-  }
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new JsonInputError('Invalid JSON body', 400);
-  }
+  const body = await readJsonBody(request, maxBytes);
   const result = schema.safeParse(body);
   if (!result.success) {
     const fields: Record<string, string> = {};

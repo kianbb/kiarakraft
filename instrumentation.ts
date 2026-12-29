@@ -4,9 +4,21 @@
  * Used for initialization tasks like security configuration validation
  */
 
+import { captureRequestError, isEnabled } from '@sentry/nextjs';
+
+export const onRequestError: typeof captureRequestError = (...args) => {
+  if (isEnabled()) captureRequestError(...args);
+};
+
 export async function register() {
+  if (process.env.NEXT_RUNTIME === 'edge') {
+    await import('./sentry.edge.config');
+  }
+
   // Only run on server-side in Node.js runtime
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./sentry.server.config');
+
     console.log('🔐 Initializing security configuration...');
 
     // Staging validation is deliberately outside the legacy best-effort

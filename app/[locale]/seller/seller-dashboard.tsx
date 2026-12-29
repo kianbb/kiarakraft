@@ -82,24 +82,9 @@ export default function SellerDashboard({
         if (productsRes.ok) {
           const productsData = await productsRes.json();
           if (signal.aborted) return;
-          console.log('[Dashboard] Products API response:', {
-            count: Array.isArray(productsData)
-              ? productsData.length
-              : 'not array',
-            data: productsData,
-          });
           setRecentProducts(productsData);
         } else {
-          console.error('[Dashboard] Products API failed:', {
-            status: productsRes.status,
-            statusText: productsRes.statusText,
-          });
-          try {
-            const errorData = await productsRes.json();
-            console.error('[Dashboard] Products API error body:', errorData);
-          } catch {
-            console.error('[Dashboard] Could not parse error response');
-          }
+          console.error('Dashboard product request failed', productsRes.status);
         }
 
         // Fetch seller profile for verification state
@@ -111,9 +96,8 @@ export default function SellerDashboard({
           setIsVerified(Boolean(profileData?.sellerProfile?.verified));
         }
       })
-      .catch(error => {
-        if (!signal.aborted)
-          console.error('Error fetching dashboard data:', error);
+      .catch(() => {
+        if (!signal.aborted) console.error('Error fetching dashboard data');
       })
       .finally(() => {
         if (!signal.aborted) setLoading(false);

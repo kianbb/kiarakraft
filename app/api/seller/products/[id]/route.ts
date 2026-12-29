@@ -32,13 +32,10 @@ export async function GET(
     const resolvedParams = await params;
     const productId = resolvedParams.id;
 
-    console.log('🔍 [API GET] Fetching product:', productId);
-
     const session = await auth();
     if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
-      console.log('❌ [API GET] Unauthorized access attempt');
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -51,7 +48,6 @@ export async function GET(
     });
 
     if (!user || !user.sellerProfile) {
-      console.log('❌ [API GET] User or seller profile not found');
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
@@ -67,11 +63,9 @@ export async function GET(
     });
 
     if (!product) {
-      console.log('❌ [API GET] Product not found or not owned by seller');
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    console.log('✅ [API GET] Product found:', product.title);
     return NextResponse.json(product);
   } catch (error) {
     console.error('❌ [API GET] Error fetching product:', error);
@@ -121,8 +115,6 @@ async function handlePUT(
   try {
     const resolvedParams = await params;
     const productId = resolvedParams.id;
-
-    console.log('🔍 [API PUT] Updating product:', productId);
 
     const session = await auth();
     if (session?.user?.role === 'SELLER') scheduleDueJobs();
@@ -264,8 +256,6 @@ async function handleDELETE(
   try {
     const resolvedParams = await params;
     const productId = resolvedParams.id;
-
-    console.log('🔍 [API DELETE] Deleting product:', productId);
 
     const session = await auth();
     if (session?.user?.role === 'SELLER') scheduleDueJobs();

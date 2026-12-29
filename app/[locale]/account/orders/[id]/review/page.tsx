@@ -104,8 +104,8 @@ export default function ReviewPage() {
         if (order.items.length === 1) {
           setSelectedProduct(order.items[0].product.id);
         }
-      } catch (error) {
-        console.error('Error fetching order:', error);
+      } catch {
+        console.error('Error fetching order');
         router.push('/account/orders');
       } finally {
         setLoading(false);
@@ -163,8 +163,8 @@ export default function ReviewPage() {
         const error = await response.json();
         alert(error.error || t('reviewFailed'));
       }
-    } catch (error) {
-      console.error('Error submitting review:', error);
+    } catch {
+      console.error('Error submitting review');
       alert(t('reviewFailed'));
     } finally {
       setSubmitting(false);

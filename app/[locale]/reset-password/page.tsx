@@ -105,9 +105,9 @@ function ResetPasswordFormContent({ token }: { token: string | null }) {
           toast.error(result.error || 'Invalid or expired reset token');
         }
       })
-      .catch(error => {
+      .catch(() => {
         if (signal.aborted) return;
-        console.error('Token validation error:', error);
+        console.error('Token validation error');
         setTokenValid(false);
         toast.error('Error validating reset token');
       });
@@ -144,8 +144,8 @@ function ResetPasswordFormContent({ token }: { token: string | null }) {
       } else {
         toast.error(result.error || 'An error occurred. Please try again.');
       }
-    } catch (error) {
-      console.error('Reset password error:', error);
+    } catch {
+      console.error('Reset password error');
       toast.error('Network error. Please check your connection and try again.');
     } finally {
       setLoading(false);

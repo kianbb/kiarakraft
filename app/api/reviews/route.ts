@@ -1,3 +1,4 @@
+import { readJsonObject } from '@/lib/json-input';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
@@ -36,7 +37,9 @@ export const POST = withCSRF(async function (request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
+    const json = await readJsonObject(request);
+    if (!json.ok) return json.response;
+    const body = json.data;
     const validation = createReviewSchema.safeParse(body);
 
     if (!validation.success) {

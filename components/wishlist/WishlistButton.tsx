@@ -52,12 +52,12 @@ export function WishlistButton({
         } else {
           // Revert optimistic update on error
           setOptimisticIsInWishlist(!newState);
-          console.error('Wishlist toggle failed:', result.error);
+          console.error('Wishlist toggle failed');
         }
-      } catch (error) {
+      } catch {
         // Revert optimistic update on error
         setOptimisticIsInWishlist(!newState);
-        console.error('Wishlist toggle error:', error);
+        console.error('Wishlist toggle error');
       }
     });
   };

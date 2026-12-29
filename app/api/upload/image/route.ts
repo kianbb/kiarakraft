@@ -4,6 +4,7 @@ import { cloudinary, UPLOAD_FOLDER, type UploadResult } from '@/lib/cloudinary';
 import { validateCSRF } from '@/lib/csrf';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
 import { isStagingDeployment } from '@/lib/deployment-policy';
+import { log } from '@/lib/log';
 import {
   ProductImageInputError,
   readImageMultipart,
@@ -33,7 +34,7 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
       !process.env.CLOUDINARY_API_KEY ||
       !process.env.CLOUDINARY_API_SECRET
     ) {
-      console.error('Missing Cloudinary configuration');
+      log.error('product_image_upload_not_configured');
       return NextResponse.json(
         { error: 'Image upload not configured' },
         { status: 500 }
@@ -98,7 +99,7 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
         { status: error.status }
       );
     }
-    console.error('Product image upload failed');
+    log.error('product_image_upload_failed');
     return NextResponse.json(
       {
         error: 'Upload failed. Please try again.',

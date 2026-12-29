@@ -62,9 +62,9 @@ export default function OrderConfirmationPage() {
             router.push('/');
           }
         })
-        .catch(error => {
+        .catch(() => {
           if (signal?.aborted) return;
-          console.error('Error fetching order:', error);
+          console.error('Error fetching order');
           router.push('/');
         })
         .finally(() => {
