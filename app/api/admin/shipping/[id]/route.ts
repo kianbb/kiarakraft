@@ -10,6 +10,7 @@ import {
   legacyOrderStatusTime,
   FulfillmentConflict,
   lockFulfillmentOrder,
+  transitionFulfillmentOrder,
   writeShipment,
 } from '@/lib/fulfillment';
 import {
@@ -87,9 +88,9 @@ export const PUT = withCSRF(async function (
           ? nextStatusForAdmin(order.status as OrderStatus, action)
           : undefined;
       const currentOrder = nextStatus
-        ? await tx.order.update({
-            where: { id: order.id, status: order.status },
-            data: { status: nextStatus },
+        ? await transitionFulfillmentOrder(tx, order, nextStatus, {
+            actorRole: 'ADMIN',
+            actorId: session.user.id,
           })
         : order;
       // Catch-up uses a legacy order timestamp for the timeline only.

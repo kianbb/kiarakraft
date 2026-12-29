@@ -523,6 +523,13 @@ async function run() {
       assert.equal(where.userId, buyer.id);
       return rows;
     };
+  const accountEvent = {
+    type: 'ORDER_PLACED',
+    occurredAt: createdAt.toISOString(),
+    locale: 'fa',
+    productId: null,
+    orderId: receipt.id,
+  };
   const exportRoute = loadRoute<{ GET: () => Promise<Response> }>(
     'app/api/account/data/export/route.ts',
     {
@@ -536,6 +543,24 @@ async function run() {
             findUnique: async ({ where }: { where: { id: string } }) => {
               assert.equal(where.id, buyer.id);
               return { ...buyer, role };
+            },
+          },
+          event: {
+            findMany: async ({
+              where,
+              select,
+            }: {
+              where: { actorId: string };
+              select: Record<string, boolean>;
+            }) => {
+              assert.deepEqual(Object.entries(where), [['actorId', buyer.id]]);
+              assert.deepEqual(
+                Object.entries(select).sort(),
+                Object.keys(accountEvent)
+                  .sort()
+                  .map(key => [key, true])
+              );
+              return [accountEvent];
             },
           },
           address: { findMany: ownRows([address]) },
@@ -603,6 +628,9 @@ async function run() {
   assert.match(response.headers.get('cache-control') || '', /no-store/);
   const download = await response.json();
   assert.deepEqual(download.personalInfo, buyer);
+  assert.deepEqual(download.events, [accountEvent]);
+  assert.match(download.exportInfo.dataScope, /events/i);
+  assert.doesNotMatch(download.exportInfo.dataScope, /complete/i);
   assert.deepEqual(download.addresses, [address]);
   assert.deepEqual(download.orderHistory, {
     orders: [{ ...receipt, shipping: expectedShipping }],

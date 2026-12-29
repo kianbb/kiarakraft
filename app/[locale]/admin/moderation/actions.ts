@@ -26,7 +26,10 @@ export async function reviewProduct(locale: string, formData: FormData) {
   });
   if (!input.success) redirect(queue + '&notice=invalid');
 
-  const product = await decideProductReview(prisma, input.data);
+  const product = await decideProductReview(prisma, input.data, {
+    actorId: session.user.id,
+    locale,
+  });
   if (!product) redirect(queue + '&notice=changed');
 
   const rejected = input.data.decision === 'reject';

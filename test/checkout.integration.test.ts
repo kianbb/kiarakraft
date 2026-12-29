@@ -1,4 +1,5 @@
 import '../scripts/dev/guard-test.mjs';
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
@@ -26,6 +27,7 @@ async function run() {
   const dependencies = {
     'next/server': { NextResponse },
     '@/lib/auth': { auth: async () => ({ user: { email } }) },
+    '@/lib/events': events,
     '@/lib/prisma': { prisma },
     '@/lib/cart': cart,
     '@/lib/listing-title': listingTitle,
@@ -227,6 +229,11 @@ async function run() {
       '✓ Stale selections return exactly the affected cart IDs and require a new selection'
     );
     assert.equal(order.totalToman, 2400);
+    const placed = await prisma.event.findFirstOrThrow({
+      where: { type: 'ORDER_PLACED', orderId: order.id },
+    });
+    assert.equal(placed.actorId, id);
+    assert.deepEqual(placed.properties, {});
     assert.deepEqual(
       (await prisma.orderItem.findMany({ where: orderFilter })).map(
         item => item.productId
@@ -471,6 +478,7 @@ async function run() {
       '✓ Overlapping payment requests serialize in both lock orders and restore only the original cart snapshot'
     );
   } finally {
+    await prisma.event.deleteMany({ where: { actorId: id } });
     await prisma.payment.deleteMany({ where: orderFilter });
     await prisma.orderShipping.deleteMany({ where: orderFilter });
     await prisma.orderItem.deleteMany({ where: orderFilter });

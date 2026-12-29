@@ -42,3 +42,9 @@ One task: apply the shared publication rule in `lib/product-moderation.ts` every
 - `pg` warns about concurrent queries on one client in checkout and fulfilment integration tests; `pg` 9 removes that behaviour. Serialize those queries or give each its own client before upgrading.
 - `npm audit` (development only) reports a moderate `semver` advisory (GHSA-rfgr-cjwv-66j6) through older tooling; production audit is clean.
 - Deferred majors: Prisma 8, TypeScript 7, the next ESLint major. Each is its own task with an isolated rehearsal.
+
+## Events (from the audit of the event table)
+
+- The Playwright suite cannot exercise product-view recording because the bot filter ignores HeadlessChrome; add an HTTP or integration test that posts a view with a normal user agent and `Sec-Fetch-Site: same-origin`, checks de-duplication and the absence of an actor ID. (Claude verified this manually on 29 December.)
+- Decide whether to keep Plausible and Vercel Analytics now that first-party events exist (inventory in the PR description of the event-table change).
+- The product-view endpoint has one shared budget (120 requests per minute) so no per-visitor data is stored; a flood can stop view counting until the window resets. Revisit with a privacy-preserving per-client limit if traffic grows.

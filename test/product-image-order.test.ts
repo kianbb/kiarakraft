@@ -12,11 +12,21 @@ async function run() {
     { id: 'other-image', productId: 'other-product', sortOrder: 0 },
   ];
   let writes = 0;
+  const submissions: unknown[] = [];
   const database = {
     async $transaction<T>(callback: (tx: unknown) => Promise<T>) {
       const pending = rows.map(row => ({ ...row }));
       const result = await callback({
-        product: { update: async () => ({ revision: 1 }) },
+        product: {
+          update: async () => ({
+            revision: 1,
+            eligibilityStatus: 'APPROVED',
+            seller: { userId: 'seller-user' },
+          }),
+        },
+        event: {
+          create: async ({ data }: { data: unknown }) => submissions.push(data),
+        },
         productEnhancementSuggestion: {
           deleteMany: async () => ({ count: 0 }),
         },
@@ -71,6 +81,7 @@ async function run() {
     (error: unknown) => error instanceof ImageOrderError && error.status === 404
   );
   assert.equal(writes, 0, 'mixed ownership must reject before any mutation');
+  assert.equal(submissions.length, 0);
   assert.deepEqual(
     rows.map(row => row.sortOrder),
     [0, 1, 0]
@@ -104,6 +115,16 @@ async function run() {
     rows.map(row => row.sortOrder),
     [1, 0, 0]
   );
+  assert.deepEqual(submissions, [
+    {
+      type: 'LISTING_SUBMITTED',
+      actorRole: 'SELLER',
+      actorId: 'seller-user',
+      productId: 'owned-product',
+      sellerId: 'seller',
+      properties: {},
+    },
+  ]);
   console.log(
     'Product image reorder ownership and atomic rejection tests passed'
   );

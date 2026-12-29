@@ -34,7 +34,7 @@ export const PATCH = withRateLimit(
 
       const user = await prisma.user.findUnique({
         where: { email: session.user.email },
-        select: { sellerProfile: { select: { id: true } } },
+        select: { id: true, sellerProfile: { select: { id: true } } },
       });
       if (!user) {
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -96,12 +96,11 @@ export const PATCH = withRateLimit(
         );
       }
 
-      const updated = await updateOrderFulfillment(
-        prisma,
-        order,
-        nextStatus,
-        'SELLER'
-      );
+      const updated = await updateOrderFulfillment(prisma, order, nextStatus, {
+        actorRole: 'SELLER',
+        actorId: user.id,
+        sellerId: user.sellerProfile.id,
+      });
       const {
         id: orderId,
         status,

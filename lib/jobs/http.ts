@@ -1,6 +1,8 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { isStagingDeployment } from '@/lib/deployment-policy';
+import { deleteExpiredProductViews } from '@/lib/events';
+import { prisma } from '@/lib/prisma';
 import { MAX_BATCH_SIZE } from './policy';
 import { deleteExpiredJobs, runJobs } from './runner';
 
@@ -33,6 +35,7 @@ async function handle(request: Request, sweep: boolean) {
       return NextResponse.json({
         ...counts,
         deleted: await deleteExpiredJobs(),
+        deletedProductViews: await deleteExpiredProductViews(prisma),
       });
     return NextResponse.json(counts);
   } catch {

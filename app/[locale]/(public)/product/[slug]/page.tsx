@@ -14,6 +14,7 @@ import { ProductJsonLd, BreadcrumbJsonLd } from '@/components/seo/JsonLd';
 import { ArrowLeft, Store, MapPin } from 'lucide-react';
 import { WishlistButton } from '@/components/wishlist/WishlistButton';
 import { ProductViewTracker } from '@/components/analytics/ProductViewTracker';
+import { FirstPartyProductView } from '@/components/analytics/FirstPartyProductView';
 import type { Metadata } from 'next';
 
 // Revalidate pages periodically to pick up product changes
@@ -241,6 +242,7 @@ export default async function Page({ params }: { params: Params }) {
   return (
     <>
       <ProductViewTracker slug={slug} locale={locale} />
+      <FirstPartyProductView productId={product.id} locale={locale} />
       <ProductJsonLd
         product={{
           title: localized.title,

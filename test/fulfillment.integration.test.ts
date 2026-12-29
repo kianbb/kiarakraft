@@ -1,3 +1,4 @@
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
@@ -134,6 +135,7 @@ async function run() {
       '@/lib/auth': {
         auth: async () => ({ user: { id: user.id, email: user.email, role } }),
       },
+      '@/lib/events': events,
       '@/lib/prisma': { prisma },
       '@/lib/return-eligibility': returnEligibility,
       '@/lib/csrf': { withCSRF },
@@ -353,6 +355,18 @@ async function run() {
     );
     assert.deepEqual(delivered.payment, order.payment);
     assert.equal((await notifications()).length, 2);
+    const productEvents = await prisma.event.findMany({
+      where: { orderId: order.id },
+      select: { type: true, properties: true },
+    });
+    assert.deepEqual(productEvents.map(event => event.type).sort(), [
+      'ORDER_DELIVERED',
+      'ORDER_SHIPPED',
+      'RETURN_REQUESTED',
+    ]);
+    assert.ok(
+      productEvents.every(event => JSON.stringify(event.properties) === '{}')
+    );
 
     const crossRoute = await createOrder('PAID');
     const race = await Promise.all([
@@ -398,6 +412,10 @@ async function run() {
       (await notifications()).filter(([id]) => id === crossRoute.id).length,
       2
     );
+    const shippedEvents = await prisma.event.findMany({
+      where: { orderId: crossRoute.id, type: 'ORDER_SHIPPED' },
+    });
+    assert.equal(shippedEvents.length, 1);
     role = 'ADMIN';
 
     const legacyDelivered = await createOrder('DELIVERED');
@@ -513,6 +531,7 @@ async function run() {
       },
     });
     const where = { orderId: { in: orders } };
+    await prisma.event.deleteMany({ where });
     await prisma.returnRequest.deleteMany({ where });
     await prisma.orderShipping.deleteMany({ where });
     await prisma.orderItem.deleteMany({ where });

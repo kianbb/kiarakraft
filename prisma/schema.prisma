@@ -459,3 +459,49 @@ model ProductEnhancementSuggestion {
   imageMimeType  String?
   product        Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 }
+
+enum EventType {
+  LISTING_CREATED
+  LISTING_SUBMITTED
+  LISTING_APPROVED
+  LISTING_REJECTED
+  LISTING_PUBLISHED
+  ORDER_PLACED
+  PAYMENT_CONFIRMED
+  ORDER_SHIPPED
+  ORDER_DELIVERED
+  RETURN_REQUESTED
+}
+
+enum EventActorRole {
+  BUYER
+  SELLER
+  ADMIN
+  SYSTEM
+}
+
+model Event {
+  id         String         @id @default(cuid())
+  type       EventType
+  occurredAt DateTime       @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  actorRole  EventActorRole
+  actorId    String?
+  productId  String?
+  orderId    String?
+  sellerId   String?
+  properties Json           @default("{}")
+  locale     String?
+
+  @@index([actorId, occurredAt])
+  @@index([type, occurredAt])
+  @@index([productId])
+}
+
+model ProductViewDaily {
+  productId String
+  day       DateTime @db.Date
+  count     Int      @default(1)
+
+  @@id([productId, day])
+  @@index([day])
+}
