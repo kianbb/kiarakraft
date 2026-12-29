@@ -14,8 +14,6 @@ export async function resizeImageTo1024(
 ): Promise<string | null> {
   if (isStagingDeployment()) return null;
   try {
-    console.log('📐 Resizing image to 1024x1024...');
-
     // SECURITY: Validate URL to prevent SSRF attacks
     const validation = await validateURL(imageUrl);
     if (!validation.isValid) {
@@ -97,8 +95,6 @@ export async function resizeImageBufferTo1024(
   buffer: Buffer
 ): Promise<string | null> {
   try {
-    console.log('📐 Resizing image buffer to 1024x1024...');
-
     // Resize image to 1024x1024 with white background padding
     const resizedBuffer = await sharp(buffer)
       .resize(1024, 1024, {

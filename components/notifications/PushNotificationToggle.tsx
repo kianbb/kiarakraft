@@ -43,9 +43,9 @@ export function PushNotificationToggle({
         setPermission(Notification.permission);
         setPublicKey(data.publicKey);
       })
-      .catch(error => {
+      .catch(() => {
         if (!signal.aborted) {
-          console.error('Error fetching VAPID public key:', error);
+          console.error('Error fetching VAPID public key');
         }
       });
 
@@ -54,9 +54,9 @@ export function PushNotificationToggle({
       .then(subscription => {
         if (!signal.aborted) setIsSubscribed(Boolean(subscription));
       })
-      .catch(error => {
+      .catch(() => {
         if (!signal.aborted) {
-          console.error('Error checking subscription:', error);
+          console.error('Error checking subscription');
         }
       });
 
@@ -74,8 +74,8 @@ export function PushNotificationToggle({
       if (permission === 'granted') {
         await subscribe();
       }
-    } catch (error) {
-      console.error('Error requesting permission:', error);
+    } catch {
+      console.error('Error requesting permission');
     } finally {
       setIsLoading(false);
     }
@@ -120,8 +120,8 @@ export function PushNotificationToggle({
       } else {
         console.error('Failed to save subscription');
       }
-    } catch (error) {
-      console.error('Error subscribing:', error);
+    } catch {
+      console.error('Error subscribing');
     } finally {
       setIsLoading(false);
     }
@@ -151,8 +151,8 @@ export function PushNotificationToggle({
       }
 
       setIsSubscribed(false);
-    } catch (error) {
-      console.error('Error unsubscribing:', error);
+    } catch {
+      console.error('Error unsubscribing');
     } finally {
       setIsLoading(false);
     }

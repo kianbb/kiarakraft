@@ -28,7 +28,9 @@ function write(level: Level, event: string, fields: Fields = {}) {
     // Keep the event even if a field cannot be serialized.
     line = JSON.stringify({ ...entry, fields: {} });
   }
-  console[level](line);
+  if (level === 'error') console.error(line);
+  else if (level === 'warn') console.warn(line);
+  else process.stdout.write(line + '\n');
 }
 
 export const log = {

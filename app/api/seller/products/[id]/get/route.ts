@@ -15,13 +15,10 @@ export async function GET(
     const resolvedParams = await params;
     const productId = resolvedParams.id;
 
-    console.log('🔍 [API GET] Fetching product:', productId);
-
     const session = await auth();
     if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
-      console.log('❌ [API GET] Unauthorized access attempt');
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -31,14 +28,8 @@ export async function GET(
     });
 
     if (!user || !user.sellerProfile) {
-      console.log('❌ [API GET] User or seller profile not found');
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
-
-    console.log(
-      '✅ [API GET] User authenticated, seller ID:',
-      user.sellerProfile.id
-    );
 
     const product = await prisma.product.findFirst({
       where: {
@@ -54,11 +45,9 @@ export async function GET(
     });
 
     if (!product) {
-      console.log('❌ [API GET] Product not found or not owned by seller');
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    console.log('✅ [API GET] Product found:', product.title);
     return NextResponse.json(product, {
       headers: {
         'Cache-Control': 'no-store, must-revalidate',

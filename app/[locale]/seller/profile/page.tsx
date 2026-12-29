@@ -81,9 +81,9 @@ export default function SellerProfilePage() {
             });
           }
         })
-        .catch(error => {
+        .catch(() => {
           if (signal?.aborted) return;
-          console.error('Error fetching profile:', error);
+          console.error('Error fetching profile');
         })
         .finally(() => {
           if (!signal?.aborted) setLoading(false);
@@ -143,8 +143,8 @@ export default function SellerProfilePage() {
       } else {
         alert(t('errorUpdatingProfile'));
       }
-    } catch (error) {
-      console.error('Error updating profile:', error);
+    } catch {
+      console.error('Error updating profile');
       alert(t('errorUpdatingProfile'));
     } finally {
       setUpdating(false);

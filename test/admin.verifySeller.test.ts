@@ -34,6 +34,7 @@ async function checkVerification(
     {
       'next/server': { NextResponse },
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+      '@/lib/log': { log: { info: capture } },
       '@/lib/auth': { auth: async () => ({ user: { email: admin } }) },
       '@/lib/prisma': {
         prisma: {
@@ -144,16 +145,18 @@ async function checkVerification(
   assert.ok(!email.includes(notes.trim()));
   assert.ok(!email.includes('Admin notes:'));
   assert.ok(!email.includes('یادداشت مدیر:'));
-  assert.deepEqual(entries, [
-    [
-      approved
-        ? 'Seller verification approved and products activated'
-        : 'Seller verification rejected',
-    ],
-    ...(failure === 'email'
-      ? [['Seller verification notification failed']]
-      : []),
-  ]);
+  assert.equal(
+    JSON.stringify(entries),
+    JSON.stringify([
+      [
+        'seller_verification_updated',
+        { outcome: approved ? 'approved' : 'rejected' },
+      ],
+      ...(failure === 'email'
+        ? [['Seller verification notification failed']]
+        : []),
+    ])
+  );
 }
 
 async function run() {

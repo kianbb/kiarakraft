@@ -107,8 +107,6 @@ export const POST = withRateLimit(
           { status: 409 }
         );
 
-      console.log('Seller onboarding completed');
-
       return NextResponse.json({
         success: true,
         message:

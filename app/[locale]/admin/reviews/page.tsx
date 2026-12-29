@@ -96,8 +96,8 @@ export default function AdminReviewsPage() {
         } else {
           console.error('Failed to fetch reviews');
         }
-      } catch (error) {
-        console.error('Error fetching reviews:', error);
+      } catch {
+        console.error('Error fetching reviews');
       } finally {
         setLoading(false);
       }
@@ -128,8 +128,8 @@ export default function AdminReviewsPage() {
       } else {
         alert(t('errorUpdatingReview'));
       }
-    } catch (error) {
-      console.error('Error updating review status:', error);
+    } catch {
+      console.error('Error updating review status');
       alert(t('errorUpdatingReview'));
     } finally {
       setUpdating(null);

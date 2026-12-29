@@ -27,7 +27,7 @@ export const telemetryPrivacyOptions = {
 
 const email = /[\p{L}\p{N}._%+\-'’]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const phoneOrUuid =
-  /(\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b)|(?<![\p{L}\p{N}])\+?\(?\p{Nd}(?:[\p{Nd} ().\-\u00a0]*\p{Nd})?\)?(?![\p{L}\p{N}])/giu;
+  /(\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b)|(?<![\p{L}\p{N}])\+?\(?\p{Nd}(?:[\p{Nd}\p{Pd}\p{Zs}().\u200c]*\p{Nd})?\)?(?![\p{L}\p{N}])/giu;
 const urlSuffix =
   /((?:[a-z][a-z\d+.-]*:\/\/|\/)[^\s?"'<>`#]*)[?#][^\s"'<>`]*/gi;
 const bearer = /\bBearer[ \t]+[\w.~+/=-]+/gi;
@@ -69,7 +69,16 @@ export function redactTelemetryEvent<T extends Event>(event: T): T {
   if (event.contexts) {
     const trace = event.contexts.trace;
     event.contexts = trace
-      ? { trace: { trace_id: trace.trace_id, span_id: trace.span_id } }
+      ? {
+          trace: {
+            trace_id: trace.trace_id,
+            span_id: trace.span_id,
+            parent_span_id: trace.parent_span_id,
+            op: redactTelemetryText(trace.op),
+            status: redactTelemetryText(trace.status),
+            origin: trace.origin,
+          },
+        }
       : {};
   }
   if (event.tags) {

@@ -5,16 +5,29 @@ import ts from 'typescript';
 import * as Sentry from '@sentry/nextjs';
 import nodemailer from 'smtp-mailer';
 import { render } from '@react-email/render';
+import * as React from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import { createElement } from 'react';
 import * as telemetryPolicy from '../lib/telemetry-policy';
 import { isStagingDeployment } from '../lib/deployment-policy';
 import { loadRoute } from './helpers/load-route';
 
+type TelemetryEnvelope = Parameters<
+  ReturnType<typeof Sentry.createTransport>['send']
+>[0];
+
 function testRedaction() {
-  const message =
-    'Customer buyer@example.invalid, +98 (21) 5555-0100, ۰۹۱۲۳۴۵۶۷۸۹ at /reset?token=private-sentinel';
-  const scrubbed =
-    'Customer [redacted email], [redacted phone], [redacted phone] at /reset';
+  const phones = [
+    '+98 (21) 5555-0100',
+    '۰۹۱۲۳۴۵۶۷۸۹',
+    '۰۹۱۲‑۳۴۵‑۶۷۸۹',
+    '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹',
+    '٠٩١٢–٣٤٥\u2009٦٧٨٩',
+    '۰۹۱۲\u200c۳۴۵\u00a0۶۷۸۹',
+  ];
+  const message = `Customer buyer@example.invalid, ${phones.join(', ')} at /reset?token=private-sentinel`;
+  const scrubbedPhones = phones.map(() => '[redacted phone]').join(', ');
+  const scrubbed = `Customer [redacted email], ${scrubbedPhones} at /reset`;
   const event = telemetryPolicy.redactTelemetryEvent<Sentry.Event>({
     message,
     exception: { values: [{ type: 'Error', value: message }] },
@@ -81,6 +94,64 @@ function testRedaction() {
   assert.deepEqual(warn.fields, { message: scrubbed, nested: {} });
   assert.equal(error.level, 'error');
   assert.deepEqual(error.fields, { attempts: 3 });
+
+  const info: string[] = [];
+  const { log: localLog } = loadRoute<typeof import('../lib/log')>(
+    'lib/log.ts',
+    { './telemetry-policy': telemetryPolicy },
+    {
+      globals: {
+        process: {
+          env: { NODE_ENV: 'development' },
+          stdout: { write: (line: string) => info.push(line) },
+        },
+      },
+    }
+  );
+  localLog.info('delivery_detail', { message });
+  assert.equal(info.length, 1);
+  assert.ok(info[0].endsWith('\n'));
+  assert.equal(JSON.parse(info[0]).level, 'info');
+  assert.equal(JSON.parse(info[0]).fields.message, scrubbed);
+}
+
+function testClientBoundaries() {
+  let enabled = false;
+  const error = new Error('Synthetic render failure for buyer@example.invalid');
+  const captured: unknown[] = [];
+  const logs: unknown[][] = [];
+  const dependencies = {
+    react: { ...React, useEffect: (effect: () => void) => effect() },
+    'react/jsx-runtime': jsxRuntime,
+    'next-intl': { useTranslations: () => (key: string) => key },
+    'lucide-react': { AlertTriangle: 'svg', RefreshCw: 'svg' },
+    '@/components/ui/button': { Button: 'button' },
+    '@sentry/nextjs': {
+      isEnabled: () => enabled,
+      captureException: (exception: unknown) => captured.push(exception),
+    },
+  };
+  const options = {
+    console: { ...console, error: (...args: unknown[]) => logs.push(args) },
+  };
+  const { ErrorBoundary } = loadRoute<
+    typeof import('../components/providers/ErrorBoundary')
+  >('components/providers/ErrorBoundary.tsx', dependencies, options);
+  const { default: LocaleError } = loadRoute<
+    typeof import('../app/[locale]/error')
+  >('app/[locale]/error.tsx', dependencies, options);
+  const boundary = new ErrorBoundary({ children: null });
+  const renderFailures = () => {
+    boundary.componentDidCatch(error);
+    LocaleError({ error, reset: () => {} });
+  };
+  renderFailures();
+  assert.deepEqual(captured, []);
+  enabled = true;
+  renderFailures();
+  assert.deepEqual(captured, [error, error]);
+  assert.equal(logs.length, 4);
+  assert.ok(!JSON.stringify(logs).includes('buyer@example.invalid'));
 }
 
 async function testRequestHook() {
@@ -143,6 +214,7 @@ async function testRequestHook() {
 
 async function run() {
   testRedaction();
+  testClientBoundaries();
   await testRequestHook();
   // Real SDKs compose only synthetic in-memory content; no delivery provider.
   const mailer = nodemailer.createTransport({
@@ -257,7 +329,15 @@ async function run() {
     }
   }
 
-  const captured: unknown[] = [];
+  const captured: TelemetryEnvelope[] = [];
+  const trace = {
+    trace_id: '11111111111111111111111111111111',
+    span_id: '1111111111111111',
+    parent_span_id: '2222222222222222',
+    op: 'http.server',
+    status: 'internal_error',
+    origin: 'auto.http.nextjs',
+  } as const;
   // Capture through the installed SDK's real event pipeline and an in-memory
   // transport. A DSN is syntactic only; the transport never accesses its host.
   const previousFetch = globalThis.fetch;
@@ -274,7 +354,7 @@ async function run() {
         debug: false,
         tracesSampleRate: 0,
         transport: () => ({
-          send: async (envelope: unknown) => {
+          send: async (envelope: TelemetryEnvelope) => {
             captured.push(envelope);
             return { statusCode: 200 };
           },
@@ -325,9 +405,9 @@ async function run() {
         },
         contexts: {
           trace: {
-            trace_id: '11111111111111111111111111111111',
-            span_id: '1111111111111111',
+            ...trace,
             data: { body: 'private-sentinel' },
+            tags: { detail: 'private-sentinel' },
           },
         },
       });
@@ -339,6 +419,13 @@ async function run() {
       6,
       'Each runtime config must emit a scrubbed error and transaction'
     );
+    const transactions = captured
+      .flatMap<TelemetryEnvelope[1][number]>(([, items]) => items)
+      .filter(([header]) => header.type === 'transaction');
+    assert.equal(transactions.length, 3);
+    for (const [, event] of transactions) {
+      assert.deepEqual((event as Sentry.Event).contexts?.trace, trace);
+    }
     const payload = JSON.stringify(captured);
     assert.ok(payload.includes('Synthetic operational error'));
     assert.ok(payload.includes('Breadcrumb for [redacted email]'));

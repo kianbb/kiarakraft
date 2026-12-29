@@ -4,7 +4,6 @@ import Link from 'next/link';
 export default async function NotFound() {
   // Force 404 status code at the server level
   const headersList = await headers();
-  console.log('[404] Product not found page rendered');
 
   // Try to determine locale from headers or pathname
   const pathname = headersList.get('x-pathname') || '';

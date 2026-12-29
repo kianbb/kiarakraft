@@ -33,9 +33,9 @@ export default function SellerOrdersPage() {
           setOrders(data);
         }
       })
-      .catch(error => {
+      .catch(() => {
         if (signal?.aborted) return;
-        console.error('Error fetching orders:', error);
+        console.error('Error fetching orders');
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -71,18 +71,13 @@ export default function SellerOrdersPage() {
         body: JSON.stringify({ action }),
       });
       if (!res.ok) {
-        type ErrShape = { error?: string } | undefined;
-        const e: ErrShape = await res.json().catch(() => undefined);
-        console.error(
-          'Failed to update status',
-          (e && e.error) || res.statusText
-        );
+        console.error('Failed to update order status', res.status);
         return;
       }
       // Refresh list
       fetchOrders();
-    } catch (err) {
-      console.error('Error updating status', err);
+    } catch {
+      console.error('Error updating status');
     }
   };
 

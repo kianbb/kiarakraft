@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { sendEmail } from '@/lib/email';
+import { log } from '@/lib/log';
 import SellerVerificationEmail from '@/lib/email-templates/SellerVerificationEmail';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
@@ -97,11 +98,9 @@ export const POST = withRateLimit(
         });
       }
 
-      console.info(
-        action === 'verify'
-          ? 'Seller verification approved and products activated'
-          : 'Seller verification rejected'
-      );
+      log.info('seller_verification_updated', {
+        outcome: action === 'verify' ? 'approved' : 'rejected',
+      });
 
       // Notify seller via email (best-effort)
       try {

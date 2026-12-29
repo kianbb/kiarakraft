@@ -129,8 +129,8 @@ function ReturnRequest({
 
       alert(t('returnRequestSubmitted'));
       router.push(`/${locale}/account/orders/${orderId}`);
-    } catch (error) {
-      console.error('Error submitting return:', error);
+    } catch {
+      console.error('Error submitting return');
       alert(t('errorSubmittingReturn'));
     } finally {
       setSubmitting(false);

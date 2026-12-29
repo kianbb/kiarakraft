@@ -60,7 +60,7 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
         throw new Error(msg);
       }
     } catch (error) {
-      console.error('Error adding to cart:', error);
+      console.error('Error adding to cart');
       alert((error as Error)?.message || 'Failed to add item to cart');
     } finally {
       setAddingToCart(false);

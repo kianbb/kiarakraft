@@ -206,11 +206,7 @@ export function withAtomicRateLimit<T extends unknown[]>(
     if (!allowed) {
       const retryAfter = Math.ceil((resetTime - Date.now()) / 1000);
 
-      console.warn(
-        `Rate limit exceeded for ${new URL(request.url).pathname} from IP ${
-          request.headers.get('x-forwarded-for') || 'unknown'
-        }`
-      );
+      console.warn('Atomic rate limit blocked a request');
 
       return new Response(
         JSON.stringify({
@@ -248,13 +244,5 @@ if (
   process.env.NODE_ENV === 'production'
 ) {
   // Cleanup every 5 minutes
-  setInterval(
-    async () => {
-      const cleaned = await cleanupExpiredRateLimits();
-      if (cleaned > 0) {
-        console.log(`Cleaned up ${cleaned} expired rate limit entries`);
-      }
-    },
-    5 * 60 * 1000
-  );
+  setInterval(() => cleanupExpiredRateLimits(), 5 * 60 * 1000);
 }

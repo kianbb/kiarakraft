@@ -32,9 +32,9 @@ export default function CartPage() {
           setCartItems(data);
         }
       })
-      .catch(error => {
+      .catch(() => {
         if (signal?.aborted) return;
-        console.error('Error fetching cart:', error);
+        console.error('Error fetching cart');
       })
       .finally(() => {
         if (!signal?.aborted) setLoading(false);
@@ -77,8 +77,8 @@ export default function CartPage() {
           }
         }
       }
-    } catch (error) {
-      console.error('Error updating cart:', error);
+    } catch {
+      console.error('Error updating cart');
     } finally {
       setUpdating(null);
     }
@@ -97,8 +97,8 @@ export default function CartPage() {
           window.dispatchEvent(new Event('cart:updated'));
         }
       }
-    } catch (error) {
-      console.error('Error removing item:', error);
+    } catch {
+      console.error('Error removing item');
     } finally {
       setUpdating(null);
     }

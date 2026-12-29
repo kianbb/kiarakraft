@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import * as Sentry from '@sentry/nextjs';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle } from 'lucide-react';
@@ -15,7 +16,8 @@ export default function Error({
   const t = useTranslations('common');
 
   useEffect(() => {
-    console.error(error);
+    console.error('Localized route error boundary caught a render error');
+    if (Sentry.isEnabled()) Sentry.captureException(error);
   }, [error]);
 
   return (

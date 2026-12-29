@@ -378,7 +378,6 @@ async function enhanceImageWithGPTImage1(params: {
       // For now, return as data URL (works but not ideal for large scale)
       const dataUrl = `data:image/png;base64,${base64Image}`;
 
-      console.log('Image successfully enhanced with GPT Image 1 (base64)');
       return dataUrl;
     }
 
@@ -440,18 +439,6 @@ export async function enhanceProductBeforeApproval(product: {
       hasImageEnhancement ||
       hasTags
     ) {
-      console.log(`✨ Enhanced with ${enhancement.confidence}% confidence`);
-      console.log(
-        `   Title enhancement: ${hasTitleEnhancement ? 'Yes' : 'No'}`
-      );
-      console.log(`   Text enhancement: ${hasTextEnhancement ? 'Yes' : 'No'}`);
-      console.log(
-        `   Image enhancement: ${hasImageEnhancement ? 'Yes' : 'No'}`
-      );
-      console.log(
-        `   Tags added: ${hasTags ? enhancement.suggestedTags.length : 0}`
-      );
-
       return {
         enhanced: true,
         title: enhancement.enhancedTitle || product.title,
@@ -464,9 +451,6 @@ export async function enhanceProductBeforeApproval(product: {
       };
     }
 
-    console.log(
-      `⚠️ No enhancements generated (confidence: ${enhancement.confidence}%)`
-    );
     return { enhanced: false };
   } catch (error) {
     console.error('Enhancement failed');

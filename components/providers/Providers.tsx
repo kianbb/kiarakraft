@@ -39,13 +39,8 @@ export function Providers({
           messages={messages}
           locale={locale}
           timeZone={getTimeZoneForLocale(locale)}
-          onError={error => {
-            console.error(
-              '[Providers] Translation error for locale',
-              locale,
-              ':',
-              error
-            );
+          onError={() => {
+            console.error('Translation lookup failed for locale', locale);
           }}
           getMessageFallback={({ namespace, key }) => {
             console.warn(

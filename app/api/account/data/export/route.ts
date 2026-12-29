@@ -19,8 +19,6 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    console.log('🔄 Data export requested for user:', session.user.id);
-
     // Fetch all user data
     const [user, addresses, orders, reviews, wishlist, returns, sellerProfile] =
       await Promise.all([
@@ -160,8 +158,6 @@ export async function GET() {
         },
       }),
     };
-
-    console.log('✅ Data export completed for user:', session.user.id);
 
     // Set headers for file download
     const headers = {

@@ -30,8 +30,8 @@ export default function MarkPaidButton({ orderId }: Props) {
         return;
       }
       router.refresh();
-    } catch (e) {
-      console.error(e);
+    } catch {
+      console.error('Failed to mark payment as paid');
       alert('Network error');
     } finally {
       setLoading(false);

@@ -25,14 +25,10 @@ export const runtime = 'nodejs';
 // in Next.js 16 due to async cookies() changes. The Stats API (without rate limiter) works fine.
 export async function GET(request: NextRequest) {
   try {
-    console.log('[seller/products GET] Starting request...');
     const session = await auth();
     if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
     if (!session?.user?.email || session.user.role !== 'SELLER') {
-      console.log(
-        '[seller/products GET] Unauthorized - missing session or wrong role'
-      );
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
