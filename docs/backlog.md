@@ -10,7 +10,6 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 ## Moderation
 
-- In order history (`GET /api/orders/[id]`), use the order snapshot for non-public listings and a placeholder for older orders without one. The live gallery can expose unreviewed photos. Source: serious-only Codex review of PR #348 (P2).
 - Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).
 
 ## Background jobs (from Codex review of PR #347)
@@ -28,10 +27,6 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Preflight failures (token-count endpoint rejecting a model or key) are reported as invalid drafts. Report them separately and stop the run.
 - Treat "uncertain" attributes and self-reported uncertainty as passes in the faithfulness score (see decision 0001).
 
-## Checkout and review consistency (from final reviews of PR #348)
-
-One task: apply the shared publication rule in `lib/product-moderation.ts` everywhere a listing or its gallery is read.
-
 ## Dependencies (from the December dependency batch)
 
 - `pg` warns about concurrent queries on one client in checkout and fulfilment integration tests; `pg` 9 removes that behaviour. Serialize those queries or give each its own client before upgrading.
@@ -48,3 +43,7 @@ One task: apply the shared publication rule in `lib/product-moderation.ts` every
 
 - `extractPublicIdFromUrl` strips only one transformation segment. Snapshots store the original `ListingImage.url`, so exact matching protects them today; use a canonical Cloudinary asset id if transformed URLs are ever stored.
 - The browser fixture uses one URL for both gallery uploads, so the order-history assertion cannot tell the snapshot from the live image. Give uploads distinct URLs and assert the snapshot URL.
+
+## CI
+
+- The browser job's Chromium install (`npx playwright install --with-deps chromium`) took 14 minutes on one run because of slow package mirrors. Cache the Playwright browsers keyed on the Playwright version, or use the official Playwright container image.
