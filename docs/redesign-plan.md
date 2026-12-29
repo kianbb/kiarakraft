@@ -75,6 +75,15 @@ Claude Code coordinates; Codex implements. Each cycle:
 
 Agreement between agents is not evidence. Re-run results are.
 
+### Lessons from the first cycles (29 December 2026)
+
+- **Task size.** A brief should touch about 10 to 15 files. Split larger work (the job queue touched 48 files and needed four review rounds). One concern per PR.
+- **Review stopping rule.** A PR merges when CI passes, Claude's re-run checks pass, and no serious finding remains: data loss, security or privacy, money, a broken core journey, or a production failure. Each PR gets at most two Codex fix rounds for other findings; anything left goes into `docs/backlog.md` with its source, and is scheduled like any other task.
+- **Parallel work.** Keep two or three Codex tasks running in separate worktrees on unrelated files, so Claude audits one while others build. Tasks that touch the same files run one after the other, and the later one starts from the merged `main`.
+- **What Claude runs for Codex.** Codex's sandbox cannot start PostgreSQL, launch Chromium or always bind ports for builds. Claude prepares the database, runs the build, Playwright suite and HTTP checks, and passes failures back with the log and `.local/e2e-results` paths. If a build fails with a port-binding error after a Codex run, delete `.next` and rebuild.
+- **Local resources.** Check free disk space before builds (`df -h`); keep at least 10 GB free. Remove merged worktrees, and clear the npm cache when space is low.
+- **Cloud trial.** Try `codex exec --cloud` on one self-contained task once a cloud environment with PostgreSQL and Chromium is configured, to see whether Codex can then run its own checks.
+
 ### Models
 
 | Work                                                                                   | Codex model     | Effort |
