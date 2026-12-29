@@ -69,6 +69,32 @@ test('child environment excludes inherited credentials and preload hooks', () =>
   assert.equal(env.AI_TRANSLATION_REQUEST_RESERVATION_USD, '0');
 });
 
+test('local launchers force mail capture and clear inherited and configured Resend credentials', () => {
+  const externalMail = {
+    EMAIL_PROVIDER: 'resend',
+    RESEND_API_KEY: 'test-provider-sentinel',
+    RESEND_BASE_URL: 'https://remote.invalid',
+    EMAIL_FROM: 'remote@example.invalid',
+  };
+  for (const [kind, nodeEnv, provider] of [
+    ['dev', 'development', 'development'],
+    ['dev', 'production', 'development'],
+    ['dev', 'test', 'test'],
+    ['test', 'production', 'test'],
+  ]) {
+    const env = safeEnvironment({
+      kind,
+      nodeEnv,
+      source: externalMail,
+      config: externalMail,
+    });
+    assert.equal(env.EMAIL_PROVIDER, provider);
+    assert.equal(env.RESEND_API_KEY, '');
+    assert.equal(env.EMAIL_FROM, '');
+    assert.ok(!env.RESEND_BASE_URL);
+  }
+});
+
 test('CI rejects a remote test URL before launching any command', () => {
   assert.throws(() =>
     safeEnvironment({

@@ -147,8 +147,10 @@ export function validateSecurityConfig(): {
   }
 
   // Check email configuration
-  if (!process.env.RESEND_API_KEY && !process.env.SMTP_HOST) {
-    warnings.push('No email provider configured (RESEND_API_KEY or SMTP_HOST)');
+  if (!process.env.RESEND_API_KEY?.trim()) {
+    warnings.push(
+      'External email delivery is disabled (RESEND_API_KEY missing)'
+    );
   }
 
   // Check payment configuration
