@@ -1,6 +1,8 @@
 # Kiara Kraft project instructions
 
-Follow the [redesign plan](docs/redesign-plan.md). Kian owns the project and has delegated coordination and approval to Claude Code within the limits below. Codex implements on a task branch in a dedicated worktree, leaves changes uncommitted and hands off results. Claude audits, reruns checks, approves and merges through a PR, then updates `STATUS.md`.
+Follow the [redesign plan](docs/redesign-plan.md). Kian owns the project and has delegated coordination and approval to Claude Code within the limits below. Codex implements on a task branch in a dedicated worktree, leaves changes uncommitted and hands off results. Claude audits, reruns checks, approves and squash-merges a PR into `main` after CI passes, then updates `STATUS.md`. The current milestone is the presentable product defined at the top of the plan; trial-only requirements (plan Phase 5 and its readiness checklist) are not blockers for it.
+
+Codex: your sandbox cannot start PostgreSQL or launch Chromium; the coordinator prepares the worktree's database before you start (you can reach it on loopback) and runs the Playwright suite (`npm run test:e2e`) for you. If a check cannot run in your sandbox, say so in the handoff instead of working around it. Task briefs live in `docs/briefs/`.
 
 ## Risk tiers
 
