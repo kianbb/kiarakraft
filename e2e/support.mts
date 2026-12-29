@@ -6,6 +6,7 @@ import {
   test as base,
   expect,
   type BrowserContext,
+  type Frame,
   type Page,
   type Response,
 } from '@playwright/test';
@@ -440,20 +441,41 @@ function seededCredentials(role: Role) {
 }
 
 export async function addToCart(page: Page, locale: Locale) {
-  const [added] = await Promise.all([
-    page.waitForResponse(
-      response =>
-        new URL(response.url()).pathname === '/api/cart' &&
-        response.request().method() === 'POST'
-    ),
-    page
-      .getByRole('button', {
-        name: messages[locale].product.addToCart,
-        exact: true,
-      })
-      .click(),
-  ]);
-  expectResponse(added);
+  const login = Promise.withResolvers<never>();
+  const onNavigation = (frame: Frame) => {
+    if (frame !== page.mainFrame()) return;
+    const { pathname } = new URL(frame.url());
+    if (/^\/(?:(?:en|fa)\/)?auth\/login\/?$/.test(pathname)) {
+      login.reject(
+        new Error(
+          `Add to cart reached ${pathname} while waiting for POST /api/cart. Expected a signed-in buyer.`
+        )
+      );
+    }
+  };
+
+  page.on('framenavigated', onNavigation);
+  try {
+    const [added] = await Promise.all([
+      Promise.race([
+        login.promise,
+        page.waitForResponse(
+          response =>
+            new URL(response.url()).pathname === '/api/cart' &&
+            response.request().method() === 'POST'
+        ),
+      ]),
+      page
+        .getByRole('button', {
+          name: messages[locale].product.addToCart,
+          exact: true,
+        })
+        .click(),
+    ]);
+    expectResponse(added);
+  } finally {
+    page.off('framenavigated', onNavigation);
+  }
 }
 
 export async function fillSeededCart(

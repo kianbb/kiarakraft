@@ -83,6 +83,7 @@ async function main() {
         'cron-auth',
         'auth-session',
         'auth-redirect',
+        'cart-login',
         'public-products',
         'product-ratings',
         'product-image-order',
