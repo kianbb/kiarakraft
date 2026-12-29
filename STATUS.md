@@ -2,28 +2,30 @@
 
 Updated 29 December 2026 by Claude Code. Target: a presentable product with the main features working (see the plan's target).
 
-**Current phase:** Phase 1 (Platform foundation)
+**Current phase:** Phase 1 (Platform foundation), nearly complete.
 
-**Done**
+## Done
 
 - Phase 0, except P0-8 (evaluation category), moved to Phase 3B.
-- Phase 1A part 1: `proxy.ts`, React Compiler (0 lint warnings), Turbopack, next-intl 4 request config.
-- `main` consolidated (#327); stale draft PRs and superseded Dependabot PRs closed; history secret scan passing.
-- Workflow updated to plan version 3 (per-task Codex models, PRs straight into `main`, two-vendor review).
+- 1A part 1: `proxy.ts`, React Compiler (0 lint warnings), Turbopack, next-intl 4 request config.
+- 1B: durable PostgreSQL job queue for translation, assessment and notifications (#347).
+- 1D part 1: Sentry wired and off until configured; scrubbing of personal data in logs and error reports; structured logs (#358).
+- 1E: Playwright browser suite, 30 tests in Persian and English at 390 and 1280 px, axe checks and audit screenshots, running in CI (#348). Includes the operator review queue, listing state rules in `lib/product-moderation.ts`, and fixes for about a dozen real bugs the suite found.
+- Evaluation spike: `gpt-6.2-sol` drafts faithful Persian listings at about USD 0.01 each (decision `docs/decisions/0001-listing-draft-model.md`, #351).
+- Security advisories fixed (#346); Dependabot config fixed (#350); workflow lessons recorded in the plan (#349).
 
-**In progress**
+## Next
 
-- Phase 1E: Playwright browser tests, accessibility checks and audit screenshots (Codex, resumed).
-- Phase 1B: durable PostgreSQL job queue (Codex, resumed).
+1. Dependency batch: Dependabot PRs #352 to #357 (Next.js 16.5.3, React 19.3, Tailwind 4.3, the production and development groups, GitHub Actions) as one reviewed task.
+2. 1D part 2: one email adapter, one image upload pipeline, the `Event` table for the success measures.
+3. Checkout and review consistency task from `docs/backlog.md`.
+4. Phase 2: design brief, direction and design system.
 
 **Blocked:** nothing.
 
-**Next**
+## Before any deployment (Tier 1)
 
-- Dependency batch (Next.js 16.5, React 19.3, Tailwind 4.3, next-intl 4.17, Sentry); Prisma 8 and TypeScript 7 evaluated separately.
-- Evaluation spike for Persian listing drafts (OpenAI API credit).
-- Phase 1D (services), then Phase 2 design.
-- Deferred: Better Auth, Cache Components, vector search, catalog import, buyer assistant.
+Apply the new migrations and the reviewed runtime grants (`lib/jobs/README.md`), set `CRON_SECRET`, and optionally `SENTRY_DSN`.
 
 ## Services
 
@@ -32,7 +34,7 @@ Updated 29 December 2026 by Claude Code. Target: a presentable product with the 
 | Vercel           | Free                                                              | App hosting, `kiarakraft` and staging |
 | Neon             | Free                                                              | PostgreSQL, production and staging    |
 | Cloudinary       | Free                                                              | Product images                        |
-| Sentry           | Free                                                              | Error monitoring                      |
+| Sentry           | Free                                                              | Error monitoring (off until DSN set)  |
 | Resend           | Free                                                              | Email                                 |
 | Azure Translator | Free                                                              | Translation (to be replaced, Phase 3) |
-| OpenAI API       | Monthly credit with the owner's ChatGPT plan; not usable by Codex | Phase 3 evaluation and AI features    |
+| OpenAI API       | Monthly credit with the owner's ChatGPT plan; not usable by Codex | Evaluation and AI features            |
