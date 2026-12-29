@@ -54,10 +54,7 @@ export class InvalidJobPayload extends Error {}
 export class JobProviderFailure extends Error {
   constructor(
     public readonly source:
-      | 'translation'
-      | 'enhancement'
-      | 'assessment'
-      | 'notification'
+      'translation' | 'enhancement' | 'assessment' | 'notification'
   ) {
     super(`${source} failed`);
   }

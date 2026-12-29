@@ -7,6 +7,7 @@ import * as moderation from '../lib/product-moderation';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { z } from 'zod';
+import { Button } from '../components/ui/button';
 import en from '../locales/en.json';
 import fa from '../locales/fa.json';
 import crypto from 'node:crypto';
@@ -350,7 +351,7 @@ function checkSellerForms() {
           '@hookform/resolvers/zod': { zodResolver: noop },
           zod: { z },
           'next/link': 'a',
-          '@/components/ui/button': { Button: 'button' },
+          '@/components/ui/button': { Button },
           '@/components/ui/input': { Input: 'input' },
           '@/components/ui/label': { Label: 'label' },
           '@/components/ui/select': {
