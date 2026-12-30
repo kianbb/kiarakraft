@@ -1255,7 +1255,6 @@
     "wishlist": "Wishlist",
     "itemCount": "{count, plural, =0 {No items} =1 {1 item} other {# items}} in your wishlist",
     "continueShopping": "Continue Shopping",
-    "saved": "Saved",
     "showingFirst20": "Showing first 20 items",
     "empty": {
       "title": "Your wishlist is empty",

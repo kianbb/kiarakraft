@@ -36,6 +36,7 @@ interface ProductCardProps {
   compact?: boolean;
   className?: string;
   showWishlistButton?: boolean;
+  saved?: boolean;
   locale?: string;
   priority?: boolean;
   sizes?: string;
@@ -48,6 +49,7 @@ export const ProductCard = React.memo(function ProductCard({
   compact = false,
   className,
   showWishlistButton = true,
+  saved = false,
   locale: propLocale,
   priority = false,
   sizes = '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw',
@@ -153,7 +155,7 @@ export const ProductCard = React.memo(function ProductCard({
           <div className="absolute end-2 top-2 z-10 rounded-control bg-background focus-within:opacity-100 group-hover:opacity-100 motion-safe:transition-opacity [@media(hover:hover)]:opacity-0">
             <WishlistButton
               productId={product.id}
-              initialIsInWishlist={false}
+              initialIsInWishlist={saved}
               variant="minimal"
               className="size-control bg-transparent text-muted-foreground hover:bg-muted"
               labels={{
@@ -225,10 +227,10 @@ export const ProductCard = React.memo(function ProductCard({
         )}
         {product.rating && <ProductRating rating={product.rating} size="sm" />}
 
-        <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2">
           <Price
             amount={product.priceToman}
-            className="min-w-0 text-reading leading-snug font-extrabold wrap-anywhere"
+            className="min-w-0 grow basis-18 text-reading leading-snug font-extrabold wrap-anywhere"
           />
           <Button
             type="button"

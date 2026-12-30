@@ -84,6 +84,31 @@ for (const locale of locales) {
     }
   });
 
+  test(`${locale} a category without products shows none`, async ({ page }) => {
+    await openPage(page, locale, '/explore?category=textiles');
+    const main = page.getByRole('main');
+    await expect(
+      main.getByRole('heading', { name: t.explore.title, exact: true })
+    ).toBeVisible();
+    await expect(main.getByRole('article')).toHaveCount(0);
+  });
+
+  test(`${locale} prices stay readable with large browser text`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openPage(page, locale);
+    await page.addStyleTag({ content: 'html { font-size: 32px }' });
+    const card = page.getByRole('main').getByRole('article').first();
+    const width = await card
+      .getByRole('button', { name: /سبد|cart/i })
+      .evaluate(button => {
+        const row = button.parentElement!;
+        return row.firstElementChild!.clientWidth / row.clientWidth;
+      });
+    expect(width).toBeGreaterThan(0.9);
+  });
+
   test(`${locale} seller lists, operator publishes, buyer orders and operator fulfils`, async ({
     scenario,
   }) => {

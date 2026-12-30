@@ -159,18 +159,12 @@ export default async function WishlistPage({ params }: WishlistPageProps) {
               };
 
               return (
-                <div key={item.id} className="relative">
-                  <ProductCard
-                    product={product}
-                    showWishlistButton={true}
-                    locale={locale}
-                  />
-
-                  {/* Added to wishlist indicator */}
-                  <div className="absolute top-2 right-2 bg-red-500 text-white text-xs px-2 py-1 rounded-full">
-                    {t('saved')}
-                  </div>
-                </div>
+                <ProductCard
+                  key={item.id}
+                  product={product}
+                  saved
+                  locale={locale}
+                />
               );
             })}
           </div>

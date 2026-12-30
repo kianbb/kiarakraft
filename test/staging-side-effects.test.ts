@@ -777,6 +777,19 @@ async function run() {
   );
   assert.equal(normalPage.robots.headers.get('x-robots-tag'), 'noindex');
   assert.equal(normalPage.noindex, false);
+  // Safari would block every stylesheet on http://127.0.0.1 with this rule, so
+  // only the isolated local setup may leave it out.
+  for (const [env, expected] of [
+    [{}, true],
+    [{ KK_ISOLATED: '1' }, false],
+    [{ KK_ISOLATED: '1', VERCEL: '1' }, true],
+  ] as const) {
+    const { config } = await rendering({ ...accidentalKeys, ...env });
+    const csp = (await config.headers())
+      .flatMap(entry => entry.headers)
+      .find(header => header.key === 'Content-Security-Policy')?.value;
+    assert.equal(csp?.includes('upgrade-insecure-requests'), expected);
+  }
   assert.equal(normalPage.config.env.NEXT_PUBLIC_KK_STAGING, 'false');
   assert.ok(normalPage.config.images.remotePatterns.length > 0);
   for (const filename of [

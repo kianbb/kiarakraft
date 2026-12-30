@@ -6,6 +6,10 @@ const isStaging =
   process.env.KK_DEPLOYMENT_MODE === 'staging' ||
   process.env.VERCEL_ENV === 'preview';
 const sentryAllowed = !isStaging && process.env.KK_ISOLATED !== '1';
+// Safari applies upgrade-insecure-requests to http://127.0.0.1 as well and then
+// blocks every stylesheet. Only the isolated local setup leaves it out.
+const isLocalOnly = process.env.KK_ISOLATED === '1' && !process.env.VERCEL;
+const upgradeRequests = isLocalOnly ? '' : ' upgrade-insecure-requests;';
 const browserDsn = sentryAllowed ? process.env.NEXT_PUBLIC_SENTRY_DSN : '';
 
 let sentryOrigin = '';
@@ -34,7 +38,7 @@ const makeCsp = () => {
   const PICSUM = 'https://picsum.photos';
 
   if (isStaging)
-    return "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests;";
+    return `default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self';${upgradeRequests}`;
 
   const policy = `
     default-src 'self';
@@ -47,8 +51,7 @@ const makeCsp = () => {
     worker-src 'self';
     frame-ancestors 'self';
     base-uri 'self';
-    form-action 'self';
-    upgrade-insecure-requests;
+    form-action 'self';${upgradeRequests}
   `;
   return policy.replace(/\s{2,}/g, ' ').trim();
 };
