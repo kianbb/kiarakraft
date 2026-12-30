@@ -1,9 +1,12 @@
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import * as imageInput from '../lib/product-image-input';
-import { isStagingDeployment } from '../lib/deployment-policy';
+import * as deploymentPolicy from '../lib/deployment-policy';
+import type { UploadApiOptions } from 'cloudinary';
 import { loadRoute } from './helpers/load-route';
 
 const { ProductImageInputError, readImageMultipart, readProductImage } =
@@ -142,9 +145,10 @@ function entryPoints(
     preview?: boolean;
     signedIn?: boolean;
     owned?: boolean;
-    failProvider?: boolean;
     failAt?: number;
     rollback?: boolean;
+    failEncoding?: boolean;
+    failCleanup?: boolean;
     blockedRate?: boolean;
   } = {}
 ) {
@@ -153,36 +157,112 @@ function entryPoints(
     rateLimit: 0,
     persist: 0,
     revalidate: 0,
-    sent: [] as Buffer[],
+    sent: [] as { publicId: string; type: string; bytes: Buffer }[],
+    errors: [] as string[],
+    warnings: [] as string[],
     deleted: [] as string[],
   };
   const session = {
     user: { email: 'synthetic@example.invalid', role: 'SELLER' },
   };
   const context = { params: Promise.resolve({ id: 'product-test' }) };
-  const uploadResult = {
-    public_id: 'image-test',
-    secure_url: 'https://images.example.invalid/photo',
-    width: 4,
-    height: 4,
-    format: 'jpeg',
-    bytes: 413,
+  const stored = new Map<string, Buffer>();
+  const providerDetail = 'internal-provider-message';
+  const env = {
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: 'test',
+    CLOUDINARY_API_KEY: 'test',
+    CLOUDINARY_API_SECRET: 'test',
+    KK_DEPLOYMENT_MODE: options.staging ? 'staging' : undefined,
+    VERCEL_ENV: options.preview ? 'preview' : undefined,
   };
-  async function upload(buffer: Buffer) {
-    calls.sent.push(buffer);
-    if (options.failProvider || calls.sent.length === options.failAt)
-      throw new Error('internal-provider-message');
-    return {
-      ...uploadResult,
-      public_id:
-        calls.sent.length === 1
-          ? uploadResult.public_id
-          : 'asset-' + calls.sent.length,
-    };
-  }
+  const policy = {
+    isStagingDeployment: () => deploymentPolicy.isStagingDeployment(env),
+    assertProviderAllowed: () =>
+      deploymentPolicy.assertProviderAllowed('uploads', env),
+  };
+  const cloudinary = loadRoute<typeof import('../lib/cloudinary')>(
+    'lib/cloudinary.ts',
+    {
+      './deployment-policy': policy,
+      cloudinary: {
+        v2: {
+          config() {},
+          uploader: {
+            upload_stream(
+              optionsSent: UploadApiOptions,
+              callback: (error: unknown, result?: unknown) => void
+            ) {
+              const { public_id: publicId, type } = optionsSent;
+              assert.ok(
+                publicId && (type === 'authenticated' || type === 'upload')
+              );
+              assert.equal(optionsSent.overwrite, false);
+              assert.equal(optionsSent.resource_type, 'image');
+              assert.equal(optionsSent.transformation, undefined);
+              assert.equal(optionsSent.eager, undefined);
+              const sink = new PassThrough();
+              sink.on('data', (bytes: Buffer) => {
+                calls.sent.push({ publicId, type, bytes });
+                stored.set(type + ':' + publicId, bytes);
+                if (calls.sent.length === options.failAt) {
+                  callback(new Error(providerDetail));
+                  return;
+                }
+                void sharp(bytes)
+                  .metadata()
+                  .then(metadata =>
+                    callback(null, {
+                      public_id: publicId,
+                      type,
+                      secure_url: `https://images.example.invalid/${type}/${publicId}`,
+                      width: metadata.width,
+                      height: metadata.height,
+                      format: metadata.format,
+                      bytes: bytes.length,
+                    })
+                  );
+              });
+              return sink;
+            },
+            async destroy(publicId: string, { type }: { type: string }) {
+              const key = type + ':' + publicId;
+              calls.deleted.push(key);
+              if (options.failCleanup && type === 'authenticated')
+                throw new Error(providerDetail);
+              return { result: stored.delete(key) ? 'ok' : 'not found' };
+            },
+          },
+        },
+      },
+    },
+    { env }
+  );
+  const log = {
+    error(event: string) {
+      calls.errors.push(event);
+    },
+    warn(event: string) {
+      calls.warnings.push(event);
+    },
+  };
+  const publish = loadRoute<typeof import('../lib/product-image-publish')>(
+    'lib/product-image-publish.ts',
+    {
+      'node:crypto': { randomUUID },
+      sharp: options.failEncoding
+        ? () => {
+            throw new Error(providerDetail);
+          }
+        : sharp,
+      './cloudinary': cloudinary,
+      './log': { log },
+      './product-image-input': imageInput,
+    }
+  );
   const dependencies = {
     '@/lib/json-input': jsonInput,
-    '@/lib/log': { log: { error() {} } },
+    '@/lib/log': { log },
+    '@/lib/product-image-publish': publish,
     'next/server': {
       NextResponse: {
         json: (data: unknown, options?: { status: number }) =>
@@ -194,13 +274,7 @@ function entryPoints(
         calls.revalidate++;
       },
     },
-    '@/lib/deployment-policy': {
-      isStagingDeployment: () =>
-        isStagingDeployment({
-          KK_DEPLOYMENT_MODE: options.staging ? 'staging' : undefined,
-          VERCEL_ENV: options.preview ? 'preview' : undefined,
-        }),
-    },
+    '@/lib/deployment-policy': policy,
     '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
       async auth() {
@@ -238,33 +312,7 @@ function entryPoints(
         return db.$transaction(write);
       },
     },
-    '@/lib/cloudinary': {
-      UPLOAD_FOLDER: 'kiarakraft',
-      uploadImageToCloudinary: upload,
-      deleteImageFromCloudinary: async (id: string) => {
-        calls.deleted.push(id);
-        if (options.rollback && id === 'image-test')
-          throw new Error('synthetic cleanup failure');
-        return true;
-      },
-      cloudinary: {
-        uploader: {
-          upload_stream(
-            _options: unknown,
-            callback: (error: unknown, result?: typeof uploadResult) => void
-          ) {
-            return {
-              end: (bytes: Buffer) => {
-                void upload(bytes).then(
-                  value => callback(null, value),
-                  error => callback(error)
-                );
-              },
-            };
-          },
-        },
-      },
-    },
+    '@/lib/cloudinary': cloudinary,
     '@/lib/prisma': {
       prisma: {
         async $transaction(operation: (tx: unknown) => Promise<unknown>) {
@@ -304,13 +352,7 @@ function entryPoints(
   const create = loadRoute<{ POST(request: Request): Promise<Response> }>(
     'app/api/upload/image/route.ts',
     dependencies,
-    {
-      env: {
-        NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: 'test',
-        CLOUDINARY_API_KEY: 'test',
-        CLOUDINARY_API_SECRET: 'test',
-      },
-    }
+    { env }
   );
   const batch = loadRoute<{
     POST(request: Request, routeContext: typeof context): Promise<Response>;
@@ -327,6 +369,7 @@ function entryPoints(
   };
   return {
     calls,
+    stored,
     create: create.POST,
     batch: (request: Request) => batch.POST(request, context),
     edit: edit.uploadProductImage,
@@ -357,6 +400,8 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
       persist: 0,
       revalidate: 0,
       sent: [],
+      errors: [],
+      warnings: [],
       deleted: [],
     });
   }
@@ -409,48 +454,175 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
 
   const created = await entry.create(request(multipart('file', [jpeg])));
   assert.equal(created.status, 200);
+  const [original, publicCopy] = entry.calls.sent;
+  assert.equal(original.type, 'authenticated');
+  assert.equal(publicCopy.type, 'upload');
+  assert.equal(original.publicId, publicCopy.publicId);
+  assert.deepEqual(original.bytes, Buffer.from(await jpeg.arrayBuffer()));
   assert.deepEqual(await created.json(), {
     success: true,
-    url: 'https://images.example.invalid/photo',
-    publicId: 'image-test',
+    url: `https://images.example.invalid/upload/${publicCopy.publicId}`,
+    publicId: publicCopy.publicId,
     width: 4,
     height: 4,
     format: 'jpeg',
-    size: 413,
+    size: publicCopy.bytes.length,
   });
   const batchResult = await entry.batch(
     request(multipart('files', [jpeg, jpeg]))
   );
   assert.equal(batchResult.status, 200);
-  assert.equal((await batchResult.json()).images.length, 2);
-  assert.equal((await entry.edit(entry.editBody(jpeg))).success, true);
-  assert.deepEqual(
-    entry.calls.sent,
-    Array<Buffer>(4).fill(Buffer.from(await jpeg.arrayBuffer()))
+  const { images } = await batchResult.json();
+  assert.equal(images.length, 2);
+  assert.ok(
+    images.every((item: { url: string }) => item.url.includes('/upload/'))
   );
+  const edited = await entry.edit(entry.editBody(jpeg));
+  assert.ok(edited.success);
   assert.equal(entry.calls.persist, 3);
   assert.equal(entry.calls.revalidate, 2);
-
+  assert.equal(entry.calls.sent.length, 8);
+  assert.equal(entry.stored.size, 8);
   assert.deepEqual(entry.calls.deleted, []);
-  const partial = entryPoints({ failAt: 2 });
-  assert.equal(
-    (await partial.batch(request(multipart('files', [jpeg, jpeg])))).status,
-    500
+
+  for (const options of [
+    { failEncoding: true },
+    { failAt: 1 },
+    { failAt: 2 },
+  ]) {
+    const failed = entryPoints(options);
+    const response = await failed.create(request(multipart('file', [jpeg])));
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      error: 'Upload failed. Please try again.',
+    });
+    assert.equal(failed.stored.size, 0);
+    assert.equal(failed.calls.deleted.length, options.failAt ?? 0);
+  }
+  const partial = entryPoints({ failAt: 4 });
+  const failedBatch = await partial.batch(
+    request(multipart('files', [jpeg, jpeg]))
   );
-  assert.deepEqual(partial.calls.deleted, ['image-test']);
+  assert.equal(failedBatch.status, 500);
+  assert.deepEqual(await failedBatch.json(), { error: 'Upload failed' });
+  assert.equal(partial.calls.deleted.length, 4);
   assert.equal(partial.calls.persist, 0);
+  assert.equal(partial.stored.size, 0);
+
   const rolledBack = entryPoints({ rollback: true });
   assert.equal(
     (await rolledBack.batch(request(multipart('files', [jpeg, jpeg])))).status,
     500
   );
-  assert.deepEqual(rolledBack.calls.deleted, ['image-test', 'asset-2']);
-  const failed = entryPoints({ failProvider: true });
-  assert.equal(
-    (await failed.edit(failed.editBody(jpeg))).error,
-    'Upload failed'
+  assert.equal(rolledBack.calls.deleted.length, 4);
+  assert.equal(rolledBack.stored.size, 0);
+
+  const failedEdit = entryPoints({ rollback: true });
+  assert.deepEqual(
+    { ...(await failedEdit.edit(failedEdit.editBody(jpeg))) },
+    {
+      success: false,
+      error: 'Upload failed',
+    }
   );
-  assert.equal(failed.calls.persist, 0);
+  assert.equal(failedEdit.calls.deleted.length, 2);
+  assert.equal(failedEdit.stored.size, 0);
+
+  const failedCleanup = entryPoints({ failAt: 2, failCleanup: true });
+  const response = await failedCleanup.create(
+    request(multipart('file', [jpeg]))
+  );
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), {
+    error: 'Upload failed. Please try again.',
+  });
+  assert.equal(failedCleanup.calls.deleted.length, 2);
+  assert.equal(failedCleanup.stored.size, 1);
+  assert.deepEqual(failedCleanup.calls.errors, [
+    'product_image_upload_cleanup_failed',
+    'product_image_upload_failed',
+  ]);
+}
+
+async function checkPublicCopies() {
+  const blue = await sharp({
+    create: { width: 1500, height: 1500, channels: 3, background: 'blue' },
+  })
+    .png()
+    .toBuffer();
+  const withMetadata = await sharp({
+    create: { width: 3000, height: 1500, channels: 3, background: 'red' },
+  })
+    .composite([{ input: blue, left: 1500, top: 0 }])
+    .jpeg()
+    .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '12/1 30/1 0/1' } })
+    .withMetadata({ orientation: 6 })
+    .withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/">fixture</x:xmpmeta>')
+    .toBuffer();
+  const comment = Buffer.from('synthetic JPEG comment');
+  const iptc = Buffer.concat([
+    Buffer.from('Photoshop 3.0\0' + '8BIM'),
+    Buffer.from([4, 4, 0, 0, 0, 0, 0, 9]),
+    Buffer.from([0x1c, 2, 5, 0, 4, 116, 101, 115, 116, 0]),
+  ]);
+  const original = Buffer.concat([
+    withMetadata.subarray(0, 2),
+    Buffer.from([0xff, 0xfe, 0, comment.length + 2]),
+    comment,
+    Buffer.from([0xff, 0xed, 0, iptc.length + 2]),
+    iptc,
+    withMetadata.subarray(2),
+  ]);
+  const originalMetadata = await sharp(original).metadata();
+  assert.equal(originalMetadata.orientation, 6);
+  // The EXIF GPS IFD pointer (0x8825), written little-endian.
+  assert.ok(originalMetadata.exif?.includes(Buffer.from([0x25, 0x88, 4, 0])));
+  assert.ok(originalMetadata.xmp);
+  assert.ok(originalMetadata.icc);
+  assert.ok(originalMetadata.iptc);
+
+  const entry = entryPoints();
+  const response = await entry.create(
+    request(multipart('file', [image(original, jpegType)]))
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(entry.calls.sent[0].bytes, original);
+  const publicBytes = entry.calls.sent[1].bytes;
+  const metadata = await sharp(publicBytes).metadata();
+  assert.equal(metadata.width, 1200);
+  assert.equal(metadata.height, 2400);
+  assert.equal(metadata.space, 'srgb');
+  for (const field of ['orientation', 'exif', 'icc', 'iptc', 'xmp'] as const)
+    assert.equal(metadata[field], undefined);
+  assert.equal(publicBytes.includes(comment), false);
+  const { data, info } = await sharp(publicBytes)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.ok(data[0] > 240 && data[2] < 15);
+  const bottom = data.length - info.channels;
+  assert.ok(data[bottom] < 15 && data[bottom + 2] > 240);
+
+  const fixture = sharp(Buffer.from([255, 0, 0, 0, 255, 0, 0, 127]), {
+    raw: { width: 2, height: 1, channels: 4 },
+  });
+  for (const format of ['png', 'webp'] as const) {
+    const small = await fixture.clone().toFormat(format).toBuffer();
+    const result = await entry.create(
+      request(multipart('file', [image(small, `image/${format}`)]))
+    );
+    assert.equal(result.status, 200);
+    const [originalUpload, publicUpload] = entry.calls.sent.slice(-2);
+    assert.deepEqual(originalUpload.bytes, small);
+    const copy = sharp(publicUpload.bytes);
+    const metadata = await copy.metadata();
+    assert.equal(metadata.format, format);
+    assert.equal(metadata.width, 2);
+    assert.equal(metadata.height, 1);
+    assert.equal(metadata.hasAlpha, true);
+    const pixels = await copy.raw().toBuffer();
+    assert.equal(pixels[3], 0);
+    assert.equal(pixels[7], 127);
+  }
 }
 
 async function main() {
@@ -528,6 +700,7 @@ async function main() {
     inputStatus(400)
   );
 
+  await checkPublicCopies();
   await checkMultipart(image(jpeg, jpegType));
   await checkEntryPoints(image(jpeg, jpegType), image(png, jpegType));
   console.log(

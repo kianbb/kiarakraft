@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { cloudinary, UPLOAD_FOLDER, type UploadResult } from '@/lib/cloudinary';
 import { validateCSRF } from '@/lib/csrf';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
 import { isStagingDeployment } from '@/lib/deployment-policy';
@@ -8,8 +7,8 @@ import { log } from '@/lib/log';
 import {
   ProductImageInputError,
   readImageMultipart,
-  readProductImage,
 } from '@/lib/product-image-input';
+import { publishProductImages } from '@/lib/product-image-publish';
 
 export const runtime = 'nodejs';
 
@@ -49,49 +48,17 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
         { status: 400 }
       );
     }
-    const buffer = await readProductImage(files[0]);
-
-    // Upload to Cloudinary
-    const uploadResult = await new Promise<UploadResult>((resolve, reject) => {
-      cloudinary.uploader
-        .upload_stream(
-          {
-            folder: UPLOAD_FOLDER,
-            resource_type: 'image',
-            transformation: [
-              { quality: 'auto:good' },
-              { fetch_format: 'auto' },
-            ],
-          },
-          (error, result) => {
-            if (error) {
-              reject(error);
-            } else if (result) {
-              resolve({
-                public_id: result.public_id,
-                secure_url: result.secure_url,
-                width: result.width,
-                height: result.height,
-                format: result.format,
-                bytes: result.bytes,
-              });
-            } else {
-              reject(new Error('Upload result is undefined'));
-            }
-          }
-        )
-        .end(buffer);
-    });
-
-    return NextResponse.json({
-      success: true,
-      url: uploadResult.secure_url,
-      publicId: uploadResult.public_id,
-      width: uploadResult.width,
-      height: uploadResult.height,
-      format: uploadResult.format,
-      size: uploadResult.bytes,
-    });
+    return await publishProductImages(files, ([image]) =>
+      NextResponse.json({
+        success: true,
+        url: image.secure_url,
+        publicId: image.public_id,
+        width: image.width,
+        height: image.height,
+        format: image.format,
+        size: image.bytes,
+      })
+    );
   } catch (error) {
     if (error instanceof ProductImageInputError) {
       return NextResponse.json(

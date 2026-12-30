@@ -3,14 +3,13 @@
 import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { uploadImageToCloudinary, UPLOAD_FOLDER } from '@/lib/cloudinary';
+import { UPLOAD_FOLDER } from '@/lib/cloudinary';
 import { removeListingImage } from '@/lib/product-image-delete';
 import { revalidateTag } from 'next/cache';
 import { isStagingDeployment } from '@/lib/deployment-policy';
-import {
-  ProductImageInputError,
-  readProductImage,
-} from '@/lib/product-image-input';
+import { ProductImageInputError } from '@/lib/product-image-input';
+import { publishProductImages } from '@/lib/product-image-publish';
+import { log } from '@/lib/log';
 
 export async function uploadProductImage(formData: FormData) {
   if (isStagingDeployment()) {
@@ -31,6 +30,7 @@ export async function uploadProductImage(formData: FormData) {
     if (!user || user.role !== 'SELLER' || !user.sellerProfile) {
       return { success: false, error: 'Seller profile required' };
     }
+    const sellerId = user.sellerProfile.id;
 
     const files = formData.getAll('file');
     const productIds = formData.getAll('productId');
@@ -48,7 +48,7 @@ export async function uploadProductImage(formData: FormData) {
     const product = await prisma.product.findFirst({
       where: {
         id: productId,
-        sellerId: user.sellerProfile.id,
+        sellerId,
       },
     });
 
@@ -56,43 +56,33 @@ export async function uploadProductImage(formData: FormData) {
       return { success: false, error: 'Product not found or access denied' };
     }
 
-    const buffer = await readProductImage(files[0]);
-
-    // Upload to Cloudinary
-    const uploadResult = await uploadImageToCloudinary(buffer, {
-      folder: `${UPLOAD_FOLDER}/products/${productId}`,
-      width: 800,
-      height: 800,
-      crop: 'limit',
-    });
-
-    const listingImage = await withImageRevision(
-      prisma,
-      productId,
-      user.sellerProfile!.id,
-      async tx => {
-        // Get current max sort order
-        const maxSortOrder = await tx.listingImage.findFirst({
-          where: { productId },
-          orderBy: { sortOrder: 'desc' },
-          select: { sortOrder: true },
-        });
-
-        // Save image record to database
-        return tx.listingImage.create({
-          data: {
-            productId,
-            url: uploadResult.secure_url,
-            alt: `${product.title} image`,
-            sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
-          },
-        });
-      }
+    const listingImage = await publishProductImages(
+      files,
+      ([image]) =>
+        withImageRevision(prisma, productId, sellerId, async tx => {
+          const maxSortOrder = await tx.listingImage.findFirst({
+            where: { productId },
+            orderBy: { sortOrder: 'desc' },
+            select: { sortOrder: true },
+          });
+          return tx.listingImage.create({
+            data: {
+              productId,
+              url: image.secure_url,
+              alt: `${product.title} image`,
+              sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
+            },
+          });
+        }),
+      `${UPLOAD_FOLDER}/products/${productId}`
     );
 
-    // Revalidate product cache
-    revalidateTag(`product-${productId}`, {});
-    revalidateTag('products', {});
+    try {
+      revalidateTag(`product-${productId}`, {});
+      revalidateTag('products', {});
+    } catch {
+      log.warn('product_image_cache_revalidation_failed');
+    }
 
     return {
       success: true,
@@ -107,7 +97,7 @@ export async function uploadProductImage(formData: FormData) {
     if (error instanceof ProductImageInputError) {
       return { success: false, error: error.message, status: error.status };
     }
-    console.error('Product image upload failed');
+    log.error('product_image_edit_upload_failed');
     return { success: false, error: 'Upload failed' };
   }
 }

@@ -21,7 +21,6 @@ import * as validation from '../lib/validation';
 import * as preflight from '../lib/orderPreflight';
 import * as payment from '../lib/paymentsPreflight';
 import * as productJobs from '../lib/jobs/product-enqueue';
-import { extractPublicIdFromUrl } from '../lib/cloudinary';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { loadRoute } from './helpers/load-route';
 
@@ -586,17 +585,34 @@ async function run() {
     );
 
     const deletedAssets: string[] = [];
+    const assets = new Set<string>();
+    const cloudinary = loadRoute<typeof import('../lib/cloudinary')>(
+      'lib/cloudinary.ts',
+      {
+        './deployment-policy': {
+          isStagingDeployment: () => false,
+          assertProviderAllowed() {},
+        },
+        cloudinary: {
+          v2: {
+            config() {},
+            uploader: {
+              async destroy(publicId: string, { type }: { type: string }) {
+                const key = type + ':' + publicId;
+                deletedAssets.push(key);
+                return { result: assets.delete(key) ? 'ok' : 'not found' };
+              },
+            },
+          },
+        },
+      }
+    );
     const imageDelete = loadRoute<typeof import('../lib/product-image-delete')>(
       'lib/product-image-delete.ts',
       {
         './jobs/product-enqueue': productJobs,
-        './cloudinary': {
-          extractPublicIdFromUrl,
-          async deleteImageFromCloudinary(url: string) {
-            deletedAssets.push(url);
-            return true;
-          },
-        },
+        './cloudinary': cloudinary,
+        './log': { log },
       }
     );
     const sellerDependencies = {
@@ -611,7 +627,8 @@ async function run() {
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/product-image-delete': imageDelete,
       '@/lib/product-image-input': {},
-      '@/lib/cloudinary': {},
+      '@/lib/product-image-publish': {},
+      '@/lib/cloudinary': cloudinary,
       'next/cache': { revalidateTag() {} },
     };
     const { deleteProductImage } = loadRoute<
@@ -632,8 +649,26 @@ async function run() {
       return response.json();
     };
 
-    for (const snapshot of ['wishlist', 'cart', 'order', 'none'] as const) {
-      const url = `https://res.cloudinary.com/synthetic/image/upload/${id}-${snapshot}.png`;
+    for (const snapshot of [
+      'wishlist',
+      'cart',
+      'order',
+      'shared',
+      'none',
+      'missing-original',
+      'legacy',
+    ] as const) {
+      const publicId =
+        snapshot === 'legacy'
+          ? `kiarakraft/products/${withdrawn}/legacy-photo`
+          : `kiarakraft/products/${withdrawn}/${randomUUID()}`;
+      const url = `https://res.cloudinary.com/synthetic/image/upload/v2/${publicId}.png`;
+      const publicCopy = 'upload:' + publicId;
+      const originalCopy = 'authenticated:' + publicId;
+      const hasOriginal =
+        snapshot !== 'legacy' && snapshot !== 'missing-original';
+      assets.add(publicCopy);
+      if (hasOriginal) assets.add(originalCopy);
       await update(withdrawn, { eligibilityStatus: 'APPROVED', stock: 4 });
       const cover = await prisma.listingImage.create({
         data: { productId: withdrawn, url, sortOrder: -100 },
@@ -646,7 +681,7 @@ async function run() {
         // The delivery version can change while the asset ID stays the same.
         await prisma.listingImage.update({
           where: { id: cover.id },
-          data: { url: url.replace('/upload/', '/upload/v2/') },
+          data: { url: url.replace('/v2/', '/v3/') },
         });
       }
       if (snapshot === 'cart' || snapshot === 'order') {
@@ -655,6 +690,16 @@ async function run() {
           200
         );
       }
+      const shared =
+        snapshot === 'shared'
+          ? await prisma.listingImage.create({
+              data: {
+                productId: sale,
+                url: url.replace('/v2/', '/v3/'),
+                sortOrder: 100,
+              },
+            })
+          : undefined;
       let savedOrderId: string | undefined;
       if (snapshot === 'order') {
         const result = await checkout();
@@ -666,15 +711,27 @@ async function run() {
           ? await deleteProductImage(cover.id, withdrawn)
           : await deleteGalleryCover(cover.id);
       assert.equal(result.success, true);
-      assert.equal(result.cloudDeleted, snapshot === 'none');
+      const shouldDelete =
+        snapshot === 'none' ||
+        snapshot === 'missing-original' ||
+        snapshot === 'legacy';
+      assert.equal(result.cloudDeleted, shouldDelete);
       assert.deepEqual(
         deletedAssets.splice(0),
-        snapshot === 'none' ? [url] : []
+        shouldDelete
+          ? snapshot === 'legacy'
+            ? [publicCopy]
+            : [publicCopy, originalCopy]
+          : []
       );
+      assert.equal(assets.has(publicCopy), !shouldDelete);
+      assert.equal(assets.has(originalCopy), hasOriginal && !shouldDelete);
       assert.equal(
         await prisma.listingImage.count({ where: { id: cover.id } }),
         0
       );
+      if (shared)
+        await prisma.listingImage.delete({ where: { id: shared.id } });
 
       if (snapshot === 'wishlist') {
         const entry = (await getUserWishlist()).find(

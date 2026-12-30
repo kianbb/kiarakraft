@@ -47,32 +47,6 @@ export interface UploadResult {
   bytes: number;
 }
 
-export const ALLOWED_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-];
-export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
-
-export function validateImageFile(file: File): {
-  valid: boolean;
-  error?: string;
-} {
-  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-    return {
-      valid: false,
-      error: 'Invalid file type. Only JPEG, PNG, and WebP are allowed.',
-    };
-  }
-
-  if (file.size > MAX_FILE_SIZE) {
-    return { valid: false, error: 'File size too large. Maximum 5MB allowed.' };
-  }
-
-  return { valid: true };
-}
-
 export async function uploadImageToCloudinary(
   buffer: Buffer,
   options: {
@@ -117,17 +91,22 @@ export async function uploadImageToCloudinary(
 // Try to derive Cloudinary public_id from a secure_url. This handles optional version segments.
 export function extractPublicIdFromUrl(url: string): string | null {
   try {
-    // Example: https://res.cloudinary.com/<cloud>/image/upload/v1699999999/kiarakraft/products/123/abcde123.webp
-    const uploadIdx = url.indexOf('/upload/');
-    if (uploadIdx === -1) return null;
-    let path = url.substring(uploadIdx + '/upload/'.length);
-    // Remove query string if any
-    const qIdx = path.indexOf('?');
-    if (qIdx !== -1) path = path.substring(0, qIdx);
+    const delivery = new URL(url);
+    const [, cloud, resource, type, ...segments] = delivery.pathname.split('/');
+    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    if (
+      delivery.origin !== 'https://res.cloudinary.com' ||
+      !cloud ||
+      (cloudName && cloud !== cloudName) ||
+      resource !== 'image' ||
+      type !== 'upload'
+    )
+      return null;
+    let path = segments.join('/');
     // Strip transformation segments if present (they appear before version or public id and contain commas and/or slashes without file extension)
     // Cloudinary transformation strings don't start with 'v' followed by digits. If path starts with 'v1234/' that's version, keep going.
     // If path starts with something like 'c_fill,w_800/...', drop until next '/'
-    if (/^[a-z_][^/]*\//.test(path) && !/^v\d+\//.test(path)) {
+    if (/^[a-z]+_[^/]*\//.test(path)) {
       path = path.substring(path.indexOf('/') + 1);
     }
     // Remove version if present
@@ -137,27 +116,24 @@ export function extractPublicIdFromUrl(url: string): string | null {
     // Remove file extension
     const lastDot = path.lastIndexOf('.');
     if (lastDot > -1) path = path.substring(0, lastDot);
-    return path;
+    return path || null;
   } catch {
     return null;
   }
 }
 
 export async function deleteImageFromCloudinary(
-  publicIdOrUrl: string
+  publicId: string,
+  type: 'upload' | 'authenticated' = 'upload'
 ): Promise<boolean> {
   try {
-    assertProviderAllowed('uploads');
-    const publicId = publicIdOrUrl.includes('/upload/')
-      ? (extractPublicIdFromUrl(publicIdOrUrl) ?? '')
-      : publicIdOrUrl;
-    if (!publicId) return false;
     const res = await cloudinary.uploader.destroy(publicId, {
+      resource_type: 'image',
+      type,
       invalidate: true,
     });
     return res?.result === 'ok' || res?.result === 'not found';
-  } catch (e) {
-    console.error('Cloudinary destroy error:', e);
+  } catch {
     return false;
   }
 }

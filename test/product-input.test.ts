@@ -189,7 +189,6 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     '@/lib/product-enhancement-openai': {
       enhanceProductBeforeApproval: provider,
     },
-    '@/lib/product-enhancement-noai': { enhanceProductWithoutAI: provider },
     '@/lib/cloudinary': { uploadImageToCloudinary: provider },
     '@/lib/rateLimit': {
       sellerProductRateLimit: {},
