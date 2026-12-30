@@ -12,7 +12,7 @@ import {
 for (const locale of locales) {
   const t = messages[locale];
   const pages = [
-    { name: 'home', route: '', heading: t.home.hero.title },
+    { name: 'home', route: '', heading: t.home.hero.heading },
     { name: 'explore', route: '/explore', heading: t.explore.title },
     {
       name: 'product',

@@ -1,12 +1,15 @@
 import { isStagingDeployment } from './deployment-policy';
 
-// Centralized, curated image fallbacks for categories and any other assets.
-// Prefer Cloudinary assets if you've uploaded them to the following paths.
-// If not available, we point to stable Unsplash images that match the category.
+export const CATEGORY_IMAGES = {
+  ceramics: '/categories/ceramics.webp',
+  textiles: '/categories/textiles.webp',
+  jewelry: '/categories/jewelry.webp',
+  woodwork: '/categories/woodwork.webp',
+  painting: '/categories/painting.webp',
+} as const;
 
-const publicCategoryImages: Record<string, string> = {
-  // These are public, version-pinned Cloudinary URLs to ensure cache-busting on deploys
-  // and to avoid relying on runtime env in static generation.
+// The archived Cloudinary scripts still use these as download URLs.
+const legacyCategoryImages: Record<string, string> = {
   ceramics:
     'https://res.cloudinary.com/dyakwocvr/image/upload/v1755722906/kiarakraft/categories/ceramics.png',
   textiles:
@@ -19,16 +22,12 @@ const publicCategoryImages: Record<string, string> = {
     'https://res.cloudinary.com/dyakwocvr/image/upload/v1755723044/kiarakraft/categories/painting.png',
 };
 
-// Staging uses bundled artwork; it never needs the production image account.
 export const CATEGORY_IMAGE_FALLBACKS: Record<string, string> =
   isStagingDeployment()
     ? Object.fromEntries(
-        Object.keys(publicCategoryImages).map(key => [
+        Object.keys(legacyCategoryImages).map(key => [
           key,
           '/kk-logo-original.png',
         ])
       )
-    : publicCategoryImages;
-export const HERO_IMAGE = isStagingDeployment()
-  ? '/kk-logo-original.png'
-  : 'https://images.unsplash.com/photo-1578662996442-48f60103fc96?w=1920&h=1080&fit=crop&q=80';
+    : legacyCategoryImages;

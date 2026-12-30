@@ -182,12 +182,6 @@ export default async function LocaleLayout({
           <>
             <link
               rel="preconnect"
-              href="https://images.unsplash.com"
-              crossOrigin="anonymous"
-            />
-            <link rel="dns-prefetch" href="https://images.unsplash.com" />
-            <link
-              rel="preconnect"
               href="https://res.cloudinary.com"
               crossOrigin="anonymous"
             />
@@ -207,18 +201,6 @@ export default async function LocaleLayout({
             src="https://plausible.io/js/script.js"
           ></script>
         ) : null}
-
-        {/* Only the public storefront preloads the external hero. */}
-        {!staging && (
-          <link
-            rel="preload"
-            href="https://images.unsplash.com/photo-1578662996442-48f60103fc96?w=1920&h=1080&fit=crop&q=80"
-            as="image"
-            imageSrcSet="https://images.unsplash.com/photo-1578662996442-48f60103fc96?w=1280&h=720&fit=crop&q=70 1280w, https://images.unsplash.com/photo-1578662996442-48f60103fc96?w=1920&h=1080&fit=crop&q=70 1920w"
-            imageSizes="100vw"
-            fetchPriority="high"
-          />
-        )}
       </head>
       <body className={fontClass}>
         <Providers messages={messages} locale={locale}>

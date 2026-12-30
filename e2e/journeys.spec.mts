@@ -16,6 +16,74 @@ import {
 for (const locale of locales) {
   const t = messages[locale];
 
+  test(`${locale} home loads the hero and all five category pictures`, async ({
+    page,
+    isMobile,
+  }) => {
+    const categories = [
+      'ceramics',
+      'textiles',
+      'jewelry',
+      'woodwork',
+      'painting',
+    ] as const;
+    for (const width of isMobile ? [360, 390] : [1280]) {
+      await page.setViewportSize({ width, height: isMobile ? 844 : 800 });
+      await openPage(page, locale);
+      const main = page.getByRole('main');
+      const hero = main.getByRole('img', { name: t.home.hero.imageAlt });
+      await expect(hero).toHaveAttribute('loading', 'eager');
+      await expect
+        .poll(() =>
+          hero.evaluate((image: HTMLImageElement) => image.naturalWidth)
+        )
+        .toBeGreaterThan(0);
+      await expect(
+        main.getByRole('link', {
+          name: t.navigation.sellOnKiaraKraft,
+          exact: true,
+        })
+      ).toHaveAttribute('href', `/${locale}/sell`);
+
+      const links = main
+        .getByRole('region', { name: t.home.featured.categories })
+        .getByRole('link');
+      await expect(links).toHaveCount(categories.length);
+      for (const [index, category] of categories.entries()) {
+        const link = links.nth(index);
+        await expect(link).toHaveAccessibleName(t.categories[category]);
+        await expect(link).toHaveAttribute(
+          'href',
+          `/${locale}/explore?category=${category}`
+        );
+        await link.scrollIntoViewIfNeeded();
+        const picture = link.locator('img');
+        await expect(picture).toHaveAttribute('loading', 'lazy');
+        await expect
+          .poll(() =>
+            picture.evaluate((image: HTMLImageElement) => {
+              if (!image.complete || !image.naturalWidth) return null;
+              const url = new URL(image.currentSrc);
+              if (url.origin !== location.origin) return null;
+              return url.searchParams.get('url') ?? url.pathname;
+            })
+          )
+          .toBe(`/categories/${category}.webp`);
+      }
+
+      const returnWindow = t.home.trust.returns.title.replace(
+        '{days, number}',
+        locale === 'fa' ? '۳۰' : '30'
+      );
+      await expect(main.getByText(returnWindow, { exact: true })).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true);
+    }
+  });
+
   test(`${locale} seller lists, operator publishes, buyer orders and operator fulfils`, async ({
     scenario,
   }) => {
@@ -304,9 +372,10 @@ for (const locale of locales) {
         await expect(
           buyer
             .getByRole('main')
-            .getByRole('heading', { name: t.home.hero.title, exact: true })
+            .getByRole('heading', { name: t.home.hero.heading, exact: true })
         ).toBeVisible();
         await buyer
+          .getByRole('main')
           .getByRole('link', { name: t.home.hero.cta, exact: true })
           .click();
         await expect(

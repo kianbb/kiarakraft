@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { ProductCard } from '@/components/products/ProductCard';
 import { Metadata } from 'next';
 import { searchProducts } from '@/lib/search';
-import { CATEGORY_IMAGE_FALLBACKS, HERO_IMAGE } from '@/lib/assets';
-import { publicProductWhere } from '@/lib/public-product';
+import { CATEGORY_IMAGES } from '@/lib/assets';
+import { RETURN_WINDOW_DAYS } from '@/lib/return-eligibility';
 import { prisma } from '@/lib/prisma';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import {
@@ -97,89 +97,6 @@ async function getFeaturedProducts(locale: string) {
   }
 }
 
-// Build category tiles with a representative image per category
-async function getCategoryTiles() {
-  // Safe fallbacks to avoid build-time DB dependency
-  const staticFallback = [
-    {
-      nameKey: 'ceramics',
-      slug: 'ceramics',
-      image: CATEGORY_IMAGE_FALLBACKS.ceramics,
-    },
-    {
-      nameKey: 'textiles',
-      slug: 'textiles',
-      image: CATEGORY_IMAGE_FALLBACKS.textiles,
-    },
-    {
-      nameKey: 'jewelry',
-      slug: 'jewelry',
-      image: CATEGORY_IMAGE_FALLBACKS.jewelry,
-    },
-    {
-      nameKey: 'woodwork',
-      slug: 'woodwork',
-      image: CATEGORY_IMAGE_FALLBACKS.woodwork,
-    },
-    {
-      nameKey: 'painting',
-      slug: 'painting',
-      image: CATEGORY_IMAGE_FALLBACKS.painting,
-    },
-  ] as const;
-
-  try {
-    // Fetch all categories (small fixed set)
-    const categories = await prisma.category.findMany({
-      select: { id: true, slug: true },
-    });
-
-    // For each category, pick the most recent approved product's first image
-    const tiles = await Promise.all(
-      categories.map(async c => {
-        const product = await prisma.product.findFirst({
-          where: {
-            ...publicProductWhere,
-            categoryId: c.id,
-            images: { some: {} },
-          },
-          orderBy: { createdAt: 'desc' },
-          select: {
-            images: {
-              select: { url: true },
-              orderBy: { sortOrder: 'asc' },
-              take: 1,
-            },
-          },
-        });
-        const fallbackBySlug: Record<string, string> =
-          CATEGORY_IMAGE_FALLBACKS as Record<string, string>;
-        return {
-          nameKey: c.slug,
-          slug: c.slug,
-          // Prefer the category hero image we generated (Cloudinary via CATEGORY_IMAGE_FALLBACKS).
-          // If not available for any reason, fall back to the most recent product image, then to logo.
-          image:
-            fallbackBySlug[c.slug] ||
-            product?.images?.[0]?.url ||
-            '/kk-logo-original.png',
-        };
-      })
-    );
-
-    // Preserve the desired display order
-    const order = ['ceramics', 'textiles', 'jewelry', 'woodwork', 'painting'];
-    return tiles.sort((a, b) => order.indexOf(a.slug) - order.indexOf(b.slug));
-  } catch {
-    // If DB is not reachable at build time, use fallbacks
-    return staticFallback as unknown as Array<{
-      nameKey: string;
-      slug: string;
-      image: string;
-    }>;
-  }
-}
-
 export default async function Home({
   params,
 }: {
@@ -187,141 +104,170 @@ export default async function Home({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  // Use explicit locale to avoid default-locale bleed during SSG/ISR
-  const t = await getTranslations({ locale, namespace: 'home' });
-  const tCategories = await getTranslations({
-    locale,
-    namespace: 'categories',
-  });
-  const featuredProducts = await getFeaturedProducts(locale);
-  const categoryTiles = await getCategoryTiles();
+  const [t, tCategories, tNav, featuredProducts] = await Promise.all([
+    getTranslations({ locale, namespace: 'home' }),
+    getTranslations({ locale, namespace: 'categories' }),
+    getTranslations({ locale, namespace: 'navigation' }),
+    getFeaturedProducts(locale),
+  ]);
+  const exploreHref = `/${locale}/explore`;
 
   return (
-    <div className="min-h-screen">
-      {/* SEO Structured Data */}
+    <>
       <OrganizationJsonLd locale={locale} />
       <WebSiteJsonLd locale={locale} />
       <BreadcrumbJsonLd
         items={[
           {
-            name: locale === 'fa' ? 'خانه' : 'Home',
+            name: tNav('home'),
             url: `https://www.kiarakraft.com/${locale}`,
             position: 1,
           },
         ]}
       />
 
-      <div>
-        {/* Hero Section */}
-        <section
-          className="relative bg-gradient-to-br from-background to-muted/30 py-20 overflow-hidden"
-          aria-labelledby="hero-title"
-        >
-          {/* Background Image */}
-          <div className="absolute inset-0 -z-10">
-            <Image
-              src={HERO_IMAGE}
-              alt=""
-              fill
-              className="object-cover opacity-5"
-              priority
-              fetchPriority="high"
-              sizes="100vw"
-              quality={70}
-            />
-          </div>
-
-          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <h1
-              id="hero-title"
-              className="text-4xl md:text-6xl font-bold text-foreground mb-6"
-            >
-              {t('hero.title')}
+      <section className="bg-muted" aria-labelledby="hero-title">
+        <div className="mx-auto grid max-w-page lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:gap-10 lg:ps-gutter">
+          <div className="px-gutter pt-7 pb-9 lg:col-start-1 lg:row-start-1 lg:px-0 lg:py-16">
+            <h1 id="hero-title" className="text-display font-extrabold">
+              {t('hero.heading')}
             </h1>
-            <p className="text-xl md:text-2xl text-muted-foreground mb-6">
-              {t('hero.subtitle')}
+            <p className="mt-3.5 mb-7 max-w-[32em] text-intro text-muted-foreground">
+              {t('hero.tagline')}
             </p>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto mb-8">
-              {t('hero.description')}
-            </p>
-            <Button asChild size="lg" className="px-8 py-3 text-lg">
-              <Link href={`/${locale}/explore`} prefetch={false}>
-                {t('hero.cta')}
-              </Link>
-            </Button>
-          </div>
-        </section>
-
-        {/* Featured Categories */}
-        <section className="py-16 bg-background">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h3 className="text-3xl font-bold text-center mb-12">
-              {t('featured.categories')}
-            </h3>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-6">
-              {categoryTiles.map(category => (
-                <Link
-                  key={category.slug}
-                  href={`/${locale}/explore?category=${category.slug}`}
-                  prefetch={false}
-                  className="group"
-                >
-                  <div className="p-6 bg-card border border-border rounded-lg hover:shadow-md transition-all duration-200 text-center group-hover:-translate-y-1">
-                    <div className="relative w-16 h-16 mx-auto mb-4 rounded-full overflow-hidden group-hover:scale-105 transition-transform">
-                      <Image
-                        src={category.image}
-                        alt={tCategories(category.nameKey)}
-                        fill
-                        className="object-cover"
-                        sizes="64px"
-                        quality={80}
-                      />
-                    </div>
-                    <p className="font-medium text-foreground">
-                      {tCategories(category.nameKey)}
-                    </p>
-                  </div>
+            <div className="flex flex-wrap gap-3">
+              <Button asChild className="min-h-[46px] px-5.5">
+                <Link href={exploreHref} prefetch={false}>
+                  {t('hero.cta')}
                 </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Featured Products */}
-        <section className="py-16 bg-muted/30">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h3 className="text-3xl font-bold text-center mb-12">
-              {t('featured.products')}
-            </h3>
-            {featuredProducts.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {featuredProducts.map(product => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-12">
-                <p className="text-muted-foreground mb-4">
-                  {t('noFeaturedProducts') ||
-                    'No featured products available at the moment.'}
-                </p>
-                <Button asChild variant="outline">
-                  <Link href={`/${locale}/explore`} prefetch={false}>
-                    {t('viewAllProducts')}
-                  </Link>
-                </Button>
-              </div>
-            )}
-            <div className="text-center mt-12">
-              <Button asChild variant="outline" size="lg">
-                <Link href={`/${locale}/explore`} prefetch={false}>
-                  {t('viewAllProducts')}
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                className="min-h-[46px] border-primary px-5.5 text-primary hover:text-primary-hover"
+              >
+                <Link href={`/${locale}/sell`} prefetch={false}>
+                  {tNav('sellOnKiaraKraft')}
                 </Link>
               </Button>
             </div>
           </div>
-        </section>
-      </div>
-    </div>
+          <div className="relative row-start-1 h-[300px] lg:col-start-2 lg:h-full lg:min-h-[480px]">
+            <Image
+              src={CATEGORY_IMAGES.ceramics}
+              alt={t('hero.imageAlt')}
+              fill
+              className="object-cover object-[50%_45%]"
+              sizes="(min-width: 77.5rem) 561px, (min-width: 64rem) calc(47.5vw - 28.5px), 100vw"
+              loading="eager"
+              fetchPriority="high"
+              quality={85}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section
+        className="mx-auto max-w-page px-gutter py-10 lg:py-14"
+        aria-labelledby="category-title"
+      >
+        <h2
+          id="category-title"
+          className="mb-4 text-section font-extrabold lg:mb-5"
+        >
+          {t('featured.categories')}
+        </h2>
+        <ul
+          role="list"
+          className="-mx-gutter grid snap-x snap-proximity auto-cols-[38%] grid-flow-col gap-3 overflow-x-auto scroll-px-gutter px-gutter py-1.5 lg:mx-0 lg:snap-none lg:grid-flow-row lg:grid-cols-5 lg:gap-4.5 lg:overflow-visible lg:px-0"
+        >
+          {Object.entries(CATEGORY_IMAGES).map(([slug, image]) => (
+            <li key={slug} className="min-w-0 snap-start">
+              <Link
+                href={`${exploreHref}?category=${slug}`}
+                prefetch={false}
+                className="group block rounded-panel text-center font-bold"
+              >
+                <div className="relative aspect-square overflow-hidden rounded-panel bg-muted">
+                  <Image
+                    src={image}
+                    alt=""
+                    fill
+                    className="object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
+                    sizes="(min-width: 77.5rem) 226px, (min-width: 64rem) calc(20vw - 22.4px), calc(38vw - 15.2px)"
+                    quality={85}
+                  />
+                </div>
+                <span className="block pt-2.5 group-hover:text-primary">
+                  {tCategories(slug)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section
+        className="bg-muted py-10 lg:py-14"
+        aria-labelledby="featured-title"
+      >
+        <div className="mx-auto max-w-page px-gutter">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 lg:mb-6">
+            <h2 id="featured-title" className="text-section font-extrabold">
+              {t('featured.products')}
+            </h2>
+            <Link
+              href={exploreHref}
+              prefetch={false}
+              className="inline-flex min-h-control items-center rounded-sm text-caption font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+            >
+              {t('viewAllProducts')}
+            </Link>
+          </div>
+          {featuredProducts.length > 0 ? (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5.5">
+              {featuredProducts.map(product => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  compact
+                  sizes="(min-width: 77.5rem) 282px, (min-width: 64rem) calc(25vw - 28.5px), calc(50vw - 28px)"
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-panel border bg-card px-4 py-10 text-center text-muted-foreground">
+              {t('noFeaturedProducts')}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <ul
+        role="list"
+        className="mx-auto grid max-w-page gap-5 px-gutter py-10 lg:grid-cols-3 lg:gap-7 lg:py-14"
+      >
+        <li className="border-t-[3px] border-gold pt-3.5">
+          <strong className="text-intro">{t('trust.maker.title')}</strong>
+          <p className="mt-0.5 text-muted-foreground">
+            {t('trust.maker.detail')}
+          </p>
+        </li>
+        <li className="border-t-[3px] border-gold pt-3.5">
+          <strong className="text-intro">{t('trust.shipping.title')}</strong>
+          <p className="mt-0.5 text-muted-foreground">
+            {t('trust.shipping.detail')}
+          </p>
+        </li>
+        <li className="border-t-[3px] border-gold pt-3.5">
+          <strong className="text-intro">
+            {t('trust.returns.title', { days: RETURN_WINDOW_DAYS })}
+          </strong>
+          <p className="mt-0.5 text-muted-foreground">
+            {t('trust.returns.detail')}
+          </p>
+        </li>
+      </ul>
+    </>
   );
 }

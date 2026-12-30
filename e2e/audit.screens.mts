@@ -42,7 +42,7 @@ for (const locale of locales) {
   }, testInfo) => {
     const storefront = await scenario.newPage();
     for (const [name, route, heading] of [
-      ['home', '', t.home.hero.title],
+      ['home', '', t.home.hero.heading],
       ['explore', '/explore', t.explore.title],
       [
         'product',
