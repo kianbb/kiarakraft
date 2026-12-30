@@ -10,9 +10,11 @@ export function EmptyState({
 }) {
   return (
     <Card className="flex flex-col items-center gap-2 p-6 text-center sm:p-8">
-      <Inbox aria-hidden="true" className="size-6 text-ink-soft" />
+      <Inbox aria-hidden="true" className="size-6 text-muted-foreground" />
       <p className="text-intro font-semibold">{title}</p>
-      <p className="max-w-sm text-reading text-ink-soft">{description}</p>
+      <p className="max-w-sm text-reading text-muted-foreground">
+        {description}
+      </p>
     </Card>
   );
 }

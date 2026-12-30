@@ -31,7 +31,7 @@ export default async function DesignLayout({
   setRequestLocale(locale);
   const [{ common }, t] = await Promise.all([
     getMessages({ locale }),
-    getTranslations({ locale, namespace: 'designPreview' }),
+    getTranslations({ locale, namespace: 'navigation' }),
   ]);
   const persian = locale === 'fa';
 
@@ -40,20 +40,19 @@ export default async function DesignLayout({
       lang={locale}
       dir={persian ? 'rtl' : 'ltr'}
       className={`${vazirmatn.variable} ${inter.variable}`}
-      data-design=""
     >
       <body
-        className={`${persian ? vazirmatn.className : inter.className} bg-paper text-reading text-ink`}
+        className={`${persian ? vazirmatn.className : inter.className} bg-background text-reading text-foreground`}
       >
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:start-gutter focus:top-3 focus:z-10 focus:rounded-control focus:bg-porcelain focus:px-4 focus:py-2 focus:text-ink"
+          className="sr-only focus:not-sr-only focus:absolute focus:start-gutter focus:top-3 focus:z-10 focus:rounded-control focus:bg-background focus:px-4 focus:py-2 focus:text-foreground"
         >
           {common.skipToContent}
         </a>
-        <header className="border-b border-seam">
-          <div className="mx-auto max-w-page px-gutter py-5 sm:px-10">
-            <span className="border-s-2 border-turquoise ps-3 text-intro font-bold">
+        <header className="border-b border-border">
+          <div className="mx-auto max-w-page px-gutter py-5">
+            <span className="border-s-2 border-primary ps-3 text-intro font-bold">
               {t('brand')}
             </span>
           </div>
@@ -62,7 +61,7 @@ export default async function DesignLayout({
           <main
             id="main-content"
             tabIndex={-1}
-            className="mx-auto max-w-page px-gutter pt-7 pb-section sm:px-10 sm:pt-12"
+            className="mx-auto max-w-page px-gutter pt-7 pb-12 sm:pt-12"
           >
             {children}
           </main>

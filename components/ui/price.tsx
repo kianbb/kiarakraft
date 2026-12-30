@@ -63,13 +63,10 @@ export function Price({
   }
 
   return (
-    <span
-      className={`${className} ${isRTL ? 'font-vazir' : ''}`}
-      dir={isRTL ? 'rtl' : 'ltr'}
-    >
+    <span className={className} dir={isRTL ? 'rtl' : 'ltr'}>
       {formatted} {currency}
       {conversions.length > 0 && (
-        <span className="ms-1 text-sm text-muted-foreground design:text-caption">
+        <span className="ms-1 text-caption text-muted-foreground">
           ({conversions.join(' • ')})
         </span>
       )}

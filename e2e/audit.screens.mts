@@ -38,6 +38,7 @@ for (const locale of locales) {
   const t = messages[locale];
   test(`${locale} full-page audit screenshots`, async ({
     scenario,
+    isMobile,
   }, testInfo) => {
     const storefront = await scenario.newPage();
     for (const [name, route, heading] of [
@@ -58,6 +59,42 @@ for (const locale of locales) {
           .getByRole('heading', { name: heading, exact: true })
       ).toBeVisible();
       await capture(storefront, testInfo, locale, name);
+
+      if (name === 'home') {
+        const nav = storefront.getByRole('navigation', {
+          name: t.navigation.mainNavigation,
+        });
+        await expect(nav.getByRole('searchbox')).toBeVisible();
+        await expect(
+          nav.getByRole('link', { name: t.navigation.brand })
+        ).toBeVisible();
+        await expect(storefront.getByRole('contentinfo')).toContainText(
+          t.footer.address
+        );
+        expect(
+          await storefront.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth
+          )
+        ).toBe(true);
+
+        if (isMobile) {
+          const menu = nav.getByRole('button', {
+            name: t.navigation.toggleMenu,
+          });
+          await menu.click();
+          await expect(menu).toHaveAttribute('aria-expanded', 'true');
+          await expect(
+            nav.getByRole('link', { name: t.navigation.login })
+          ).toBeVisible();
+          await expect(
+            nav.getByRole('link', { name: t.navigation.sellOnKiaraKraft })
+          ).toBeVisible();
+          await capture(storefront, testInfo, locale, 'home-menu');
+          await menu.press('Escape');
+          await expect(menu).toHaveAttribute('aria-expanded', 'false');
+          await expect(menu).toBeFocused();
+        }
+      }
     }
 
     await fillSeededCart(storefront, scenario, locale);
@@ -89,45 +126,44 @@ for (const locale of locales) {
     await capture(operator, testInfo, locale, 'admin-moderation');
   });
 
-  test(`${locale} design preview screenshots`, async ({ page }, testInfo) => {
-    const design = t.designPreview;
-    for (const [name, route, heading] of [
-      ['design-product', 'design/product', design.bowl.title],
-      ['design-home', 'design/home', design.home.title],
-      ['design-seller', 'design/seller', design.seller.title],
-      ['design-components', 'components', design.components.title],
-    ]) {
-      const response = await page.goto(`/${locale}/dev/${route}`);
-      expect(response?.status()).toBe(200);
-      await expect(page.locator('html')).toHaveAttribute('lang', locale);
-      await expect(page.locator('html')).toHaveAttribute(
-        'dir',
-        locale === 'fa' ? 'rtl' : 'ltr'
-      );
-      await expect(
-        page.getByRole('heading', { level: 1, name: heading, exact: true })
-      ).toBeVisible();
-      await capture(page, testInfo, locale, name);
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth
-        )
-      ).toBe(true);
-      expect(
-        await page.evaluate(() =>
-          [...document.images].every(image => image.naturalWidth > 0)
-        )
-      ).toBe(true);
-    }
+  test(`${locale} components gallery screenshot`, async ({
+    page,
+  }, testInfo) => {
+    const components = t.components;
+    const response = await page.goto(`/${locale}/dev/components`);
+    expect(response?.status()).toBe(200);
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await expect(page.locator('html')).toHaveAttribute(
+      'dir',
+      locale === 'fa' ? 'rtl' : 'ltr'
+    );
+    await expect(
+      page.getByRole('heading', {
+        level: 1,
+        name: components.title,
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(
+      page.getByText(locale === 'fa' ? '۴۸۵٬۰۰۰' : '485,000', {
+        exact: false,
+      })
+    ).toBeVisible();
+    await capture(page, testInfo, locale, 'design-components');
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth
+      )
+    ).toBe(true);
 
-    const region = page.getByRole('combobox', { name: design.product.region });
+    const region = page.getByRole('combobox', { name: components.region });
     await region.focus();
     await region.press('Space');
     await expect(page.getByRole('listbox')).toHaveAttribute(
       'dir',
       locale === 'fa' ? 'rtl' : 'ltr'
     );
-    await page.getByRole('option', { name: design.maker.location }).click();
-    await expect(region).toContainText(design.maker.location);
+    await page.getByRole('option', { name: components.firstRegion }).click();
+    await expect(region).toContainText(components.firstRegion);
   });
 }

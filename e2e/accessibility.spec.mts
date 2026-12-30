@@ -43,7 +43,7 @@ for (const locale of locales) {
           page
             .getByRole('navigation')
             .getByRole('link', { name: new RegExp(t.navigation.cart) })
-            .getByText('1', { exact: true })
+            .getByText(locale === 'fa' ? '۱' : '1', { exact: true })
         ).toBeVisible();
       }
       if (name === 'checkout') {
@@ -52,6 +52,15 @@ for (const locale of locales) {
         ).toBeVisible();
       }
       const scan = async (state: string) => {
+        // A colour measured halfway through a fade is not the page's colour.
+        await page.evaluate(() =>
+          Promise.allSettled(
+            document
+              .getAnimations()
+              .filter(animation => animation instanceof CSSTransition)
+              .map(transition => transition.finished)
+          )
+        );
         const { violations } = await new AxeBuilder({ page }).analyze();
         const blocking = violations.filter(
           rule => rule.impact === 'serious' || rule.impact === 'critical'

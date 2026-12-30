@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSession, signOut } from 'next-auth/react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { useLocale } from 'next-intl';
 import {
   Search,
   ShoppingCart,
@@ -19,395 +19,338 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
-import { useHydrated } from '@/lib/use-hydrated';
 
 export default function Navbar() {
   const { data: session } = useSession();
   const pathname = usePathname();
   const router = useRouter();
-  const isHydrated = useHydrated();
+  const locale = useLocale();
+  const t = useTranslations('navigation');
+  const format = useFormatter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
-  const [searchText, setSearchText] = useState('');
-  const locale = useLocale();
-  const t = useTranslations('navigation');
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const userMenuTrigger = useRef<HTMLButtonElement>(null);
 
-  // Fetch cart count when session/path changes and on custom events
+  // Cart mutations outside the header notify it through cart:updated.
   useEffect(() => {
-    if (!isHydrated) return;
+    let request: AbortController | undefined;
     const refresh = async () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
       try {
-        const res = await fetch('/api/cart', { cache: 'no-store' });
-        if (!res.ok) {
-          setCartCount(0);
-          return;
+        const res = await fetch('/api/cart', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const items: Array<{ quantity: number }> = res.ok
+          ? await res.json()
+          : [];
+        if (!controller.signal.aborted) {
+          setCartCount(
+            items.reduce((sum, item) => sum + (item.quantity || 0), 0)
+          );
         }
-        const items: Array<{ quantity: number }> = await res.json();
-        const total = items.reduce((sum, it) => sum + (it.quantity || 0), 0);
-        setCartCount(total);
       } catch {
-        setCartCount(0);
+        if (!controller.signal.aborted) setCartCount(0);
       }
     };
-    refresh();
 
-    const onUpdated = () => refresh();
-    const onFocus = () => refresh();
-    window.addEventListener('cart:updated', onUpdated as EventListener);
-    window.addEventListener('focus', onFocus);
+    void refresh();
+    window.addEventListener('cart:updated', refresh);
+    window.addEventListener('focus', refresh);
     return () => {
-      window.removeEventListener('cart:updated', onUpdated as EventListener);
-      window.removeEventListener('focus', onFocus);
+      request?.abort();
+      window.removeEventListener('cart:updated', refresh);
+      window.removeEventListener('focus', refresh);
     };
-  }, [isHydrated, session, pathname]);
+  }, [session, pathname]);
 
-  // Don't render until hydrated to prevent locale context issues
-  if (!isHydrated) {
-    return (
-      <nav
-        data-site-navbar
-        className="bg-background border-b border-border sticky top-0 z-50"
-        role="navigation"
-        aria-label="Main navigation"
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-                <span className="text-primary-foreground font-bold text-lg">
-                  K
-                </span>
-              </div>
-              <span className="text-xl font-bold text-foreground hidden sm:block">
-                Kiara Kraft
-              </span>
-            </div>
-          </div>
-        </div>
-      </nav>
-    );
-  }
-
-  const isRTL = locale === 'fa';
-
+  const home = `/${locale}`;
+  const explore = `${home}/explore`;
   const navigation = [
-    { name: t('home'), href: `/${locale}` },
-    { name: t('explore'), href: `/${locale}/explore` },
+    { name: t('home'), href: home },
+    { name: t('explore'), href: explore },
   ];
+  const closeMenu = () => setIsMenuOpen(false);
+  const closeUserMenu = () => setIsUserMenuOpen(false);
 
-  const submitSearch = () => {
-    if (!isHydrated) return;
-    const q = searchText.trim();
-    const url = q
-      ? `/${locale}/explore?q=${encodeURIComponent(q)}`
-      : `/${locale}/explore`;
-    router.push(url);
-    setIsMenuOpen(false);
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = String(
+      new FormData(event.currentTarget).get('q') ?? ''
+    ).trim();
+    router.push(query ? `${explore}?q=${encodeURIComponent(query)}` : explore);
+    closeMenu();
+    closeUserMenu();
   };
+
+  const authLinks = (
+    <>
+      <Button asChild variant="ghost" size="sm">
+        <Link href={`${home}/auth/login`} prefetch={false} onClick={closeMenu}>
+          {t('login')}
+        </Link>
+      </Button>
+      <Button asChild variant="outline" size="sm">
+        <Link
+          href={`${home}/auth/register`}
+          prefetch={false}
+          onClick={closeMenu}
+        >
+          {t('register')}
+        </Link>
+      </Button>
+    </>
+  );
+
+  const sellerLink = (
+    <Button asChild className="min-h-[46px] px-5.5">
+      <Link href={`${home}/sell`} prefetch={false} onClick={closeMenu}>
+        {t('sellOnKiaraKraft')}
+      </Link>
+    </Button>
+  );
+
+  const accountLinkClass =
+    'flex min-h-control w-full items-center gap-2 rounded-md px-3 text-start text-sm hover:bg-accent';
 
   return (
     <nav
       data-site-navbar
-      className="bg-background border-b border-border sticky top-0 z-50"
-      role="navigation"
-      aria-label="Main navigation"
+      className="sticky top-0 z-50 border-b border-border bg-background"
+      aria-label={t('mainNavigation')}
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        if (isUserMenuOpen) {
+          closeUserMenu();
+          userMenuTrigger.current?.focus();
+        } else if (isMenuOpen) {
+          closeMenu();
+          menuTrigger.current?.focus();
+        }
+      }}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          {/* Logo */}
-          <div className="flex items-center">
-            <Link
-              href={`/${locale}`}
-              className={`flex items-center ${isRTL ? 'space-x-2' : 'space-x-2'}`}
-            >
-              <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-                <span className="text-primary-foreground font-bold text-lg">
-                  K
-                </span>
-              </div>
-              <span className="text-xl font-bold text-foreground hidden sm:block">
-                Kiara Kraft
-              </span>
-            </Link>
-          </div>
+      <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-2 gap-y-2 px-gutter pt-2 pb-3 lg:min-h-header lg:flex-nowrap lg:gap-x-5.5 lg:py-0">
+        <Link
+          href={home}
+          className="inline-flex min-h-control w-fit min-w-0 items-center gap-2.5 text-xl leading-tight font-extrabold text-foreground me-auto lg:me-0 lg:shrink-0 lg:whitespace-nowrap"
+        >
+          <Image
+            src="/kk-logo.webp"
+            alt=""
+            width={36}
+            height={36}
+            unoptimized
+            loading="eager"
+            className="shrink-0 rounded-sm"
+          />
+          {t('brand')}
+        </Link>
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center space-x-8">
-            {navigation.map(item => (
-              <Link
-                key={item.name}
-                href={item.href}
-                prefetch={false}
-                className={`text-sm font-medium transition-colors hover:text-primary ${
-                  pathname === item.href
-                    ? 'text-primary'
-                    : 'text-muted-foreground'
-                }`}
-              >
-                {item.name}
-              </Link>
-            ))}
+        <div className="hidden items-center gap-5 lg:flex">
+          {navigation.map(({ name, href }) => (
             <Link
-              href={`/${locale}/sell`}
+              key={href}
+              href={href}
               prefetch={false}
-              className="text-sm font-medium text-primary-foreground bg-primary hover:bg-primary/90 px-4 py-2 rounded-md transition-colors"
+              aria-current={pathname === href ? 'page' : undefined}
+              className="inline-flex min-h-control items-center font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-primary aria-[current=page]:text-primary"
             >
-              {t('sellOnKiaraKraft')}
+              {name}
             </Link>
-          </div>
-
-          {/* Search Bar */}
-          <div className="hidden lg:flex flex-1 max-w-md mx-8" role="search">
-            <div className="relative w-full">
-              <button
-                type="button"
-                onClick={submitSearch}
-                className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
-                aria-label={t('search') || 'Search products'}
-              >
-                <Search className="w-4 h-4 cursor-pointer" aria-hidden="true" />
-              </button>
-              <Input
-                type="search"
-                placeholder={t('search') || 'Search...'}
-                className="pl-10 pr-4"
-                aria-label={t('search') || 'Search products'}
-                value={searchText}
-                onChange={e => setSearchText(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') submitSearch();
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Right Side Actions */}
-          <div className="flex items-center gap-4">
-            {/* Language Switcher */}
-            <div className="hidden sm:block">
-              <LanguageSwitcher />
-            </div>
-
-            {/* Cart */}
-            <Button asChild variant="ghost" size="icon">
-              <Link
-                href={`/${locale}/cart`}
-                prefetch={false}
-                className="relative"
-              >
-                <span className="sr-only">{t('cart')}</span>
-                <ShoppingCart className="w-5 h-5" aria-hidden="true" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-primary text-primary-foreground text-[10px] rounded-full min-w-[1.25rem] h-5 px-1 flex items-center justify-center">
-                    {cartCount}
-                  </span>
-                )}
-              </Link>
-            </Button>
-
-            {/* User Menu */}
-            {session ? (
-              <div className="relative">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="relative"
-                  aria-label="User menu"
-                  aria-expanded={isUserMenuOpen}
-                >
-                  <User className="w-5 h-5" aria-hidden="true" />
-                </Button>
-
-                {isUserMenuOpen && (
-                  <div
-                    className="absolute right-0 mt-2 w-48 bg-background border border-border rounded-md shadow-lg py-1 z-50"
-                    role="menu"
-                  >
-                    <div className="px-4 py-2 border-b border-border">
-                      <p className="text-sm font-medium text-foreground">
-                        {session.user.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {session.user.email}
-                      </p>
-                    </div>
-
-                    {session.user.role === 'SELLER' && (
-                      <Link
-                        href={`/${locale}/seller`}
-                        className="block px-4 py-2 text-sm text-foreground hover:bg-accent flex items-center"
-                        onClick={() => setIsUserMenuOpen(false)}
-                      >
-                        <Package className="w-4 h-4 mr-2" />
-                        {t('dashboard')}
-                      </Link>
-                    )}
-
-                    <Link
-                      href={
-                        session.user.role === 'ADMIN'
-                          ? `/${locale}/admin`
-                          : session.user.role === 'SELLER'
-                            ? `/${locale}/seller/profile`
-                            : `/${locale}/account/orders`
-                      }
-                      className="block px-4 py-2 text-sm text-foreground hover:bg-accent flex items-center"
-                      onClick={() => setIsUserMenuOpen(false)}
-                    >
-                      <Settings className="w-4 h-4 mr-2" />
-                      {t('profile')}
-                    </Link>
-
-                    <button
-                      onClick={() => {
-                        signOut();
-                        setIsUserMenuOpen(false);
-                      }}
-                      className="block w-full text-left px-4 py-2 text-sm text-foreground hover:bg-accent flex items-center"
-                    >
-                      <LogOut className="w-4 h-4 mr-2" />
-                      {t('logout')}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="hidden sm:flex items-center gap-2">
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={`/${locale}/auth/login`} prefetch={false}>
-                    {t('login')}
-                  </Link>
-                </Button>
-                <Button asChild size="sm">
-                  <Link href={`/${locale}/auth/register`} prefetch={false}>
-                    {t('register')}
-                  </Link>
-                </Button>
-              </div>
-            )}
-
-            {/* Mobile Menu Button */}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="md:hidden"
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              aria-label="Toggle menu"
-              aria-expanded={isMenuOpen}
-            >
-              {isMenuOpen ? (
-                <X className="w-5 h-5" aria-hidden="true" />
-              ) : (
-                <Menu className="w-5 h-5" aria-hidden="true" />
-              )}
-            </Button>
-          </div>
+          ))}
         </div>
 
-        {/* Mobile Menu */}
-        {isMenuOpen && (
-          <div className="md:hidden border-t border-border">
-            <div className="px-2 pt-2 pb-3 space-y-1">
-              {/* Search on mobile */}
-              <div className="lg:hidden px-3 py-2">
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={submitSearch}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
-                    aria-label={t('search') || 'Search products'}
-                  >
-                    <Search
-                      className="w-4 h-4 cursor-pointer"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <Input
-                    type="search"
-                    aria-label={t('search')}
-                    placeholder={t('search') || 'Search...'}
-                    className="pl-10 pr-4"
-                    value={searchText}
-                    onChange={e => setSearchText(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') submitSearch();
-                    }}
-                  />
-                </div>
-              </div>
+        <form
+          className="relative order-last min-w-0 basis-full lg:order-0 lg:flex-1"
+          action={explore}
+          role="search"
+          onSubmit={submitSearch}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            type="submit"
+            className="absolute inset-y-0 start-0 h-auto text-muted-foreground hover:text-foreground"
+            aria-label={t('search')}
+          >
+            <Search className="size-5" aria-hidden="true" />
+          </Button>
+          <Input
+            type="search"
+            name="q"
+            placeholder={t('search')}
+            aria-label={t('search')}
+            className="bg-muted ps-control pe-3 text-[15px] leading-normal"
+          />
+        </form>
 
-              {/* Navigation links */}
-              {navigation.map(item => (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  prefetch={false}
-                  className={`block px-3 py-2 rounded-md text-base font-medium transition-colors ${
-                    pathname === item.href
-                      ? 'text-primary bg-accent'
-                      : 'text-muted-foreground hover:text-primary hover:bg-accent'
-                  }`}
-                  onClick={() => setIsMenuOpen(false)}
-                >
-                  {item.name}
-                </Link>
-              ))}
-              <Link
-                href={`/${locale}/sell`}
-                prefetch={false}
-                className="block px-3 py-2 mx-3 rounded-md text-base font-medium text-primary-foreground bg-primary hover:bg-primary/90 transition-colors text-center"
-                onClick={() => setIsMenuOpen(false)}
-              >
-                {t('sellOnKiaraKraft')}
-              </Link>
-
-              {/* Language switcher on mobile */}
-              <div className="sm:hidden px-3 py-2">
-                <LanguageSwitcher />
-              </div>
-
-              {/* Auth buttons on mobile */}
-              {!session && (
-                <div className="sm:hidden px-3 py-2 space-y-2">
-                  <Link
-                    href={`/${locale}/auth/login`}
-                    prefetch={false}
-                    className="block"
-                  >
-                    <Button
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => setIsMenuOpen(false)}
-                    >
-                      {t('login')}
-                    </Button>
-                  </Link>
-                  <Link
-                    href={`/${locale}/auth/register`}
-                    prefetch={false}
-                    className="block"
-                  >
-                    <Button
-                      className="w-full"
-                      onClick={() => setIsMenuOpen(false)}
-                    >
-                      {t('register')}
-                    </Button>
-                  </Link>
-                </div>
+        <div className="flex shrink-0 items-center gap-1 lg:gap-2">
+          <Button asChild variant="ghost" size="icon">
+            <Link
+              href={`${home}/cart`}
+              prefetch={false}
+              className="relative"
+              onClick={closeMenu}
+            >
+              <span className="sr-only">{t('cart')}</span>
+              <ShoppingCart className="size-6" aria-hidden="true" />
+              {cartCount > 0 && (
+                <span className="absolute start-0 top-0 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-xs leading-none font-bold text-foreground">
+                  {format.number(cartCount)}
+                </span>
               )}
+            </Link>
+          </Button>
+
+          {session && (
+            <div
+              className="relative z-20"
+              onBlur={event => {
+                if (
+                  event.relatedTarget &&
+                  !event.currentTarget.contains(event.relatedTarget)
+                ) {
+                  closeUserMenu();
+                }
+              }}
+            >
+              <Button
+                ref={userMenuTrigger}
+                variant="ghost"
+                size="icon"
+                type="button"
+                onClick={() => {
+                  closeMenu();
+                  setIsUserMenuOpen(!isUserMenuOpen);
+                }}
+                aria-label={t('userMenu')}
+                aria-expanded={isUserMenuOpen}
+                aria-controls="site-user-menu"
+              >
+                <User className="size-5" aria-hidden="true" />
+              </Button>
+
+              <div
+                id="site-user-menu"
+                hidden={!isUserMenuOpen}
+                className="absolute end-0 top-full mt-2 w-56 rounded-panel border border-input bg-popover p-1 text-popover-foreground shadow-lift"
+              >
+                <div className="mb-1 border-b border-border px-3 py-2 [overflow-wrap:anywhere]">
+                  <p className="text-sm font-medium">{session.user.name}</p>
+                  <bdi className="text-xs text-muted-foreground">
+                    {session.user.email}
+                  </bdi>
+                </div>
+
+                {session.user.role === 'SELLER' && (
+                  <Link
+                    href={`${home}/seller`}
+                    className={accountLinkClass}
+                    onClick={closeUserMenu}
+                  >
+                    <Package className="size-4" aria-hidden="true" />
+                    {t('dashboard')}
+                  </Link>
+                )}
+                <Link
+                  href={
+                    session.user.role === 'ADMIN'
+                      ? `${home}/admin`
+                      : session.user.role === 'SELLER'
+                        ? `${home}/seller/profile`
+                        : `${home}/account/orders`
+                  }
+                  className={accountLinkClass}
+                  onClick={closeUserMenu}
+                >
+                  <Settings className="size-4" aria-hidden="true" />
+                  {t('profile')}
+                </Link>
+                <button
+                  type="button"
+                  className={accountLinkClass}
+                  onClick={() => {
+                    closeUserMenu();
+                    void signOut();
+                  }}
+                >
+                  <LogOut className="size-4" aria-hidden="true" />
+                  {t('logout')}
+                </button>
+              </div>
             </div>
+          )}
+
+          <div className="hidden items-center gap-2 lg:flex">
+            {!session && authLinks}
+            {sellerLink}
+            <Suspense>
+              <LanguageSwitcher />
+            </Suspense>
           </div>
-        )}
+
+          <Button
+            ref={menuTrigger}
+            variant="ghost"
+            size="icon"
+            type="button"
+            className="lg:hidden"
+            onClick={() => {
+              closeUserMenu();
+              setIsMenuOpen(!isMenuOpen);
+            }}
+            aria-label={t('toggleMenu')}
+            aria-expanded={isMenuOpen}
+            aria-controls="site-mobile-menu"
+          >
+            {isMenuOpen ? (
+              <X className="size-6" aria-hidden="true" />
+            ) : (
+              <Menu className="size-6" aria-hidden="true" />
+            )}
+          </Button>
+        </div>
       </div>
 
-      {/* Overlay for mobile menu */}
+      <div
+        id="site-mobile-menu"
+        hidden={!isMenuOpen}
+        className="max-h-[calc(100dvh-7.5rem)] overflow-y-auto border-t border-border lg:hidden"
+      >
+        <div className="mx-auto grid max-w-page gap-2 px-gutter py-3">
+          {navigation.map(({ name, href }) => (
+            <Link
+              key={href}
+              href={href}
+              prefetch={false}
+              aria-current={pathname === href ? 'page' : undefined}
+              className="flex min-h-control items-center rounded-control px-3 font-medium text-muted-foreground hover:bg-accent hover:text-primary aria-[current=page]:bg-accent aria-[current=page]:text-primary"
+              onClick={closeMenu}
+            >
+              {name}
+            </Link>
+          ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {!session && authLinks}
+            {sellerLink}
+          </div>
+          {isMenuOpen && (
+            <Suspense>
+              <LanguageSwitcher onChange={closeMenu} />
+            </Suspense>
+          )}
+        </div>
+      </div>
+
       {isUserMenuOpen && (
         <div
-          className="fixed inset-0 z-40"
-          onClick={() => setIsUserMenuOpen(false)}
+          className="fixed inset-0 z-10"
+          aria-hidden="true"
+          onClick={closeUserMenu}
         />
       )}
     </nav>

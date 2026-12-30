@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 export function Skeleton({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
-      className={cn('rounded-control bg-clay-strong', className)}
+      className={cn('rounded-control bg-border', className)}
       {...props}
       aria-hidden="true"
     />
