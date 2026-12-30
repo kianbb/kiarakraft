@@ -21,6 +21,7 @@ import * as validation from '../lib/validation';
 import * as preflight from '../lib/orderPreflight';
 import * as payment from '../lib/paymentsPreflight';
 import * as productJobs from '../lib/jobs/product-enqueue';
+import * as photoId from '../lib/product-image-id';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { loadRoute } from './helpers/load-route';
 
@@ -586,6 +587,11 @@ async function run() {
 
     const deletedAssets: string[] = [];
     const assets = new Set<string>();
+    const { userId: sellerUserId } =
+      await prisma.sellerProfile.findUniqueOrThrow({
+        where: { id: 'kk_local_shop' },
+        select: { userId: true },
+      });
     const cloudinary = loadRoute<typeof import('../lib/cloudinary')>(
       'lib/cloudinary.ts',
       {
@@ -613,6 +619,7 @@ async function run() {
         './jobs/product-enqueue': productJobs,
         './cloudinary': cloudinary,
         './log': { log },
+        './product-image-id': photoId,
       }
     );
     const sellerDependencies = {
@@ -628,7 +635,6 @@ async function run() {
       '@/lib/product-image-delete': imageDelete,
       '@/lib/product-image-input': {},
       '@/lib/product-image-publish': {},
-      '@/lib/cloudinary': cloudinary,
       'next/cache': { revalidateTag() {} },
     };
     const { deleteProductImage } = loadRoute<
@@ -654,6 +660,7 @@ async function run() {
       'cart',
       'order',
       'shared',
+      'foreign-owner',
       'none',
       'missing-original',
       'legacy',
@@ -661,8 +668,14 @@ async function run() {
       const publicId =
         snapshot === 'legacy'
           ? `kiarakraft/products/${withdrawn}/legacy-photo`
-          : `kiarakraft/products/${withdrawn}/${randomUUID()}`;
+          : photoId.productPhotoOwnerPrefix(
+              snapshot === 'foreign-owner' ? 'other-seller-user' : sellerUserId
+            ) + randomUUID();
       const url = `https://res.cloudinary.com/synthetic/image/upload/v2/${publicId}.png`;
+      const snapshotUrl =
+        snapshot === 'order'
+          ? url.replace('/upload/', '/upload/s--test_-id--/c_limit,w_400/')
+          : url;
       const publicCopy = 'upload:' + publicId;
       const originalCopy = 'authenticated:' + publicId;
       const hasOriginal =
@@ -671,7 +684,7 @@ async function run() {
       if (hasOriginal) assets.add(originalCopy);
       await update(withdrawn, { eligibilityStatus: 'APPROVED', stock: 4 });
       const cover = await prisma.listingImage.create({
-        data: { productId: withdrawn, url, sortOrder: -100 },
+        data: { productId: withdrawn, url: snapshotUrl, sortOrder: -100 },
       });
       if (snapshot === 'wishlist') {
         assert.equal(
@@ -705,6 +718,10 @@ async function run() {
         const result = await checkout();
         assert.equal(result.status, 200);
         savedOrderId = (await result.json()).id;
+        await prisma.listingImage.update({
+          where: { id: cover.id },
+          data: { url },
+        });
       }
       const result =
         snapshot === 'wishlist'
@@ -771,12 +788,12 @@ async function run() {
         assert.equal(response.status, 200);
         assert.equal(
           (await response.json()).items[0].product.images[0].url,
-          url
+          snapshotUrl
         );
       }
     }
     console.log(
-      '✓ Both gallery deletion entry points preserve snapshot covers and remove gallery rows'
+      '✓ Gallery deletion removes owned photo pairs and preserves foreign photos, shared covers, and signed order snapshots'
     );
   } finally {
     await prisma.event.deleteMany({ where: { actorId: id } });

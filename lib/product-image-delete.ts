@@ -2,16 +2,19 @@ import type { PrismaClient } from '@prisma/client';
 import {
   deleteImageFromCloudinary,
   extractPublicIdFromUrl,
-  UPLOAD_FOLDER,
 } from './cloudinary';
 import { withImageRevision } from './jobs/product-enqueue';
 import { log } from './log';
+import {
+  PRODUCT_PHOTO_PREFIX,
+  productPhotoOwnerPrefix,
+} from './product-image-id';
 
 export async function removeListingImage(
   db: Pick<PrismaClient, '$transaction' | '$queryRaw'>,
   productId: string,
-  sellerId: string,
-  imageId: string
+  imageId: string,
+  { sellerId, userId }: { sellerId: string; userId: string }
 ) {
   const { url } = await withImageRevision(db, productId, sellerId, tx =>
     tx.listingImage.delete({
@@ -26,6 +29,10 @@ export async function removeListingImage(
     // One statement also sees a consistent view of cart-to-order moves.
     const publicId = extractPublicIdFromUrl(url);
     if (!publicId) return false;
+    // A listing URL can point to another account's photo.
+    const hasPairedId = publicId.startsWith(PRODUCT_PHOTO_PREFIX);
+    if (hasPairedId && !publicId.startsWith(productPhotoOwnerPrefix(userId)))
+      return false;
     const candidates = await db.$queryRaw<{ url: string }[]>`
       SELECT DISTINCT url FROM (
         SELECT "snapshotImageUrl" AS url FROM "WishlistItem"
@@ -45,14 +52,6 @@ export async function removeListingImage(
     );
     if (referenced) return false;
     if (await deleteImageFromCloudinary(publicId)) {
-      // Only the publisher's IDs have a paired original. Sellers can also
-      // attach other public URLs, whose IDs must never target private assets.
-      const productPhotoId = publicId.slice(UPLOAD_FOLDER.length + 1);
-      const hasPairedId =
-        publicId.startsWith(`${UPLOAD_FOLDER}/`) &&
-        /^(?:products\/[^/]+\/)?[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-          productPhotoId
-        );
       if (
         !hasPairedId ||
         (await deleteImageFromCloudinary(publicId, 'authenticated'))

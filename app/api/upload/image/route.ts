@@ -23,7 +23,10 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
     }
 
     const session = await auth();
-    if (!session?.user || !['SELLER', 'ADMIN'].includes(session.user.role)) {
+    if (
+      !session?.user?.id ||
+      !['SELLER', 'ADMIN'].includes(session.user.role)
+    ) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -48,7 +51,7 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
         { status: 400 }
       );
     }
-    return await publishProductImages(files, ([image]) =>
+    return await publishProductImages(files, session.user.id, ([image]) =>
       NextResponse.json({
         success: true,
         url: image.secure_url,

@@ -62,8 +62,8 @@ export const DELETE = withRateLimit(
       const cloudDeleted = await removeListingImage(
         prisma,
         productId,
-        user.sellerProfile.id,
-        imageId
+        imageId,
+        { sellerId: user.sellerProfile.id, userId: user.id }
       );
       return NextResponse.json({ success: true, cloudDeleted });
     } catch (error) {

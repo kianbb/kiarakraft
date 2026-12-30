@@ -1,11 +1,12 @@
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import * as imageInput from '../lib/product-image-input';
 import * as deploymentPolicy from '../lib/deployment-policy';
+import * as photoId from '../lib/product-image-id';
 import type { UploadApiOptions } from 'cloudinary';
 import { loadRoute } from './helpers/load-route';
 
@@ -144,6 +145,7 @@ function entryPoints(
     staging?: boolean;
     preview?: boolean;
     signedIn?: boolean;
+    role?: 'ADMIN' | 'SELLER';
     owned?: boolean;
     failAt?: number;
     rollback?: boolean;
@@ -162,8 +164,13 @@ function entryPoints(
     warnings: [] as string[],
     deleted: [] as string[],
   };
+  const role = options.role ?? 'SELLER';
   const session = {
-    user: { email: 'synthetic@example.invalid', role: 'SELLER' },
+    user: {
+      id: role === 'ADMIN' ? 'admin-user-test' : 'seller-user-test',
+      email: 'synthetic@example.invalid',
+      role,
+    },
   };
   const context = { params: Promise.resolve({ id: 'product-test' }) };
   const stored = new Map<string, Buffer>();
@@ -256,6 +263,7 @@ function entryPoints(
         : sharp,
       './cloudinary': cloudinary,
       './log': { log },
+      './product-image-id': photoId,
       './product-image-input': imageInput,
     }
   );
@@ -312,7 +320,6 @@ function entryPoints(
         return db.$transaction(write);
       },
     },
-    '@/lib/cloudinary': cloudinary,
     '@/lib/prisma': {
       prisma: {
         async $transaction(operation: (tx: unknown) => Promise<unknown>) {
@@ -322,6 +329,7 @@ function entryPoints(
         },
         user: {
           findUnique: async () => ({
+            id: session.user.id,
             role: 'SELLER',
             sellerProfile: { id: 'seller-test' },
           }),
@@ -482,8 +490,35 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.equal(entry.calls.persist, 3);
   assert.equal(entry.calls.revalidate, 2);
   assert.equal(entry.calls.sent.length, 8);
+  const sellerOwner = createHash('sha256')
+    .update('seller-user-test')
+    .digest('hex')
+    .slice(0, 16);
+  for (const { publicId } of entry.calls.sent) {
+    assert.match(
+      publicId,
+      new RegExp(`^kiarakraft/photos/${sellerOwner}/[0-9a-f-]{36}$`)
+    );
+  }
   assert.equal(entry.stored.size, 8);
   assert.deepEqual(entry.calls.deleted, []);
+
+  const admin = entryPoints({ role: 'ADMIN' });
+  const adminResponse = await admin.create(request(multipart('file', [jpeg])));
+  assert.equal(adminResponse.status, 200);
+  const { publicId: adminId } = await adminResponse.json();
+  const adminOwner = createHash('sha256')
+    .update('admin-user-test')
+    .digest('hex')
+    .slice(0, 16);
+  assert.match(
+    adminId,
+    new RegExp(`^kiarakraft/photos/${adminOwner}/[0-9a-f-]{36}$`)
+  );
+  assert.deepEqual(
+    admin.calls.sent.map(upload => upload.publicId),
+    [adminId, adminId]
+  );
 
   for (const options of [
     { failEncoding: true },

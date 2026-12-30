@@ -3,7 +3,6 @@
 import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { UPLOAD_FOLDER } from '@/lib/cloudinary';
 import { removeListingImage } from '@/lib/product-image-delete';
 import { revalidateTag } from 'next/cache';
 import { isStagingDeployment } from '@/lib/deployment-policy';
@@ -56,25 +55,22 @@ export async function uploadProductImage(formData: FormData) {
       return { success: false, error: 'Product not found or access denied' };
     }
 
-    const listingImage = await publishProductImages(
-      files,
-      ([image]) =>
-        withImageRevision(prisma, productId, sellerId, async tx => {
-          const maxSortOrder = await tx.listingImage.findFirst({
-            where: { productId },
-            orderBy: { sortOrder: 'desc' },
-            select: { sortOrder: true },
-          });
-          return tx.listingImage.create({
-            data: {
-              productId,
-              url: image.secure_url,
-              alt: `${product.title} image`,
-              sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
-            },
-          });
-        }),
-      `${UPLOAD_FOLDER}/products/${productId}`
+    const listingImage = await publishProductImages(files, user.id, ([image]) =>
+      withImageRevision(prisma, productId, sellerId, async tx => {
+        const maxSortOrder = await tx.listingImage.findFirst({
+          where: { productId },
+          orderBy: { sortOrder: 'desc' },
+          select: { sortOrder: true },
+        });
+        return tx.listingImage.create({
+          data: {
+            productId,
+            url: image.secure_url,
+            alt: `${product.title} image`,
+            sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
+          },
+        });
+      })
     );
 
     try {
@@ -134,12 +130,10 @@ export async function deleteProductImage(imageId: string, productId: string) {
       return { success: false, error: 'Image not found or access denied' };
     }
 
-    const cloudDeleted = await removeListingImage(
-      prisma,
-      productId,
-      user.sellerProfile.id,
-      imageId
-    );
+    const cloudDeleted = await removeListingImage(prisma, productId, imageId, {
+      sellerId: user.sellerProfile.id,
+      userId: user.id,
+    });
 
     // Revalidate cache
     revalidateTag(`product-${productId}`, {});

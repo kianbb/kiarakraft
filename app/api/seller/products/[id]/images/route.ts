@@ -9,7 +9,6 @@ import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
-import { UPLOAD_FOLDER } from '@/lib/cloudinary';
 import { withCSRF } from '@/lib/csrf';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import {
@@ -69,29 +68,26 @@ const limitedUpload = withRateLimit(
           { status: 400 }
         );
       }
-      const results = await publishProductImages(
-        files,
-        images =>
-          withImageRevision(prisma, productId, product.sellerId, async tx => {
-            let nextSort = await tx.listingImage.count({
-              where: { productId },
-            });
-            const created = [];
-            for (const image of images) {
-              created.push(
-                await tx.listingImage.create({
-                  data: {
-                    productId,
-                    url: image.secure_url,
-                    sortOrder: nextSort++,
-                  },
-                  select: { id: true, url: true, sortOrder: true },
-                })
-              );
-            }
-            return created;
-          }),
-        `${UPLOAD_FOLDER}/products/${productId}`
+      const results = await publishProductImages(files, user.id, images =>
+        withImageRevision(prisma, productId, product.sellerId, async tx => {
+          let nextSort = await tx.listingImage.count({
+            where: { productId },
+          });
+          const created = [];
+          for (const image of images) {
+            created.push(
+              await tx.listingImage.create({
+                data: {
+                  productId,
+                  url: image.secure_url,
+                  sortOrder: nextSort++,
+                },
+                select: { id: true, url: true, sortOrder: true },
+              })
+            );
+          }
+          return created;
+        })
       );
 
       return NextResponse.json({ success: true, images: results });

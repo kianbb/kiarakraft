@@ -102,7 +102,7 @@ export function extractPublicIdFromUrl(url: string): string | null {
       type !== 'upload'
     )
       return null;
-    let path = segments.join('/');
+    let path = segments.join('/').replace(/^s--[\w-]+--\//, '');
     // Strip transformation segments if present (they appear before version or public id and contain commas and/or slashes without file extension)
     // Cloudinary transformation strings don't start with 'v' followed by digits. If path starts with 'v1234/' that's version, keep going.
     // If path starts with something like 'c_fill,w_800/...', drop until next '/'

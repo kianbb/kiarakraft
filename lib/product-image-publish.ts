@@ -3,10 +3,10 @@ import sharp from 'sharp';
 import {
   cloudinary,
   deleteImageFromCloudinary,
-  UPLOAD_FOLDER,
   type UploadResult,
 } from './cloudinary';
 import { log } from './log';
+import { productPhotoOwnerPrefix } from './product-image-id';
 import { readProductImage } from './product-image-input';
 
 type Delivery = 'authenticated' | 'upload';
@@ -26,8 +26,8 @@ function makePublicCopy(original: Buffer) {
 
 export async function publishProductImages<T>(
   files: FormDataEntryValue[],
-  publish: (images: UploadResult[]) => T | Promise<T>,
-  folder = UPLOAD_FOLDER
+  userId: string,
+  publish: (images: UploadResult[]) => T | Promise<T>
 ): Promise<T> {
   // Validate the whole batch before any provider calls.
   const originals: Buffer[] = [];
@@ -78,9 +78,10 @@ export async function publishProductImages<T>(
 
   try {
     const images: UploadResult[] = [];
+    const prefix = productPhotoOwnerPrefix(userId);
     for (const original of originals) {
       const publicCopy = await makePublicCopy(original);
-      const publicId = `${folder}/${randomUUID()}`;
+      const publicId = `${prefix}${randomUUID()}`;
       await upload(publicId, 'authenticated', original);
       const image = await upload(publicId, 'upload', publicCopy);
       if (!image) throw new Error('Image upload failed');
