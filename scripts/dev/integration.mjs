@@ -33,6 +33,7 @@ try {
     'password-reset',
     'auth-rate-window',
     'ai-budget',
+    'ai-gateway',
     'identity-fingerprint',
     'seller-documents',
     'jobs',
