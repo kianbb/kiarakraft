@@ -127,9 +127,12 @@ export default async function Home({
       />
 
       <section className="bg-muted" aria-labelledby="hero-title">
-        <div className="mx-auto grid max-w-page lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:gap-10 lg:ps-gutter">
+        <div className="mx-auto grid max-w-page lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:gap-10 lg:px-gutter">
           <div className="px-gutter pt-7 pb-9 lg:col-start-1 lg:row-start-1 lg:px-0 lg:py-16">
-            <h1 id="hero-title" className="text-display font-extrabold">
+            <h1
+              id="hero-title"
+              className="text-display font-extrabold text-balance"
+            >
               {t('hero.heading')}
             </h1>
             <p className="mt-3.5 mb-7 max-w-[32em] text-intro text-muted-foreground">
@@ -158,7 +161,7 @@ export default async function Home({
               alt={t('hero.imageAlt')}
               fill
               className="object-cover object-[50%_45%]"
-              sizes="(min-width: 77.5rem) 561px, (min-width: 64rem) calc(47.5vw - 28.5px), 100vw"
+              sizes="(min-width: 77.5rem) 551px, (min-width: 64rem) calc(47.5vw - 38px), 100vw"
               loading="eager"
               fetchPriority="high"
               quality={85}
