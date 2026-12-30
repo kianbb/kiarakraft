@@ -459,7 +459,11 @@ export default async function Page({ params }: { params: Params }) {
                 {product.stock > 0 && (
                   <div className="border-t pt-6 space-y-4">
                     <AddToCartButton
-                      product={{ id: product.id, stock: product.stock }}
+                      product={{
+                        id: product.id,
+                        slug,
+                        stock: product.stock,
+                      }}
                     />
 
                     <div className="flex gap-3">
