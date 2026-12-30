@@ -296,9 +296,13 @@ for (const locale of locales) {
           buyer.getByRole('heading', { name: scenario.title, exact: true })
         ).toBeVisible();
         await addToCart(buyer, locale);
-        await buyer.getByRole('button', { name: 'Add to wishlist' }).click();
+        await buyer
+          .getByRole('button', { name: t.product.addToWishlist })
+          // The cards under "More like this" have the same button.
+          .first()
+          .click();
         await expect(
-          buyer.getByRole('button', { name: 'Remove from wishlist' })
+          buyer.getByRole('button', { name: t.product.removeFromWishlist })
         ).toBeEnabled();
       },
       { timeout: 20000 }

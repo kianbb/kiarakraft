@@ -46,6 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
+  addSoldOutListing: () => Promise<string>;
   readSellerShop: () => Promise<{ handle: string; displayName: string }>;
   readListingImages: (productId: string) => Promise<Array<{ id: string }>>;
   waitForReview: (slug: string) => Promise<void>;
@@ -116,6 +117,36 @@ export const test = base.extend<{ scenario: Scenario }>({
           search,
           sellerEmail,
           resetCartRateLimits,
+          addSoldOutListing: async () => {
+            const inserted = await db.query(
+              `INSERT INTO "Product" (id, "sellerId", "categoryId", title, slug, description,
+                 "priceToman", stock, "eligibilityStatus", "updatedAt")
+               SELECT $1, "sellerId", "categoryId", $2, $1, $3, 100000, 0, 'APPROVED', now()
+               FROM "Product" WHERE id=$4 AND "sellerId"=$5`,
+              [
+                search,
+                title,
+                'Synthetic bowl.\nSecond description line.',
+                bowlId,
+                seller,
+              ]
+            );
+            assert.equal(inserted.rowCount, 1);
+            await db.query(
+              `INSERT INTO "ListingImage" (id, "productId", url, alt, "sortOrder")
+               VALUES ($1 || '-detail', $1, '/categories/woodwork.webp', 'Synthetic detail', 1),
+                      ($1 || '-cover', $1, '/categories/ceramics.webp', 'Synthetic cover', 0),
+                      ($1 || '-missing', $1, $2, 'Synthetic missing photo', 2)`,
+              [search, `/missing-product-photo-${search}.png`]
+            );
+            await db.query(
+              `INSERT INTO "Review" (id, "productId", "userId", rating, title, body, status, "updatedAt")
+               VALUES ($1 || '-approved', $1, $2, 4, 'Synthetic approved review', 'Review body', 'APPROVED', now()),
+                      ($1 || '-pending', $1, $3, 5, 'Synthetic pending review', 'Pending body', 'PENDING', now())`,
+              [search, buyer, 'kk_local_admin']
+            );
+            return search;
+          },
           readSellerShop: async () => {
             const { rows } = await db.query<{
               handle: string;
@@ -310,7 +341,11 @@ export const test = base.extend<{ scenario: Scenario }>({
             );
           }
 
-          for (const table of ['ListingImage', 'ProductTranslation']) {
+          for (const table of [
+            'ListingImage',
+            'ProductTranslation',
+            'Review',
+          ]) {
             await db.query(
               `DELETE FROM "${table}" WHERE "productId"=ANY($1::text[])`,
               [products]

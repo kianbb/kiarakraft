@@ -85,6 +85,7 @@ async function main() {
         'auth-session',
         'auth-redirect',
         'cart-login',
+        'quantity',
         'public-products',
         'product-ratings',
         'product-image-order',

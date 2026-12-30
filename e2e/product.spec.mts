@@ -1,0 +1,165 @@
+import type { Page } from '@playwright/test';
+import {
+  addToCart,
+  expect,
+  locales,
+  messages,
+  openPage,
+  seededBowl,
+  signIn,
+  test,
+} from './support.mjs';
+
+async function expectProductToFit(page: Page, isMobile: boolean) {
+  const main = page.getByRole('main');
+  const checkWidth = async () =>
+    expect(
+      await main.evaluate(element => element.scrollWidth <= element.clientWidth)
+    ).toBe(true);
+
+  for (const width of isMobile ? [360, 390] : [1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await checkWidth();
+    const largeText = await page.addStyleTag({
+      content: 'html { font-size: 32px }',
+    });
+    await checkWidth();
+    await largeText.evaluate(element =>
+      element.parentNode?.removeChild(element)
+    );
+  }
+}
+
+for (const locale of locales) {
+  const t = messages[locale].product;
+  const number = new Intl.NumberFormat(locale);
+
+  test(`${locale} sold-out product gallery and details`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const slug = await scenario.addSoldOutListing();
+    const page = await scenario.newPage();
+    await openPage(page, locale, `/product/${slug}`);
+    const main = page.getByRole('main');
+    const photo = (index: number) =>
+      main.getByRole('button', {
+        name: t.photoNumber.replace('{number, number}', number.format(index)),
+      });
+    const cover = main.getByRole('img', {
+      name: 'Synthetic cover',
+      exact: true,
+    });
+    await expect(cover).toHaveAttribute('loading', 'eager');
+    await expect(cover).toHaveCSS('object-fit', 'contain');
+    await expect(photo(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(photo(2).locator('img')).toHaveAttribute('loading', 'lazy');
+
+    await photo(1).focus();
+    await page.keyboard.press('Tab');
+    await expect(photo(2)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(photo(2)).toHaveAttribute('aria-pressed', 'true');
+    await expect(photo(1)).toHaveAttribute('aria-pressed', 'false');
+    await expect(cover).toHaveCount(0);
+    const detail = main.getByRole('img', {
+      name: 'Synthetic detail',
+      exact: true,
+    });
+    await expect(detail).toHaveAttribute('loading', 'lazy');
+    await expect
+      .poll(() =>
+        detail.evaluate((image: HTMLImageElement) => {
+          if (!image.naturalWidth) return null;
+          return new URL(image.currentSrc).searchParams.get('url');
+        })
+      )
+      .toBe('/categories/woodwork.webp');
+
+    await page.keyboard.press('Tab');
+    await expect(photo(3)).toBeFocused();
+    await page.keyboard.press('Space');
+    const fallback = main.getByRole('img', {
+      name: t.photoUnavailable,
+      exact: true,
+    });
+    await expect(fallback).toBeVisible();
+    await expect
+      .poll(() =>
+        fallback.evaluate((image: HTMLImageElement) => image.naturalWidth)
+      )
+      .toBeGreaterThan(0);
+
+    await expect(main.getByText(t.outOfStock, { exact: true })).toBeVisible();
+    await expect(
+      main.getByRole('button', { name: t.addToCart, exact: true })
+    ).toHaveCount(0);
+    await expect(
+      main.getByRole('spinbutton', { name: t.quantity })
+    ).toHaveCount(0);
+    await expect(
+      main.getByRole('button', { name: t.addToWishlist, exact: true }).first()
+    ).toBeEnabled();
+    const description = main.getByText(
+      'Synthetic bowl. Second description line.'
+    );
+    await expect(description).toHaveCSS('white-space', 'pre-line');
+    await expect(main.getByRole('region', { name: t.reviews })).toContainText(
+      'Synthetic approved review'
+    );
+    await expect(main.getByText('Synthetic pending review')).toHaveCount(0);
+    await expect(
+      main
+        .getByRole('region', { name: t.relatedProducts })
+        .locator(`a[href="/${locale}/product/${seededBowl}"]`)
+    ).toBeVisible();
+
+    await expectProductToFit(page, isMobile);
+  });
+
+  test(`${locale} typed quantity reaches the cart with localized feedback`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    scenario.useSeededCart();
+    await signIn(page, locale, 'buyer', `/${locale}/product/${seededBowl}`);
+    const buy = page.getByRole('button', { name: t.addToCart, exact: true });
+    await expect(buy).toBeEnabled();
+    const quantity = page.getByRole('spinbutton', { name: t.quantity });
+    await expect(quantity).toHaveValue(number.format(1));
+    await expect(
+      page.getByRole('img', { name: t.photoUnavailable })
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: t.reviews })).toHaveCount(0);
+    await expect(
+      page.getByRole('region', { name: t.relatedProducts })
+    ).toHaveCount(0);
+    await quantity.fill('۲');
+    await expect(quantity).toHaveValue(number.format(2));
+    await quantity.fill('۲۲');
+    await quantity.press('Tab');
+    await expect(quantity).toHaveValue(number.format(2));
+    await expectProductToFit(page, isMobile);
+
+    await addToCart(page, locale);
+    const toast = page.locator('[data-sonner-toast]');
+    await expect(toast.filter({ hasText: t.addedToCart })).toBeVisible();
+
+    const rawError = 'Raw API cart error';
+    await page.route('**/api/cart', route =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 409, json: { error: rawError } })
+        : route.fallback()
+    );
+    await buy.click();
+    await expect(toast.filter({ hasText: t.addToCartError })).toBeVisible();
+    await expect(page.getByText(rawError)).toHaveCount(0);
+
+    await openPage(page, locale, '/cart');
+    const cartQuantity = page.getByRole('spinbutton', { name: t.quantity });
+    await expect(cartQuantity).toHaveValue(number.format(2));
+    await cartQuantity.fill('٣');
+    await expect(cartQuantity).toHaveValue(number.format(3));
+  });
+}

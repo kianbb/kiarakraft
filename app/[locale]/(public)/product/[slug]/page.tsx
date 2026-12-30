@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import Image from 'next/image';
 import Link from 'next/link';
 import { db } from '@/lib/db';
 import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
@@ -11,15 +10,27 @@ import {
   translateProductFields,
 } from '@/lib/translator';
 import { Badge } from '@/components/ui/badge';
+import { ProductGallery } from '@/components/products/ProductGallery';
+import { ProductCard } from '@/components/products/ProductCard';
 import { ProductRating } from '@/components/products/ProductRating';
+import { RatingStars } from '@/components/products/RatingStars';
 import { AddToCartButton } from '@/components/products/AddToCartButton';
 import { PriceWithFx } from '@/components/ui/price-with-fx';
+import { VerifiedBadge } from '@/components/ui/verified-badge';
 import { ProductJsonLd, BreadcrumbJsonLd } from '@/components/seo/JsonLd';
-import { ArrowLeft, Store, MapPin } from 'lucide-react';
+import { ChevronRight, Store } from 'lucide-react';
 import { WishlistButton } from '@/components/wishlist/WishlistButton';
 import { ProductViewTracker } from '@/components/analytics/ProductViewTracker';
 import { FirstPartyProductView } from '@/components/analytics/FirstPartyProductView';
+import { SHIPPING_METHODS, SHIPPING_PRICES } from '@/lib/shipping';
+import { RETURN_WINDOW_DAYS } from '@/lib/return-eligibility';
 import type { Metadata } from 'next';
+
+const deliveryFrom = Math.min(
+  ...SHIPPING_METHODS.filter(method => method !== 'PICKUP').map(
+    method => SHIPPING_PRICES[method]
+  )
+);
 
 // Revalidate pages periodically to pick up product changes
 export const revalidate = 60;
@@ -49,7 +60,8 @@ export async function generateStaticParams() {
   }
 }
 
-type Params = Promise<{ locale: 'fa' | 'en'; slug: string }>;
+type Locale = 'fa' | 'en';
+type Params = Promise<{ locale: Locale; slug: string }>;
 
 export async function generateMetadata({
   params,
@@ -65,7 +77,11 @@ export async function generateMetadata({
       select: {
         title: true,
         description: true,
-        images: { select: { url: true } },
+        images: {
+          orderBy: publicProductSelect.images.orderBy,
+          select: { url: true },
+          take: 1,
+        },
         translations:
           locale === 'en' && savedTranslationsOnly
             ? publicProductSelect.translations
@@ -133,113 +149,195 @@ export async function generateMetadata({
   };
 }
 
+async function localizeProduct(
+  product: {
+    slug: string;
+    title: string;
+    description: string;
+    translations: { locale: string; title: string; description: string }[];
+  },
+  locale: Locale,
+  tHome: Awaited<ReturnType<typeof getTranslations<'home'>>>
+) {
+  if (locale === 'fa') {
+    return { title: product.title, description: product.description };
+  }
+
+  const saved = product.translations.find(row => row.locale === 'en');
+  let title = saved?.title;
+  let description = saved?.description;
+  const hasPersian = (text: string) => /[\u0600-\u06FF]/.test(text);
+  if (
+    !savedTranslationsOnly &&
+    (!title || !description) &&
+    (hasPersian(product.title) || hasPersian(product.description))
+  ) {
+    try {
+      const en = await translateProductFields(
+        { title: product.title, description: product.description },
+        'fa',
+        'en'
+      );
+      title = title || en.title;
+      description = description || en.description;
+    } catch {
+      // Keep the existing fallback when the translator is unavailable.
+    }
+  }
+
+  const useSaved = savedTranslationsOnly && saved;
+  if (!useSaved && product.slug === 'handmade-ceramic-bowl') {
+    return {
+      title: tHome('sampleProducts.ceramicBowl.title'),
+      description: tHome('sampleProducts.ceramicBowl.description'),
+    };
+  }
+  if (!useSaved && product.slug === 'silver-turquoise-necklace') {
+    return {
+      title: tHome('sampleProducts.silverNecklace.title'),
+      description: tHome('sampleProducts.silverNecklace.description'),
+    };
+  }
+
+  title ??= product.title;
+  description ??= product.description;
+  // Saved English copy may include Persian craft terms.
+  const isUntranslated = useSaved ? mainlyPersian : hasPersian;
+  return {
+    title: isUntranslated(title)
+      ? product.slug
+          .split('-')
+          .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+          .join(' ')
+      : title,
+    description: isUntranslated(description) ? '' : description,
+  };
+}
+
 export default async function Page({ params }: { params: Params }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
 
-  // Fetch the product directly - let the actual query determine if it exists
   const product = await db.product.findFirst({
     where: { slug, ...publicProductWhere },
     select: publicProductSelect,
   });
+  if (!product) notFound();
 
-  // Return 404 if product doesn't exist, is inactive, or is a test product
-  if (!product) {
-    notFound();
-  }
+  const [t, tCategories, tHome, tNav, tCommon, reviews, related] =
+    await Promise.all([
+      getTranslations({ locale, namespace: 'product' }),
+      getTranslations({ locale, namespace: 'categories' }),
+      getTranslations({ locale, namespace: 'home' }),
+      getTranslations({ locale, namespace: 'navigation' }),
+      getTranslations({ locale, namespace: 'common' }),
+      db.review.findMany({
+        where: { productId: product.id, status: 'APPROVED' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 5,
+        select: { rating: true, title: true, body: true, createdAt: true },
+      }),
+      product.categoryId
+        ? db.product.findMany({
+            where: {
+              ...publicProductWhere,
+              categoryId: product.categoryId,
+              id: { not: product.id },
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 4,
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              description: true,
+              priceToman: true,
+              stock: true,
+              seller: {
+                select: {
+                  displayName: true,
+                  shopName: true,
+                  handle: true,
+                  verified: true,
+                },
+              },
+              images: {
+                orderBy: publicProductSelect.images.orderBy,
+                take: 1,
+                select: { url: true, alt: true },
+              },
+              translations: {
+                where: { locale },
+                select: { title: true, description: true },
+              },
+            },
+          })
+        : [],
+    ]);
 
-  const [t, tCategories, tHome, ratings] = await Promise.all([
-    getTranslations({ locale: locale, namespace: 'product' }),
-    getTranslations({ locale: locale, namespace: 'categories' }),
-    getTranslations({ locale: locale, namespace: 'home' }),
-    getApprovedProductRatings(db.review, [product.id]),
+  const [localized, ratings] = await Promise.all([
+    localizeProduct(product, locale, tHome),
+    getApprovedProductRatings(db.review, [
+      product.id,
+      ...related.map(item => item.id),
+    ]),
   ]);
   const rating = ratings.get(product.id);
+  const { title, description } = localized;
+  const { category, seller } = product;
+  const makerName = seller.displayName || seller.shopName;
+  const region =
+    locale === 'en' && seller.region === 'تهران' ? 'Tehran' : seller.region;
+  const categoryName =
+    category &&
+    (tCategories.has(category.slug)
+      ? tCategories(category.slug)
+      : category.name);
 
-  const saved =
-    locale === 'en'
-      ? product.translations.find(row => row.locale === 'en')
-      : undefined;
-  let translatedTitle = saved?.title;
-  let translatedDescription = saved?.description;
-  if (locale === 'en' && !savedTranslationsOnly) {
-    if (!translatedTitle || !translatedDescription) {
-      const hasPersian =
-        /[\u0600-\u06FF]/.test(product.title) ||
-        /[\u0600-\u06FF]/.test(product.description);
-      if (hasPersian) {
-        try {
-          const en = await translateProductFields(
-            { title: product.title, description: product.description },
-            'fa',
-            'en'
-          );
-          translatedTitle = translatedTitle || en.title;
-          translatedDescription = translatedDescription || en.description;
-        } catch {
-          // Ignore translation errors and keep Persian as last resort
-        }
-      }
-    }
+  const explore = `/${locale}/explore`;
+  const breadcrumbs = [
+    { name: tNav('home'), href: `/${locale}` },
+    ...(category
+      ? [
+          {
+            name: categoryName || t('category'),
+            href: `${explore}?category=${encodeURIComponent(category.slug)}`,
+          },
+        ]
+      : []),
+    { name: title, href: `/${locale}/product/${slug}` },
+  ];
+  let tagValues = product.tags;
+  if (tagValues && typeof tagValues === 'object' && !Array.isArray(tagValues)) {
+    const translated = tagValues[locale];
+    tagValues =
+      Array.isArray(translated) && translated.length
+        ? translated
+        : (tagValues.fa ?? null);
   }
+  const tagLabels = Array.isArray(tagValues)
+    ? tagValues.flatMap(tag =>
+        typeof tag === 'string' && tag.trim() ? [tag.replace(/_/g, ' ')] : []
+      )
+    : [];
 
-  const localized = {
-    title: translatedTitle ?? product.title,
-    description: translatedDescription ?? product.description,
-    categoryName: product.category?.name ?? '',
-    sellerDisplayName: product.seller.displayName || product.seller.shopName,
-    sellerRegion: product.seller.region ?? undefined,
-    sellerBio: product.seller.bio ?? undefined,
-  };
+  const dateFormat = new Intl.DateTimeFormat(
+    locale === 'fa' ? 'fa-IR-u-ca-persian-nu-arabext' : 'en-US',
+    {
+      dateStyle: 'medium',
+      timeZone: locale === 'fa' ? 'Asia/Tehran' : 'UTC',
+    }
+  );
 
-  if (locale === 'en') {
-    const useSaved = savedTranslationsOnly && saved;
-    if (!useSaved && product.slug === 'handmade-ceramic-bowl') {
-      localized.title = tHome('sampleProducts.ceramicBowl.title');
-      localized.description = tHome('sampleProducts.ceramicBowl.description');
-    } else if (!useSaved && product.slug === 'silver-turquoise-necklace') {
-      localized.title = tHome('sampleProducts.silverNecklace.title');
-      localized.description = tHome(
-        'sampleProducts.silverNecklace.description'
-      );
-    }
-    // Final guard: hide Persian text if no translation is available. A saved
-    // English listing may include Persian craft terms, so only a mainly
-    // Persian field counts as untranslated there.
-    const hasFa = useSaved
-      ? mainlyPersian
-      : (text: string) => /[\u0600-\u06FF]/.test(text);
-    if (hasFa(localized.description)) {
-      localized.description = '';
-    }
-    if (hasFa(localized.title)) {
-      localized.title = product.slug
-        .split('-')
-        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-    }
-
-    // Ensure category is localized even if DB name is Persian
-    // Category label should be localized regardless of seed data
-    if (product.category?.slug) {
-      localized.categoryName = tCategories(
-        product.category.slug as unknown as string
-      );
-    }
-    // Transliterate simple region names
-    if (product.seller.region === 'تهران') localized.sellerRegion = 'Tehran';
-    // If bio contains Persian characters, omit it on EN
-    if (/[\u0600-\u06FF]/.test(product.seller.bio || '')) {
-      localized.sellerBio = undefined;
-    }
-  } else {
-    if (product.category?.slug) {
-      // Always prefer i18n category labels over DB mixed-language names
-      localized.categoryName = tCategories(
-        product.category.slug as unknown as string
-      );
-    }
-  }
+  const wishlist = (
+    <WishlistButton
+      productId={product.id}
+      initialIsInWishlist={false}
+      variant="large"
+      className="size-control min-h-11 min-w-11 border border-input bg-background text-foreground hover:bg-accent hover:text-primary"
+      labels={{ add: t('addToWishlist'), remove: t('removeFromWishlist') }}
+    />
+  );
 
   return (
     <>
@@ -247,17 +345,14 @@ export default async function Page({ params }: { params: Params }) {
       <FirstPartyProductView productId={product.id} locale={locale} />
       <ProductJsonLd
         product={{
-          title: localized.title,
-          description: localized.description,
+          title,
+          description,
           priceToman: product.priceToman,
-          images: product.images.map(img => ({
-            url: img.url,
-            alt: img.alt || undefined,
+          images: product.images.map(({ url, alt }) => ({
+            url,
+            alt: alt || undefined,
           })),
-          seller: {
-            displayName: product.seller.displayName,
-            handle: product.seller.handle!,
-          },
+          seller: { displayName: seller.displayName, handle: seller.handle! },
           ratingAvg: rating?.average ?? 0,
           ratingCount: rating?.count ?? 0,
           slug: product.slug,
@@ -265,224 +360,253 @@ export default async function Page({ params }: { params: Params }) {
         locale={locale}
       />
       <BreadcrumbJsonLd
-        items={(() => {
-          const base = 'https://www.kiarakraft.com';
-          const items = [
-            {
-              name: locale === 'fa' ? 'خانه' : 'Home',
-              url: `${base}/${locale}`,
-              position: 1,
-            },
-          ];
-          if (product.category?.slug) {
-            items.push({
-              name:
-                locale === 'fa'
-                  ? localized.categoryName || 'دسته بندی'
-                  : localized.categoryName || 'Category',
-              url: `${base}/${locale}/explore?category=${product.category.slug}`,
-              position: 2,
-            });
-            items.push({
-              name: localized.title,
-              url: `${base}/${locale}/product/${product.slug}`,
-              position: 3,
-            });
-          } else {
-            items.push({
-              name: localized.title,
-              url: `${base}/${locale}/product/${product.slug}`,
-              position: 2,
-            });
-          }
-          return items;
-        })()}
+        items={breadcrumbs.map(({ name, href }, index) => ({
+          name,
+          url: `https://www.kiarakraft.com${href}`,
+          position: index + 1,
+        }))}
       />
-      <div>
-        {/* render gallery + details */}
-        <div className="min-h-screen py-8">
-          <div className="container mx-auto px-4">
-            {/* Back Button */}
-            <Link
-              href={`/${locale}/explore`}
-              className="inline-flex items-center gap-2 mb-6 text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              {t('backToExplore')}
-            </Link>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-              {/* Product Images */}
-              <div className="space-y-4">
-                <div className="relative aspect-square rounded-lg overflow-hidden bg-gray-100">
-                  <Image
-                    src={product.images?.[0]?.url || '/placeholder-product.jpg'}
-                    alt={product.images?.[0]?.alt || localized.title}
-                    fill
-                    className="object-cover"
-                    priority
+      <div className="mx-auto max-w-page px-gutter py-8 lg:py-14">
+        <nav
+          aria-label={t('breadcrumb')}
+          className="mb-4 text-caption text-muted-foreground"
+        >
+          <ol role="list" className="flex flex-wrap items-center gap-x-2">
+            {breadcrumbs.map(({ name, href }, index) => (
+              <li
+                key={href}
+                className="flex min-w-0 items-center gap-2 wrap-anywhere"
+              >
+                {index > 0 && (
+                  <ChevronRight
+                    className="size-4 shrink-0 rtl:rotate-180"
+                    aria-hidden="true"
                   />
+                )}
+                {index === breadcrumbs.length - 1 ? (
+                  <span aria-current="page" dir="auto">
+                    {name}
+                  </span>
+                ) : (
+                  <Link
+                    href={href}
+                    className="inline-flex min-h-6 items-center rounded-sm underline underline-offset-4 hover:text-primary"
+                    dir="auto"
+                  >
+                    {name}
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ol>
+        </nav>
+
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-11">
+          <ProductGallery
+            key={product.id}
+            title={title}
+            photos={product.images}
+          />
+
+          <div className="min-w-0 space-y-5">
+            <div className="space-y-2">
+              <h1
+                className="text-[1.625rem] leading-(--leading-heading) font-extrabold wrap-anywhere lg:text-[2.125rem]"
+                dir="auto"
+              >
+                {title}
+              </h1>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+                <div className="min-w-0 text-section font-extrabold wrap-anywhere text-primary">
+                  <PriceWithFx amount={product.priceToman} />
                 </div>
+                {product.stock > 0 ? (
+                  <span className="text-caption font-medium text-muted-foreground">
+                    {t('unitsInStock', { count: product.stock })}
+                  </span>
+                ) : (
+                  <Badge variant="destructive">{t('outOfStock')}</Badge>
+                )}
               </div>
+              {rating && <ProductRating rating={rating} />}
+            </div>
 
-              {/* Product Details */}
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-3xl md:text-4xl font-bold mb-4">
-                    {localized.title}
-                  </h1>
-
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="text-3xl font-bold text-primary">
-                      <PriceWithFx
-                        amount={product.priceToman}
-                        showConversions={true}
+            <div className="flex items-start gap-3.5 rounded-panel border p-3.5">
+              <Store
+                className="mt-1 size-6 shrink-0 text-primary"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 space-y-0.5 wrap-anywhere">
+                {seller.handle ? (
+                  <Link
+                    href={`/${locale}/shop/${seller.handle}`}
+                    className="inline-flex min-h-6 items-center rounded-sm font-bold underline underline-offset-4 hover:text-primary"
+                    dir="auto"
+                  >
+                    {makerName}
+                  </Link>
+                ) : (
+                  <p className="font-bold" dir="auto">
+                    {makerName}
+                  </p>
+                )}
+                {region && (
+                  <p className="text-caption text-muted-foreground" dir="auto">
+                    {region}
+                  </p>
+                )}
+                {seller.verified && (
+                  <div className="flex items-center gap-1.5 text-caption text-success">
+                    <div aria-hidden="true" className="flex shrink-0">
+                      <VerifiedBadge
+                        verified
+                        size="sm"
+                        variant="compact"
+                        className="text-success"
                       />
                     </div>
-                    {product.stock > 0 ? (
-                      <Badge variant="secondary">{t('inStock')}</Badge>
-                    ) : (
-                      <Badge variant="destructive">{t('outOfStock')}</Badge>
-                    )}
-                  </div>
-
-                  {rating && <ProductRating rating={rating} className="mb-4" />}
-                </div>
-
-                {/* Seller Info */}
-                <div className="border rounded-lg p-4">
-                  <div className="flex items-center gap-3 mb-2">
-                    <Store className="h-5 w-5 text-muted-foreground" />
-                    <div>
-                      <div className="font-semibold">
-                        {product.seller.handle ? (
-                          <Link
-                            href={`/${locale}/shop/${product.seller.handle}`}
-                            className="hover:text-primary transition-colors cursor-pointer"
-                          >
-                            {localized.sellerDisplayName}
-                          </Link>
-                        ) : (
-                          localized.sellerDisplayName
-                        )}
-                      </div>
-                      {localized.sellerRegion && (
-                        <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                          <MapPin className="h-3 w-3" />
-                          {localized.sellerRegion}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {localized.sellerBio && (
-                    <p className="text-sm text-muted-foreground">
-                      {localized.sellerBio}
-                    </p>
-                  )}
-                </div>
-
-                {/* Description */}
-                <div>
-                  <h3 className="text-lg font-semibold mb-3">
-                    {t('description')}
-                  </h3>
-                  <p className="text-muted-foreground leading-relaxed">
-                    {localized.description}
-                  </p>
-                </div>
-
-                {/* Category */}
-                <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="text-sm font-medium">
-                      {t('category')}:
-                    </span>
-                    <Badge variant="outline">{localized.categoryName}</Badge>
-                  </div>
-                </div>
-
-                {/* Tags */}
-                {product.tags &&
-                  (() => {
-                    // Handle both formats: simple array or object with language keys
-                    let tagsToDisplay: string[] = [];
-
-                    if (Array.isArray(product.tags)) {
-                      // Old format: simple array of Persian tags
-                      tagsToDisplay = product.tags as string[];
-                    } else if (
-                      typeof product.tags === 'object' &&
-                      product.tags !== null
-                    ) {
-                      // New format: object with fa/en keys
-                      const tagsObj = product.tags as {
-                        fa?: string[];
-                        en?: string[];
-                      };
-                      if (
-                        locale === 'en' &&
-                        tagsObj.en &&
-                        tagsObj.en.length > 0
-                      ) {
-                        tagsToDisplay = tagsObj.en;
-                      } else if (tagsObj.fa) {
-                        tagsToDisplay = tagsObj.fa;
-                      }
-                    }
-
-                    return tagsToDisplay.length > 0 ? (
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium">
-                            {t('tags')}:
-                          </span>
-                          {tagsToDisplay.map((tag, index) => (
-                            <Link
-                              key={index}
-                              href={`/${locale}/explore?q=${encodeURIComponent(tag.replace(/_/g, ' '))}`}
-                              className="inline-block"
-                            >
-                              <Badge
-                                variant="secondary"
-                                className="text-xs cursor-pointer hover:bg-secondary/80 transition-colors"
-                              >
-                                {tag.replace(/_/g, ' ')}
-                              </Badge>
-                            </Link>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null;
-                  })()}
-
-                {/* Purchase Section */}
-                {product.stock > 0 && (
-                  <div className="border-t pt-6 space-y-4">
-                    <AddToCartButton
-                      product={{
-                        id: product.id,
-                        slug,
-                        stock: product.stock,
-                      }}
-                    />
-
-                    <div className="flex gap-3">
-                      <div className="flex-1">
-                        <WishlistButton
-                          productId={product.id}
-                          initialIsInWishlist={false}
-                          variant="large"
-                          className="w-full h-12 border border-input bg-background hover:bg-accent hover:text-accent-foreground"
-                        />
-                      </div>
-                    </div>
+                    {t('verifiedSeller')}
                   </div>
                 )}
               </div>
             </div>
+
+            {product.stock > 0 ? (
+              <AddToCartButton
+                key={product.id}
+                product={{ id: product.id, slug, stock: product.stock }}
+              >
+                {wishlist}
+              </AddToCartButton>
+            ) : (
+              wishlist
+            )}
+
+            {description && (
+              <div>
+                <h2 className="mb-2 text-intro font-bold">
+                  {t('description')}
+                </h2>
+                <p
+                  className="wrap-anywhere whitespace-pre-line text-muted-foreground"
+                  dir="auto"
+                >
+                  {description}
+                </p>
+              </div>
+            )}
+
+            {tagLabels.length > 0 && (
+              <ul
+                role="list"
+                aria-label={t('tags')}
+                className="flex flex-wrap gap-2"
+              >
+                {[...new Set(tagLabels)].map(tag => (
+                  <li key={tag} className="min-w-0">
+                    <Link
+                      href={`${explore}?q=${encodeURIComponent(tag)}`}
+                      className="inline-flex min-h-6 items-center rounded-full bg-secondary px-2.5 py-1 text-caption font-medium wrap-anywhere hover:underline"
+                      dir="auto"
+                    >
+                      {tag}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="space-y-1 rounded-panel bg-muted px-4.5 py-3.5 text-caption wrap-anywhere">
+              <p>
+                {t('shippingFrom', {
+                  price: deliveryFrom,
+                  currency: tCommon('currency'),
+                })}
+              </p>
+              <p>{t('returnTerms', { days: RETURN_WINDOW_DAYS })}</p>
+            </div>
           </div>
         </div>
+
+        {reviews.length > 0 && (
+          <section
+            aria-labelledby="product-reviews"
+            className="mt-10 border-t pt-7 lg:mt-14"
+          >
+            <h2
+              id="product-reviews"
+              className="mb-4 text-section font-extrabold"
+            >
+              {t('reviews')}
+            </h2>
+            <ul role="list" className="divide-y">
+              {reviews.map((review, index) => (
+                <li key={index} className="space-y-1 py-4 wrap-anywhere">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div aria-hidden="true" className="inline-flex">
+                        <RatingStars rating={review.rating} />
+                      </div>
+                      {t('reviewRating', { rating: review.rating })}
+                    </div>
+                    <time dateTime={review.createdAt.toISOString()}>
+                      {dateFormat.format(review.createdAt)}
+                    </time>
+                  </div>
+                  {review.title && (
+                    <h3 className="font-bold" dir="auto">
+                      {review.title}
+                    </h3>
+                  )}
+                  {review.body && (
+                    <p className="whitespace-pre-line" dir="auto">
+                      {review.body}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
+
+      {related.length > 0 && (
+        <section
+          aria-labelledby="related-products"
+          className="bg-muted py-10 lg:py-14"
+        >
+          <div className="mx-auto max-w-page px-gutter">
+            <h2
+              id="related-products"
+              className="mb-4 text-section font-extrabold lg:mb-6"
+            >
+              {t('relatedProducts')}
+            </h2>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5.5">
+              {related.map(({ translations, images, ...item }) => (
+                <ProductCard
+                  key={item.id}
+                  product={{
+                    ...item,
+                    title: translations[0]?.title || item.title,
+                    description:
+                      translations[0]?.description || item.description,
+                    images: images.map(({ url, alt }) => ({
+                      url,
+                      alt: alt || undefined,
+                    })),
+                    rating: ratings.get(item.id),
+                  }}
+                  compact
+                  cartFeedback="toast"
+                  sizes="(min-width: 77.5rem) 282px, (min-width: 64rem) calc(25vw - 28.5px), calc(50vw - 28px)"
+                />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
     </>
   );
 }

@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
+import { useFormatter, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Minus, Plus } from 'lucide-react';
+import { parseQuantity } from '@/lib/quantity';
 
 interface QuantitySelectorProps {
   value: number;
@@ -11,6 +13,7 @@ interface QuantitySelectorProps {
   max?: number;
   min?: number;
   disabled?: boolean;
+  inputId?: string;
 }
 
 export function QuantitySelector({
@@ -19,80 +22,77 @@ export function QuantitySelector({
   max = 99,
   min = 1,
   disabled = false,
+  inputId,
 }: QuantitySelectorProps) {
-  const [inputValue, setInputValue] = useState(value.toString());
+  const t = useTranslations('product');
+  const format = useFormatter();
+  const [draft, setDraft] = useState<string | null>(null);
+  const localizedValue = format.number(value, { useGrouping: false });
 
-  const handleDecrease = () => {
-    const newValue = Math.max(min, value - 1);
-    onChange(newValue);
-    setInputValue(newValue.toString());
+  const step = (offset: number) => {
+    setDraft(null);
+    const nextValue = value + offset;
+    if (nextValue >= min && nextValue <= max) onChange(nextValue);
   };
 
-  const handleIncrease = () => {
-    const newValue = Math.min(max, value + 1);
-    onChange(newValue);
-    setInputValue(newValue.toString());
+  const handleInputChange = (input: string) => {
+    const nextValue = parseQuantity(input, min, max);
+    setDraft(nextValue === null ? input : null);
+    if (nextValue !== null && nextValue !== value) onChange(nextValue);
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const inputVal = e.target.value;
-    setInputValue(inputVal);
-
-    const numVal = parseInt(inputVal);
-    if (!isNaN(numVal) && numVal >= min && numVal <= max) {
-      onChange(numVal);
+  const handleInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      step(event.key === 'ArrowUp' ? 1 : -1);
     }
-  };
-
-  const handleInputBlur = () => {
-    const numVal = parseInt(inputValue);
-    if (isNaN(numVal) || numVal < min || numVal > max) {
-      setInputValue(value.toString());
-    }
+    if (event.key === 'Enter' || event.key === 'Escape') setDraft(null);
   };
 
   return (
-    <div
-      className="flex items-center border rounded-md"
-      role="group"
-      aria-label="Quantity selector"
-    >
+    <div className="inline-flex max-w-full items-stretch rounded-control border border-input">
       <Button
+        type="button"
         variant="ghost"
         size="icon"
-        onClick={handleDecrease}
+        onClick={() => step(-1)}
         disabled={disabled || value <= min}
-        className="h-8 w-8 rounded-none"
-        aria-label="Decrease quantity"
+        className="min-h-[44px] min-w-[44px] rounded-e-none focus-visible:z-10"
+        aria-label={t('decreaseQuantity')}
       >
-        <Minus className="h-3 w-3" aria-hidden="true" />
+        <Minus className="size-4" aria-hidden="true" />
       </Button>
 
       <Input
-        type="number"
-        value={inputValue}
-        onChange={handleInputChange}
-        onBlur={handleInputBlur}
+        id={inputId}
+        type="text"
+        inputMode="numeric"
+        dir="ltr"
+        value={draft ?? localizedValue}
+        onChange={event => handleInputChange(event.target.value)}
+        onBlur={() => setDraft(null)}
+        onKeyDown={handleInputKeyDown}
         disabled={disabled}
-        className="h-8 w-16 text-center border-0 border-l border-r rounded-none focus-visible:ring-0"
-        min={min}
-        max={max}
-        aria-label="Quantity"
+        className="min-w-0 w-16 rounded-none border-y-0 px-1 py-0 text-center focus-visible:z-10"
+        aria-label={inputId ? undefined : t('quantity')}
+        aria-invalid={draft ? true : undefined}
         role="spinbutton"
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
+        aria-valuetext={localizedValue}
       />
 
       <Button
+        type="button"
         variant="ghost"
         size="icon"
-        onClick={handleIncrease}
+        onClick={() => step(1)}
         disabled={disabled || value >= max}
-        className="h-8 w-8 rounded-none"
-        aria-label="Increase quantity"
+        className="min-h-[44px] min-w-[44px] rounded-s-none focus-visible:z-10"
+        aria-label={t('increaseQuantity')}
       >
-        <Plus className="h-3 w-3" aria-hidden="true" />
+        <Plus className="size-4" aria-hidden="true" />
       </Button>
     </div>
   );
