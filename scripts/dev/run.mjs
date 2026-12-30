@@ -95,6 +95,7 @@ async function main() {
         'translation-budget',
         'password-reset',
         'ai-budget',
+        'ai-gateway',
         'deployment-policy',
         'staging-side-effects',
         'staging-extra-boundaries',

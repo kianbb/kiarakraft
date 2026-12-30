@@ -1,18 +1,8 @@
-import { AIBudgetError, reserveAICall } from '@/lib/ai-budget';
 import { URL } from 'url';
-import * as Sentry from '@sentry/nextjs';
 import sanitizeHtml from 'sanitize-html';
 
 const MAX_IMAGE_SIZE_MB = 10;
 const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
-
-// Legacy cost estimates, not invoice-safe prices or authorization limits.
-export const AI_COSTS = {
-  GPT5_MINI_INPUT: 0.00025, // per 1K tokens ($0.25 per 1M tokens)
-  GPT5_MINI_OUTPUT: 0.002, // per 1K tokens ($2.00 per 1M tokens)
-  GPT_IMAGE_1_EDIT: 0.167, // per image (high quality 1024x1024)
-  AVERAGE_TOKENS_PER_REQUEST: 2000, // Conservative estimate
-};
 
 /**
  * Sanitize user input to prevent prompt injection attacks
@@ -132,65 +122,6 @@ export function validateImageUrl(url: string): {
   } catch {
     return { valid: false, error: 'Invalid URL format' };
   }
-}
-
-/**
- * Track AI API usage for cost control
- */
-export async function trackAIUsage(
-  userId: string,
-  service: 'GPT5_MINI' | 'GPT_IMAGE_1',
-  estimatedCost: number
-): Promise<{ allowed: boolean; monthlyTotal: number; limit: number }> {
-  try {
-    if (service !== 'GPT5_MINI' && service !== 'GPT_IMAGE_1') {
-      throw new AIBudgetError('INVALID_INPUT', 'Unknown AI usage service');
-    }
-    const reservation = await reserveAICall({
-      userId,
-      purpose: 'legacy-usage',
-      kind: service === 'GPT5_MINI' ? 'text' : 'image',
-      estimatedUsd: estimatedCost,
-    });
-    return {
-      allowed: true,
-      monthlyTotal: reservation.userMonthlyReservedUsd,
-      limit: reservation.userLimitUsd,
-    };
-  } catch (error) {
-    // SECURITY: Fail closed - deny expensive AI operations if tracking fails
-    // This prevents attackers from bypassing cost limits by disrupting the database
-    if (!(error instanceof AIBudgetError)) Sentry.captureException(error);
-
-    return {
-      allowed: false,
-      monthlyTotal: 0,
-      limit: 0,
-    };
-  }
-}
-
-/**
- * Estimate cost for a GPT-5 mini request
- */
-export function estimateGPT5MiniCost(
-  inputTokens: number,
-  outputTokens: number
-): number {
-  if (
-    !Number.isSafeInteger(inputTokens) ||
-    inputTokens < 0 ||
-    !Number.isSafeInteger(outputTokens) ||
-    outputTokens < 0
-  ) {
-    throw new AIBudgetError(
-      'INVALID_INPUT',
-      'AI token counts must be non-negative safe integers'
-    );
-  }
-  const inputCost = (inputTokens / 1000) * AI_COSTS.GPT5_MINI_INPUT;
-  const outputCost = (outputTokens / 1000) * AI_COSTS.GPT5_MINI_OUTPUT;
-  return inputCost + outputCost;
 }
 
 /**

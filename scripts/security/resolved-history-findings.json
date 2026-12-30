@@ -21,6 +21,20 @@
       "contents": "Local SQLite file path and an early NEXTAUTH_SECRET",
       "resolution": "The early auth secret differs from every current deployment binding (private comparison, 10 November 2026), so it signs nothing in use.",
       "resolvedOn": "2026-11-22"
+    },
+    {
+      "blob": "635e9fee95feb46ba2f86733ca6ec81144cc0922",
+      "path": "test/ai-budget.test.ts",
+      "contents": "A synthetic OPENAI_API_KEY test value written as a literal on the unmerged task/p3a-ai-gateway branch",
+      "resolution": "Not a credential: a fixed synthetic test string, checked by fingerprint not to match the owner's real key. The current files build the value at run time.",
+      "resolvedOn": "2026-12-29"
+    },
+    {
+      "blob": "2e641483412dd6b11cdb6a2b5914488c4929ec3b",
+      "path": "test/helpers/ai-model.ts",
+      "contents": "A synthetic OPENAI_API_KEY test value written as a literal on the unmerged task/p3a-ai-gateway branch",
+      "resolution": "Not a credential: a fixed synthetic test string, checked by fingerprint not to match the owner's real key. The current files build the value at run time.",
+      "resolvedOn": "2026-12-29"
     }
   ]
 }
