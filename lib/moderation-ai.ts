@@ -1,7 +1,5 @@
-import OpenAI from 'openai';
-import * as Sentry from '@sentry/nextjs';
-import { sanitizeForPrompt, validateImageUrl } from '@/lib/security-utils';
-import { AIBudgetError, reserveAICall } from '@/lib/ai-budget';
+import { requireAIResult, triageListing } from './ai/gateway';
+import { validateImageUrl } from './security-utils';
 
 type EligibilityResult = {
   status: 'APPROVED' | 'REJECTED';
@@ -10,222 +8,27 @@ type EligibilityResult = {
   reasons_fa?: string[];
 };
 
-// Define clear marketplace criteria
-const MARKETPLACE_CRITERIA = `
-You are evaluating products for Kiara Kraft, a premium Iranian handmade marketplace similar to Etsy.
-
-EVALUATION CRITERIA:
-
-1. HANDMADE/ARTISANAL QUALITY (Required)
-   - Product must show clear evidence of being handmade, handcrafted, or artisanal
-   - Look for: unique details, slight variations, artisan techniques, traditional craftsmanship
-   - Reject: mass-produced items, factory-made products, dropshipped goods
-
-2. ORIGINALITY & CREATIVITY
-   - Products should show creative effort and personal touch
-   - Custom designs, unique patterns, or traditional motifs are positive signals
-   - Generic stock items or simple reselling should be rejected
-
-3. PRODUCT PRESENTATION
-   - Clear, well-lit photos showing the actual product
-   - Honest representation of the item
-   - Reject: stock photos, misleading images, very poor quality photos
-
-4. MARKETPLACE APPROPRIATENESS
-   - Products should be legal and appropriate for an online marketplace
-   - No weapons, counterfeit goods, or inappropriate content
-   - Traditional Iranian crafts and modern handmade items are both welcome
-
-5. CULTURAL & ARTISTIC VALUE
-   - Traditional Iranian/Persian crafts are highly valued (carpets, pottery, calligraphy, etc.)
-   - Modern handmade items with cultural elements are encouraged
-   - International handmade styles are also acceptable if truly handcrafted
-
-IMPORTANT: Be inclusive of various skill levels - from beginner crafters to master artisans.
-The key requirement is that items are genuinely handmade with effort and care.
-
-Based on these criteria, you must return ONLY "APPROVED" or "REJECTED" with clear reasoning.
-Never return "REVIEW" or "PENDING" - make a definitive decision.
-If uncertain, lean towards APPROVED to support artisans, unless there are clear red flags.
-`;
-
 export async function assessProductWithAI(input: {
   title: string;
   description: string;
   imageUrl?: string;
   categorySlug?: string;
   price?: number;
-  userId?: string;
+  userId: string;
   signal?: AbortSignal;
 }): Promise<EligibilityResult> {
-  try {
-    const openaiKey = process.env.OPENAI_API_KEY;
-
-    if (!openaiKey) {
-      console.error('⚠️ No OpenAI API key found - cannot assess product');
-      throw new Error('AI configuration error - please contact support');
-    }
-
-    // Validate image URL if provided
-    if (input.imageUrl) {
-      const urlValidation = validateImageUrl(input.imageUrl);
-      if (!urlValidation.valid) {
-        console.warn(
-          `Invalid image URL for assessment: ${urlValidation.error}`
-        );
-        // Continue without image if URL is invalid
-        input.imageUrl = undefined;
-      }
-    }
-
-    // Prepare the messages for GPT-4 Vision
-    const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+  const { signal, imageUrl, ...listing } = input;
+  return requireAIResult(
+    await triageListing(
       {
-        role: 'system',
-        content: MARKETPLACE_CRITERIA,
+        ...listing,
+        imageUrl:
+          imageUrl && validateImageUrl(imageUrl).valid ? imageUrl : undefined,
       },
-      {
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text: `Please evaluate this product for our handmade marketplace:
-
-Title: ${sanitizeForPrompt(input.title, 200)}
-Description: ${sanitizeForPrompt(input.description, 1000)}
-Category: ${sanitizeForPrompt(input.categorySlug || 'Not specified', 50)}
-Price: ${input.price ? `${input.price} Toman` : 'Not specified'}
-
-IMPORTANT INSTRUCTION - Think in TWO languages separately:
-
-STEP 1: Think in ENGLISH
-Analyze this product as if you only speak English. Write your assessment naturally in English.
-
-STEP 2: Think in PERSIAN (فارسی)
-حالا فراموش کن که انگلیسی بلد هستی. این محصول را به عنوان یک فارسی‌زبان بومی ارزیابی کن.
-دلایل را طبیعی و روان به فارسی بنویس، نه ترجمه از انگلیسی.
-
-You MUST respond with valid JSON:
-{
-  "status": "APPROVED" or "REJECTED",
-  "confidence": 85,
-  "reasons": ["Natural English reason 1", "Natural English reason 2", "Natural English reason 3"],
-  "reasons_fa": ["دلیل طبیعی فارسی ۱", "دلیل طبیعی فارسی ۲", "دلیل طبیعی فارسی ۳"]
-}
-
-CRITICAL RULES:
-- DO NOT TRANSLATE between languages
-- Think independently in each language
-- English reasons: Write as a native English speaker would
-- Persian reasons: بنویس مثل یک فارسی‌زبان که اصلاً انگلیسی بلد نیست
-- Each language should have its own natural expression and cultural context
-- Never mix languages in the same array
-
-${input.imageUrl ? 'An image of the product is provided below.' : 'No image was provided, evaluate based on text only.'}`,
-          },
-          ...(input.imageUrl
-            ? [
-                {
-                  type: 'image_url' as const,
-                  image_url: {
-                    url: input.imageUrl,
-                    detail: 'low' as const, // Use 'low' to save tokens
-                  },
-                },
-              ]
-            : []),
-        ],
-      },
-    ];
-
-    input.signal?.throwIfAborted();
-    await reserveAICall({
-      userId: input.userId,
-      purpose: 'product-assessment',
-      kind: 'text',
-    });
-    const openai = new OpenAI({
-      apiKey: openaiKey,
-      timeout: 120000,
-      maxRetries: 0,
-    });
-
-    const completion = await openai.chat.completions.create(
-      {
-        model: 'gpt-5-mini-2025-08-07', // Using GPT-5 mini for better assessment capabilities
-        messages,
-        max_completion_tokens: 10000, // GPT-5 has invisible reasoning tokens that count toward output
-        response_format: {
-          type: 'json_schema',
-          json_schema: {
-            name: 'product_assessment',
-            strict: true,
-            schema: {
-              type: 'object',
-              properties: {
-                status: {
-                  type: 'string',
-                  enum: ['APPROVED', 'REJECTED'],
-                },
-                confidence: {
-                  type: 'number',
-                  minimum: 0,
-                  maximum: 100,
-                },
-                reasons: {
-                  type: 'array',
-                  items: { type: 'string' },
-                },
-                reasons_fa: {
-                  type: 'array',
-                  items: { type: 'string' },
-                },
-              },
-              required: ['status', 'confidence', 'reasons', 'reasons_fa'],
-              additionalProperties: false,
-            },
-          },
-        },
-      },
-      { signal: input.signal }
-    );
-
-    const response = completion.choices[0]?.message?.content;
-
-    if (!response) {
-      throw new Error('No response from OpenAI');
-    }
-
-    // Parse the JSON response
-    const result = JSON.parse(response) as {
-      status: 'APPROVED' | 'REJECTED';
-      confidence: number;
-      reasons: string[];
-      reasons_fa?: string[];
-    };
-
-    // Ensure status is only APPROVED or REJECTED
-    if (result.status !== 'APPROVED' && result.status !== 'REJECTED') {
-      result.status = result.confidence >= 50 ? 'APPROVED' : 'REJECTED';
-    }
-
-    return {
-      status: result.status,
-      confidence: Math.max(0, Math.min(100, result.confidence)),
-      reasons: result.reasons || [],
-      reasons_fa: result.reasons_fa || result.reasons || [],
-    };
-  } catch (error) {
-    input.signal?.throwIfAborted();
-    if (error instanceof AIBudgetError) throw error;
-    console.error('AI assessment failed');
-    Sentry.captureException(new Error('AI assessment failed'), {
-      tags: { component: 'ai-assessment' },
-    });
-
-    // Don't use fallback - throw error so product stays in review
-    throw new Error('AI assessment failed - manual review required');
-  }
+      signal
+    ),
+    signal
+  );
 }
 
 // Enhanced fallback assessment when AI is not available

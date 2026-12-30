@@ -206,6 +206,7 @@ function setup(
                 status: options.statusChanged ? 'CANCELED' : 'PAID',
               },
             ],
+            event: { create: async () => ({}) },
             orderShipping: { findUnique: async () => null },
             order: {
               update: async ({
@@ -223,7 +224,7 @@ function setup(
                   addressId: sampleOrder.addressId,
                   totalToman: sampleOrder.totalToman,
                   createdAt: sampleOrder.createdAt,
-                  updatedAt: sampleOrder.updatedAt,
+                  updatedAt: new Date(sampleOrder.updatedAt),
                   ...data,
                 };
               },

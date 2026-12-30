@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as Sentry from '@sentry/nextjs';
-import nodemailer from 'smtp-mailer';
 import { render } from '@react-email/render';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
-import { createElement } from 'react';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import * as telemetryPolicy from '../lib/telemetry-policy';
 import * as jsonInput from '../lib/json-input';
 import { isStagingDeployment } from '../lib/deployment-policy';
+import { sendEmail } from '../lib/email/adapter';
+import { getTestEmails } from '../lib/email/local';
+import PasswordResetEmail from '../lib/email-templates/PasswordResetEmail';
+import SellerVerificationEmail from '../lib/email-templates/SellerVerificationEmail';
 import { loadRoute } from './helpers/load-route';
 
 type TelemetryEnvelope = Parameters<
@@ -326,30 +331,166 @@ async function testRequestHook() {
   }
 }
 
+async function testEmailAdapter() {
+  const previousEnv = process.env;
+  const previousFetch = globalThis.fetch;
+  const previousCwd = process.cwd();
+  const directory = await mkdtemp(join(tmpdir(), 'kk-mail-'));
+  const requests: Array<{ url: string; headers: Headers; body: unknown }> = [];
+  const message = {
+    to: ['buyer@kiarakraft.invalid', 'seller@kiarakraft.invalid'],
+    subject: 'بازیابی آزمایشی',
+    text: 'پیام آزمایشی',
+    html: '<p>پیام آزمایشی</p>',
+    idempotencyKey: 'notification/synthetic-job',
+  };
+  const failure = { success: false, error: 'Email delivery failed' };
+  let response = () => Response.json({ id: 'resend-synthetic-id' });
+  globalThis.fetch = async (input, init) => {
+    requests.push({
+      url: String(input),
+      headers: new Headers(init?.headers),
+      body: JSON.parse(String(init?.body)),
+    });
+    return response();
+  };
+
+  try {
+    process.chdir(directory);
+    process.env = { NODE_ENV: 'production' };
+    assert.deepEqual(await sendEmail(message), failure);
+    Object.assign(process.env, {
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: ' ',
+    });
+    assert.deepEqual(await sendEmail(message), failure);
+    Object.assign(process.env, {
+      RESEND_API_KEY: 'test-provider-key',
+      KK_ISOLATED: '1',
+    });
+    assert.deepEqual(await sendEmail(message), failure);
+    delete process.env.KK_ISOLATED;
+    process.env.EMAIL_PROVIDER = 'unknown';
+    assert.deepEqual(await sendEmail(message), failure);
+    assert.equal(requests.length, 0);
+    await assert.rejects(readdir('.local/mail'), { code: 'ENOENT' });
+
+    process.env = { NODE_ENV: 'test' };
+    assert.deepEqual(
+      await sendEmail({ ...message, html: '', text: '' }),
+      failure
+    );
+    const captured = await sendEmail(message);
+    assert.ok(captured.success);
+    assert.equal(captured.provider, 'test');
+    assert.deepEqual(getTestEmails(), [
+      { ...message, messageId: captured.messageId },
+    ]);
+    await assert.rejects(readdir('.local/mail'), { code: 'ENOENT' });
+
+    process.env = {
+      NODE_ENV: 'production',
+      KK_ISOLATED: '1',
+      EMAIL_PROVIDER: 'development',
+    };
+    const written = await sendEmail(message);
+    assert.ok(written.success);
+    assert.equal(written.provider, 'development');
+    const filename = join('.local', 'mail', `${written.messageId}.eml`);
+    assert.deepEqual(await readdir('.local/mail'), [
+      `${written.messageId}.eml`,
+    ]);
+    assert.equal((await stat(filename)).mode & 0o777, 0o600);
+    const contents = await readFile(filename, 'utf8');
+    assert.match(
+      contents,
+      /To: buyer@kiarakraft\.invalid,\r\n seller@kiarakraft\.invalid\r\n/
+    );
+    const subject = contents.split('\r\nDate:')[0].split('Subject: ')[1];
+    assert.equal(
+      Array.from(subject.matchAll(/=\?UTF-8\?B\?([^?]+)\?=/g), match =>
+        Buffer.from(match[1], 'base64').toString('utf8')
+      ).join(''),
+      message.subject
+    );
+    assert.match(contents, /Content-Type: multipart\/alternative/);
+    assert.ok(contents.includes(Buffer.from(message.text).toString('base64')));
+    assert.ok(contents.includes(Buffer.from(message.html).toString('base64')));
+    assert.equal(requests.length, 0);
+
+    process.env = {
+      NODE_ENV: 'production',
+      RESEND_API_KEY: 'test-provider-key',
+    };
+    assert.deepEqual(await sendEmail(message), {
+      success: true,
+      provider: 'resend',
+      messageId: 'resend-synthetic-id',
+    });
+    const [request] = requests;
+    assert.equal(request.url, 'https://api.resend.com/emails');
+    assert.equal(
+      request.headers.get('Idempotency-Key'),
+      message.idempotencyKey
+    );
+    assert.deepEqual(request.body, {
+      from: 'noreply@kiarakraft.com',
+      to: message.to,
+      subject: message.subject,
+      html: message.html,
+      text: message.text,
+    });
+    const { html: _html, ...textOnly } = message;
+    for (const fail of [
+      () => Response.json({ message: 'Synthetic rejection' }, { status: 422 }),
+      () => Response.json({}),
+      () => {
+        throw new Error('Synthetic connection failure');
+      },
+    ]) {
+      response = fail;
+      assert.deepEqual(await sendEmail(textOnly), failure);
+    }
+    assert.equal(requests.length, 4);
+    assert.deepEqual(await readdir('.local/mail'), [
+      `${written.messageId}.eml`,
+    ]);
+  } finally {
+    process.chdir(previousCwd);
+    globalThis.fetch = previousFetch;
+    process.env = previousEnv;
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function run() {
   await testMalformedAddress();
   await testAuthJsonBoundary();
   testRedaction();
   testClientBoundaries();
   await testRequestHook();
-  // Real SDKs compose only synthetic in-memory content; no delivery provider.
-  const mailer = nodemailer.createTransport({
-    streamTransport: true,
-    buffer: true,
-  });
-  const message = await mailer.sendMail({
-    from: 'sender@kiarakraft.invalid',
-    to: 'buyer@kiarakraft.invalid',
-    subject: 'بازیابی آزمایشی',
-    text: 'پیام آزمایشی بدون ارسال واقعی',
-  });
-  assert.deepEqual(message.envelope.to, ['buyer@kiarakraft.invalid']);
-  assert.match(message.message.toString(), /Subject: =\?UTF-8/i);
-  assert.ok(
-    (
-      await render(createElement('p', null, 'Synthetic recovery content'))
-    ).includes('Synthetic recovery content')
-  );
+  await testEmailAdapter();
+  for (const [locale, direction, resetTitle, sellerInstruction] of [
+    ['fa', 'rtl', 'بازیابی رمز عبور', 'برای مدیریت فروشگاه خود'],
+    ['en', 'ltr', 'Password Reset', 'Manage your shop'],
+  ] as const) {
+    const resetUrl = `https://example.invalid/${locale}/reset-password?token=synthetic`;
+    const reset = await render(
+      PasswordResetEmail({ userName: 'Synthetic', locale, resetUrl })
+    );
+    assert.ok(reset.includes(`dir="${direction}"`));
+    assert.ok(reset.includes(resetTitle));
+    assert.ok(reset.includes(resetUrl));
+    const seller = await render(
+      SellerVerificationEmail({
+        sellerName: 'Synthetic',
+        shopName: 'Synthetic Shop',
+        action: 'verify',
+        locale,
+      })
+    );
+    assert.ok(seller.includes(sellerInstruction));
+  }
 
   const configurations: Parameters<typeof Sentry.init>[0][] = [];
   const dsn = 'https://test@sentry.example.invalid/1';
@@ -566,7 +707,7 @@ async function run() {
     await Sentry.close(2000);
   }
   console.log(
-    '✓ Installed mail/render composition, telemetry startup gates and Node SDK event redaction passed'
+    '✓ Email adapter, template rendering, telemetry startup gates and Node SDK event redaction passed'
   );
 }
 run().catch(error => {

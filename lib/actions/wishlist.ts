@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { lockListingSnapshot } from '@/lib/orderStock';
+import { readWishlist } from '@/lib/wishlist';
 
 const toggleWishlistSchema = z.object({
   productId: z.string().min(1, 'Product ID is required'),
@@ -43,71 +45,44 @@ export async function toggleWishlistAction(
 
     const userId = session.user.id;
 
-    // Check if product exists
-    const product = await prisma.product.findUnique({
-      where: { id: productId },
-      select: { id: true, active: true, isTest: true },
-    });
-
-    if (!product || !product.active || product.isTest) {
-      return {
-        success: false,
-        error: 'Product not found or not available',
-      };
-    }
-
-    // Check if item already exists in wishlist
-    const existingWishlistItem = await prisma.wishlistItem.findUnique({
-      where: {
-        userId_productId: {
-          userId,
-          productId,
-        },
-      },
-    });
-
-    let isInWishlist: boolean;
-
-    if (existingWishlistItem) {
-      // Remove from wishlist
-      await prisma.wishlistItem.delete({
-        where: { id: existingWishlistItem.id },
-      });
-      isInWishlist = false;
-    } else {
-      // Check wishlist limit to prevent resource exhaustion
-      const wishlistCount = await prisma.wishlistItem.count({
-        where: { userId },
-      });
-
-      const MAX_WISHLIST_ITEMS = 100;
-      if (wishlistCount >= MAX_WISHLIST_ITEMS) {
-        return {
-          success: false,
-          error: `Maximum of ${MAX_WISHLIST_ITEMS} wishlist items allowed`,
-        };
+    const result = await prisma.$transaction(
+      async (tx): Promise<WishlistActionResult> => {
+        const key = { userId, productId };
+        const existing = await tx.wishlistItem.findUnique({
+          where: { userId_productId: key },
+          select: { id: true },
+        });
+        if (existing) {
+          await tx.wishlistItem.delete({ where: { id: existing.id } });
+          return { success: true, isInWishlist: false };
+        }
+        const product = await lockListingSnapshot(tx, productId);
+        if (!product) {
+          return {
+            success: false,
+            error: 'Product not found or not available',
+          };
+        }
+        const count = await tx.wishlistItem.count({ where: { userId } });
+        const MAX_WISHLIST_ITEMS = 100;
+        if (count >= MAX_WISHLIST_ITEMS) {
+          return {
+            success: false,
+            error: `Maximum of ${MAX_WISHLIST_ITEMS} wishlist items allowed`,
+          };
+        }
+        const { snapshotTitle, snapshotTitleEn, snapshotImageUrl } = product;
+        await tx.wishlistItem.create({
+          data: { ...key, snapshotTitle, snapshotTitleEn, snapshotImageUrl },
+        });
+        return { success: true, isInWishlist: true };
       }
+    );
+    if (!result.success) return result;
 
-      // Add to wishlist
-      await prisma.wishlistItem.create({
-        data: {
-          userId,
-          productId,
-        },
-      });
-      isInWishlist = true;
-    }
+    revalidatePath('/[locale]/account/wishlist', 'page');
 
-    // Revalidate pages that might show wishlist state
-    revalidatePath('/');
-    revalidatePath('/explore');
-    revalidatePath(`/product/${product.id}`);
-    revalidatePath('/account/wishlist');
-
-    return {
-      success: true,
-      isInWishlist,
-    };
+    return result;
   } catch (error) {
     console.error('Error toggling wishlist:', error);
     return {
@@ -120,40 +95,14 @@ export async function toggleWishlistAction(
 /**
  * Get user's wishlist items
  */
-export async function getUserWishlist() {
+export async function getUserWishlist(locale = 'fa') {
   const session = await auth();
   if (!session?.user?.id) {
     redirect('/auth/login');
   }
 
   try {
-    const wishlistItems = await prisma.wishlistItem.findMany({
-      where: { userId: session.user.id },
-      include: {
-        product: {
-          include: {
-            images: {
-              orderBy: { sortOrder: 'asc' },
-              take: 1,
-              select: { url: true, alt: true },
-            },
-            seller: {
-              select: {
-                handle: true,
-                displayName: true,
-                shopName: true,
-                verified: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return wishlistItems.filter(
-      item => item.product.active && !item.product.isTest
-    );
+    return await readWishlist(prisma, session.user.id, locale);
   } catch (error) {
     console.error('Error fetching wishlist:', error);
     return [];
@@ -208,7 +157,7 @@ export async function removeFromWishlistAction(
       },
     });
 
-    revalidatePath('/account/wishlist');
+    revalidatePath('/[locale]/account/wishlist', 'page');
 
     return { success: true };
   } catch (error) {

@@ -94,6 +94,7 @@ async function main() {
         'translation-budget',
         'password-reset',
         'ai-budget',
+        'ai-gateway',
         'deployment-policy',
         'staging-side-effects',
         'staging-extra-boundaries',
@@ -102,6 +103,7 @@ async function main() {
         'rate-limit-privacy',
         'seller-documents',
         'jobs',
+        'events',
       ]) {
         await run(
           process.execPath,

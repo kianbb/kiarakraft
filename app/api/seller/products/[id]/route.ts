@@ -1,5 +1,6 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { transitionListing } from '@/lib/product-moderation';
+import { recordEvent } from '@/lib/events';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import type { Prisma, Product } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
@@ -201,6 +202,13 @@ async function handlePUT(
       }));
       if (!manualReview)
         await enqueueProductJobs(tx, updated, useAI, needsTranslation);
+      await recordEvent(tx, {
+        type: 'LISTING_SUBMITTED',
+        actorRole: 'SELLER',
+        actorId: user.id,
+        productId,
+        sellerId: sellerProfile.id,
+      });
       return updated;
     });
     if (!updatedProduct)

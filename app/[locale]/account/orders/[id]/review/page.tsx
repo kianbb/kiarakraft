@@ -16,7 +16,7 @@ interface OrderItem {
   product: {
     id: string;
     title: string;
-    slug: string;
+    slug?: string;
     images: Array<{ url: string; alt?: string | null }>;
   };
   quantity: number;
@@ -327,12 +327,14 @@ export default function ReviewPage() {
                     <h3 className="font-semibold text-lg">
                       {item.product.title}
                     </h3>
-                    <Link
-                      href={`/${locale}/product/${item.product.slug}`}
-                      className="text-sm text-blue-600 hover:underline"
-                    >
-                      {t('viewProduct')}
-                    </Link>
+                    {item.product.slug && (
+                      <Link
+                        href={`/${locale}/product/${item.product.slug}`}
+                        className="text-sm text-blue-600 hover:underline"
+                      >
+                        {t('viewProduct')}
+                      </Link>
+                    )}
                   </div>
                 </div>
               );

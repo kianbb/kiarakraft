@@ -69,6 +69,32 @@ test('child environment excludes inherited credentials and preload hooks', () =>
   assert.equal(env.AI_TRANSLATION_REQUEST_RESERVATION_USD, '0');
 });
 
+test('local launchers force mail capture and clear inherited and configured Resend credentials', () => {
+  const externalMail = {
+    EMAIL_PROVIDER: 'resend',
+    RESEND_API_KEY: 'test-provider-sentinel',
+    RESEND_BASE_URL: 'https://remote.invalid',
+    EMAIL_FROM: 'remote@example.invalid',
+  };
+  for (const [kind, nodeEnv, provider] of [
+    ['dev', 'development', 'development'],
+    ['dev', 'production', 'development'],
+    ['dev', 'test', 'test'],
+    ['test', 'production', 'test'],
+  ]) {
+    const env = safeEnvironment({
+      kind,
+      nodeEnv,
+      source: externalMail,
+      config: externalMail,
+    });
+    assert.equal(env.EMAIL_PROVIDER, provider);
+    assert.equal(env.RESEND_API_KEY, '');
+    assert.equal(env.EMAIL_FROM, '');
+    assert.ok(!env.RESEND_BASE_URL);
+  }
+});
+
 test('CI rejects a remote test URL before launching any command', () => {
   assert.throws(() =>
     safeEnvironment({
@@ -177,5 +203,31 @@ test('identity and document collection stay disabled despite inherited or config
     assert.equal(env.SELLER_IDENTITY_COLLECTION_ENABLED, 'false');
     assert.equal(env.SELLER_DOCUMENT_COLLECTION_ENABLED, 'false');
     assert.equal(env.KK_ISOLATED, '1');
+  }
+});
+
+test('local launchers strip inherited and configured AI settings and disable paid providers', () => {
+  const settings = {
+    OPENAI_API_KEY: 'test-provider-sentinel',
+    AI_MODEL_DRAFT_LISTING: 'draft',
+    AI_MODEL_TRANSLATE: 'translate',
+    AI_MODEL_TRIAGE: 'triage',
+    AI_PROVIDER_DRAFT_LISTING: 'openai',
+    AI_PROVIDER_TRANSLATE: 'openai',
+    AI_PROVIDER_TRIAGE: 'openai',
+    AZURE_TRANSLATOR_KEY: 'test-provider-sentinel',
+  };
+  const source = {
+    ...settings,
+    TRANSLATOR_PROVIDER: 'openai',
+    AI_TEXT_REQUEST_RESERVATION_USD: '1',
+    AI_TRANSLATION_REQUEST_RESERVATION_USD: '1',
+  };
+  for (const nodeEnv of ['development', 'test', 'production']) {
+    const env = safeEnvironment({ source, config: source, nodeEnv });
+    for (const key of Object.keys(settings)) assert.ok(!env[key], key);
+    assert.equal(env.TRANSLATOR_PROVIDER, 'mock');
+    assert.equal(env.AI_TEXT_REQUEST_RESERVATION_USD, '0');
+    assert.equal(env.AI_TRANSLATION_REQUEST_RESERVATION_USD, '0');
   }
 });

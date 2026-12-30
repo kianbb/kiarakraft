@@ -307,6 +307,13 @@ async function run() {
       '@/lib/prisma': {
         prisma: {
           user: { findUnique: async () => ({ id: 'buyer' }) },
+          async $transaction(
+            read: (tx: unknown) => Promise<unknown>,
+            options: { isolationLevel: string }
+          ) {
+            assert.equal(options.isolationLevel, 'RepeatableRead');
+            return read(this);
+          },
           order: {
             findFirst: async (query: {
               where: { id: string; userId: string };
@@ -487,7 +494,11 @@ async function run() {
   signedIn = true;
 
   const review = { id: 'own-review', body: 'Buyer-authored review' };
-  const wishlistItem = { id: 'own-wishlist', product: item.product };
+  const wishlistItem = {
+    id: 'own-wishlist',
+    unavailable: false,
+    product: { title: item.product.title, slug: item.product.slug },
+  };
   const returnRequest = {
     id: 'own-return',
     reason: 'Buyer-authored return reason',
@@ -523,6 +534,13 @@ async function run() {
       assert.equal(where.userId, buyer.id);
       return rows;
     };
+  const accountEvent = {
+    type: 'ORDER_PLACED',
+    occurredAt: createdAt.toISOString(),
+    locale: 'fa',
+    productId: null,
+    orderId: receipt.id,
+  };
   const exportRoute = loadRoute<{ GET: () => Promise<Response> }>(
     'app/api/account/data/export/route.ts',
     {
@@ -530,12 +548,36 @@ async function run() {
       '@/lib/auth': { auth },
       '@/lib/order-read': orderRead,
       '@/lib/seller-profile-read': sellerProfileRead,
+      '@/lib/wishlist': {
+        readWishlist: async (_db: unknown, userId: string) => {
+          assert.equal(userId, buyer.id);
+          return [wishlistItem];
+        },
+      },
       '@/lib/db': {
         db: {
           user: {
             findUnique: async ({ where }: { where: { id: string } }) => {
               assert.equal(where.id, buyer.id);
               return { ...buyer, role };
+            },
+          },
+          event: {
+            findMany: async ({
+              where,
+              select,
+            }: {
+              where: { actorId: string };
+              select: Record<string, boolean>;
+            }) => {
+              assert.deepEqual(Object.entries(where), [['actorId', buyer.id]]);
+              assert.deepEqual(
+                Object.entries(select).sort(),
+                Object.keys(accountEvent)
+                  .sort()
+                  .map(key => [key, true])
+              );
+              return [accountEvent];
             },
           },
           address: { findMany: ownRows([address]) },
@@ -553,7 +595,6 @@ async function run() {
             },
           },
           review: { findMany: ownRows([review]) },
-          wishlistItem: { findMany: ownRows([wishlistItem]) },
           returnRequest: { findMany: ownRows([returnRequest]) },
           sellerProfile: {
             findUnique: async ({
@@ -603,6 +644,9 @@ async function run() {
   assert.match(response.headers.get('cache-control') || '', /no-store/);
   const download = await response.json();
   assert.deepEqual(download.personalInfo, buyer);
+  assert.deepEqual(download.events, [accountEvent]);
+  assert.match(download.exportInfo.dataScope, /events/i);
+  assert.doesNotMatch(download.exportInfo.dataScope, /complete/i);
   assert.deepEqual(download.addresses, [address]);
   assert.deepEqual(download.orderHistory, {
     orders: [{ ...receipt, shipping: expectedShipping }],

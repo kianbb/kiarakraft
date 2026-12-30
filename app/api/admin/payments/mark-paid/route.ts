@@ -75,7 +75,7 @@ export const POST = withRateLimit(
             throw new OfflinePaymentOrderConflict();
           }
 
-          await claimOfflinePaymentOrder(tx, fresh);
+          await claimOfflinePaymentOrder(tx, fresh, session.user.id);
           await tx.payment.update({
             where: { id: payment.id },
             data: {

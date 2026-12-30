@@ -101,7 +101,9 @@ Production and staging require separate configuration, credentials, access contr
 
 ## Dependency compatibility
 
-The application SMTP transport is installed as `smtp-mailer` (an npm alias of maintained Nodemailer). Auth.js uses Credentials authentication here; its optional canonical Nodemailer email-provider peer is intentionally absent. The alias retains the real package identity for auditing. Do not install an older canonical Nodemailer to satisfy an unused optional provider. SMTP composition and provider-failure regressions are local checks, not proof of external email delivery.
+Resend is the external email provider. Production defaults to `EMAIL_PROVIDER=resend` and requires `RESEND_API_KEY` for delivery. Staging and Preview block delivery.
+
+The isolated launcher clears inherited email credentials and selects `EMAIL_PROVIDER=development` for ordinary local runs or `EMAIL_PROVIDER=test` for test runs. Development messages are saved as `.eml` files in the ignored `.local/mail/` outbox. Use synthetic data, since these files include full email bodies and any password reset links. The test provider keeps messages in memory for the lifetime of the process.
 
 Sentry 11 uses explicitly restricted collection settings and a static trace lifecycle for existing callbacks. Staging initialization remains disabled. Node SDK event-pipeline tests cover structured-context removal; free-form messages, Browser/Edge integrations and live telemetry require separate review before activation. The application no longer installs the unused Vercel deployment CLI. Manage deployments through the approved hosting connection and release procedure.
 

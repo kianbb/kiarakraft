@@ -33,9 +33,11 @@ try {
     'password-reset',
     'auth-rate-window',
     'ai-budget',
+    'ai-gateway',
     'identity-fingerprint',
     'seller-documents',
     'jobs',
+    'events',
   ]) {
     await run(
       process.execPath,
@@ -43,6 +45,11 @@ try {
       env
     );
   }
+  await run(
+    process.execPath,
+    ['--import', 'tsx', 'test/production-role.integration.mjs'],
+    env
+  );
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

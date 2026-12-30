@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
+import { loadRoute } from './helpers/load-route';
+import { mainlyPersian } from '../lib/persian-text';
 import { prisma } from '../lib/prisma';
 import { ProductJsonLd } from '../components/seo/JsonLd';
 import { GET as listProducts } from '../app/api/products/route';
@@ -89,7 +91,93 @@ function project(row: unknown, selection: Record<string, unknown>): unknown {
   );
 }
 
+async function checkSavedTranslations() {
+  let translations = fixture.translations;
+  let calls = 0;
+  let rendered: { title: string; description: string } | undefined;
+  const page = loadRoute<
+    typeof import('../app/[locale]/(public)/product/[slug]/page')
+  >('app/[locale]/(public)/product/[slug]/page.tsx', {
+    'react/jsx-runtime': {
+      jsx(type: unknown, props: { product: typeof rendered }) {
+        if (type === ProductJsonLd) rendered = props.product;
+      },
+      jsxs() {},
+    },
+    'next/navigation': {},
+    'next/image': {},
+    'next/link': {},
+    'lucide-react': {},
+    'next-intl/server': {
+      setRequestLocale() {},
+      getTranslations: () => (key: string) => key,
+    },
+    '@/lib/db': {
+      db: {
+        product: {
+          findFirst: ({ select }: { select: typeof publicProductSelect }) =>
+            project({ ...fixture, translations }, select),
+        },
+      },
+    },
+    '@/lib/public-product': { publicProductSelect },
+    '@/lib/persian-text': { mainlyPersian },
+    '@/lib/product-ratings': { getApprovedProductRatings: () => new Map() },
+    '@/lib/translator': {
+      savedTranslationsOnly: true,
+      translateProductFields() {
+        calls++;
+      },
+    },
+    '@/components/seo/JsonLd': { ProductJsonLd },
+    '@/components/ui/badge': {},
+    '@/components/products/ProductRating': {},
+    '@/components/products/AddToCartButton': {},
+    '@/components/ui/price-with-fx': {},
+    '@/components/wishlist/WishlistButton': {},
+    '@/components/analytics/ProductViewTracker': {},
+    '@/components/analytics/FirstPartyProductView': {},
+  });
+  const props = {
+    params: Promise.resolve({ locale: 'en' as const, slug: fixture.slug }),
+  };
+  translations = [
+    {
+      ...fixture.translations[0],
+      title: 'Saved bowl',
+      description: 'Handmade سفال bowl',
+    },
+  ];
+  await page.default(props);
+  const metadata = await page.generateMetadata(props);
+  assert.equal(rendered?.title, translations[0].title);
+  assert.equal(rendered?.description, translations[0].description);
+  assert.equal(metadata.title, translations[0].title);
+  assert.equal(metadata.description, translations[0].description);
+
+  // An old saved row can hold a Persian title beside an English description.
+  translations = [{ ...translations[0], title: 'کاسه سفالی' }];
+  await page.default(props);
+  assert.equal(rendered?.title, 'Pottery');
+  assert.equal(rendered?.description, 'Handmade سفال bowl');
+  translations = [{ ...translations[0], description: 'کاسه سفالی دست‌ساز' }];
+  await page.default(props);
+  assert.equal(rendered?.description, '');
+  const untranslated = await page.generateMetadata(props);
+  assert.equal(untranslated.description, 'hero.description');
+
+  translations = [];
+  await page.default(props);
+  const fallback = await page.generateMetadata(props);
+  assert.equal(rendered?.title, 'Pottery');
+  assert.equal(rendered?.description, '');
+  assert.equal(fallback.title, fixture.title);
+  assert.equal(fallback.description, 'hero.description');
+  assert.equal(calls, 0, 'No translation during page or metadata rendering');
+}
+
 async function run() {
+  await checkSavedTranslations();
   const dto = toPublicProduct(fixture, 'en');
   assert.equal(dto.title, 'Pottery');
   assert.equal(dto.seller.handle, 'potter');

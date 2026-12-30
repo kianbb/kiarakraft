@@ -62,12 +62,10 @@ export const PATCH = withRateLimit(
         );
       }
 
-      const updated = await updateOrderFulfillment(
-        prisma,
-        order,
-        nextStatus,
-        'ADMIN'
-      );
+      const updated = await updateOrderFulfillment(prisma, order, nextStatus, {
+        actorRole: 'ADMIN',
+        actorId: session.user.id,
+      });
 
       return NextResponse.json({
         ...updated.order,

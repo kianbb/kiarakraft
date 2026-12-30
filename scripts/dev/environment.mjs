@@ -139,6 +139,10 @@ export function safeEnvironment({
     ALLOWED_APP_BASE_HOSTS: `127.0.0.1:${appPort}`,
     ALLOWED_CSRF_HOSTS: `127.0.0.1:${appPort}`,
     PAYMENT_GATEWAY: 'OFFLINE',
+    EMAIL_PROVIDER:
+      nodeEnv === 'test' || kind === 'test' ? 'test' : 'development',
+    RESEND_API_KEY: '',
+    EMAIL_FROM: '',
     IDENTITY_HASH_KEY: '',
     IDENTITY_HASH_KEY_ID: '',
     SENTRY_DSN: '',

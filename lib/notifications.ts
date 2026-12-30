@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { sendEmail } from '@/lib/email';
+import { sendEmail } from '@/lib/email/adapter';
 import webpush from 'web-push';
 import { Prisma } from '@prisma/client';
 import {
@@ -87,7 +87,6 @@ async function sendEmailNotification(
       to: user.email,
       subject,
       html,
-      signal,
       idempotencyKey,
     });
 

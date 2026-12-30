@@ -7,8 +7,14 @@ import type {
 } from '@prisma/client';
 import type { OrderStatus, ShippingStatus } from './orderStatus';
 import { enqueueFulfillmentNotification } from './jobs/notification-enqueue';
+import { recordEvent } from './events';
 
 type OrderState = Pick<Order, 'id' | 'status' | 'createdAt' | 'updatedAt'>;
+type FulfillmentActor = {
+  actorRole: ShippingChange['actor'];
+  actorId: string;
+  sellerId?: string;
+};
 type ShippingChange = {
   status: ShippingStatus;
   actor: 'ADMIN' | 'SELLER';
@@ -106,7 +112,7 @@ export async function updateOrderFulfillment(
   db: Pick<PrismaClient, '$transaction'>,
   observed: Pick<Order, 'id' | 'status'>,
   status: OrderStatus,
-  actor: ShippingChange['actor']
+  actor: FulfillmentActor
 ) {
   const result = await db.$transaction(async tx => {
     const order = await lockFulfillmentOrder(tx, observed.id);
@@ -128,15 +134,12 @@ export async function updateOrderFulfillment(
       throw new FulfillmentConflict('Shipping status needs review');
     }
 
-    const updated = await tx.order.update({
-      where: { id: order.id, status: order.status },
-      data: { status },
-    });
+    const updated = await transitionFulfillmentOrder(tx, order, status, actor);
     const shipment =
       fulfillmentStatus && shipping
         ? await writeShipment(tx, shipping, {
             status,
-            actor,
+            actor: actor.actorRole,
             occurredAt: updated.updatedAt,
           })
         : shipping;
@@ -148,4 +151,28 @@ export async function updateOrderFulfillment(
   });
   if (result.notify) scheduleJobs();
   return { order: result.order, shipment: result.shipment };
+}
+
+export async function transitionFulfillmentOrder(
+  tx: Prisma.TransactionClient,
+  order: Pick<Order, 'id' | 'status'>,
+  status: OrderStatus,
+  actor: FulfillmentActor
+) {
+  const updated = await tx.order.update({
+    where: { id: order.id, status: order.status },
+    data: { status },
+  });
+  if (
+    status !== order.status &&
+    (status === 'SHIPPED' || status === 'DELIVERED')
+  ) {
+    await recordEvent(tx, {
+      ...actor,
+      type: status === 'SHIPPED' ? 'ORDER_SHIPPED' : 'ORDER_DELIVERED',
+      orderId: order.id,
+      occurredAt: updated.updatedAt,
+    });
+  }
+  return updated;
 }

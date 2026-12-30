@@ -1,11 +1,13 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { AIBudgetError } from '@/lib/ai-budget';
+import { recordEvent } from '@/lib/events';
 import { revalidateProduct } from '@/lib/cache';
 import { getBilingualProgress } from '@/lib/progress-messages';
 import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
 import {
   canAssess,
+  canPurchase,
   pendingAssessment,
   transitionListing,
   type ListingEvent,
@@ -205,10 +207,24 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
     product,
     async tx => {
       if (result.failure) return; // The runner applies the fallback only on terminal failure.
-      await tx.product.updateMany({
+      const [updated] = await tx.product.updateManyAndReturn({
         where: { id: productId, ...pendingAssessment },
         data: transitionListing(product, event),
+        select: {
+          active: true,
+          isTest: true,
+          eligibilityStatus: true,
+          sellerId: true,
+        },
       });
+      if (updated && canPurchase(updated)) {
+        await recordEvent(tx, {
+          type: 'LISTING_PUBLISHED',
+          actorRole: 'SYSTEM',
+          productId,
+          sellerId: updated.sellerId,
+        });
+      }
     },
     { ...result, afterCommit: () => revalidateProduct(productId) }
   );

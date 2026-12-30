@@ -1,4 +1,5 @@
 import '../scripts/dev/guard-test.mjs';
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
@@ -7,6 +8,8 @@ import { prisma } from '../lib/prisma';
 import * as listingTitle from '../lib/listing-title';
 import * as orderRead from '../lib/order-read';
 import * as publicProduct from '../lib/public-product';
+import * as wishlist from '../lib/wishlist';
+import * as sellerProfileRead from '../lib/seller-profile-read';
 import * as returnEligibility from '../lib/return-eligibility';
 import * as cart from '../lib/cart';
 import * as jsonInput from '../lib/json-input';
@@ -17,6 +20,8 @@ import * as shipping from '../lib/shipping';
 import * as validation from '../lib/validation';
 import * as preflight from '../lib/orderPreflight';
 import * as payment from '../lib/paymentsPreflight';
+import * as productJobs from '../lib/jobs/product-enqueue';
+import { extractPublicIdFromUrl } from '../lib/cloudinary';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { loadRoute } from './helpers/load-route';
 
@@ -25,7 +30,9 @@ async function run() {
   const email = id + '@example.invalid';
   const dependencies = {
     'next/server': { NextResponse },
-    '@/lib/auth': { auth: async () => ({ user: { email } }) },
+    '@/lib/auth': { auth: async () => ({ user: { id, email } }) },
+    '@/lib/db': { db: prisma, prisma },
+    '@/lib/events': events,
     '@/lib/prisma': { prisma },
     '@/lib/cart': cart,
     '@/lib/listing-title': listingTitle,
@@ -39,6 +46,8 @@ async function run() {
     '@/lib/shipping': shipping,
     '@/lib/validation': validation,
     '@/lib/orderPreflight': preflight,
+    '@/lib/wishlist': wishlist,
+    '@/lib/seller-profile-read': sellerProfileRead,
     '@/lib/paymentsPreflight': payment,
     '@/lib/payment-monitor': {
       checkPaymentPatterns: async () => ({ suspicious: false }),
@@ -72,6 +81,23 @@ async function run() {
   const { GET: receipt } = loadRoute<
     typeof import('../app/api/orders/[id]/route')
   >('app/api/orders/[id]/route.ts', dependencies);
+  const revalidated: [string, string | undefined][] = [];
+  const { getUserWishlist, toggleWishlistAction, removeFromWishlistAction } =
+    loadRoute<typeof import('../lib/actions/wishlist')>(
+      'lib/actions/wishlist.ts',
+      {
+        ...dependencies,
+        'next/cache': {
+          revalidatePath(path: string, type?: string) {
+            revalidated.push([path, type]);
+          },
+        },
+        'next/navigation': { redirect: assert.fail },
+      }
+    );
+  const { GET: exportData } = loadRoute<
+    typeof import('../app/api/account/data/export/route')
+  >('app/api/account/data/export/route.ts', dependencies);
   const post = (body: unknown, locale = 'fa') =>
     new NextRequest(`http://127.0.0.1/api/synthetic?locale=${locale}`, {
       method: 'POST',
@@ -141,6 +167,19 @@ async function run() {
       });
       assert.equal((await add(post({ productId, quantity: 2 }))).status, 200);
     }
+    assert.equal((await toggleWishlistAction(withdrawn)).isInWishlist, true);
+    assert.deepEqual(revalidated.splice(0), [
+      ['/[locale]/account/wishlist', 'page'],
+    ]);
+    const legacySave = await prisma.wishlistItem.create({
+      data: { userId: id, productId: sale },
+    });
+    const saved = (await getUserWishlist('en')).find(
+      item => item.productId === withdrawn
+    );
+    assert.ok(saved && !saved.unavailable);
+    assert.equal(saved.product.title, 'English ' + withdrawn);
+    assert.equal(saved.product.images[0].url, '/original.png');
     const checkout = (itemIds?: string[], locale = 'fa') =>
       place(post({ addressId: id, shippingMethod: 'PICKUP', itemIds }, locale));
     const englishLines = await read('en');
@@ -156,7 +195,10 @@ async function run() {
     const line = selected.find(item => item.productId === withdrawn)!;
     const other = selected.find(item => item.productId === sale)!;
     assert.ok(line && other);
-    const expectConflict = async (submitted: string[], affected: string[]) => {
+    const expectConflict = async (
+      submitted: string[] | undefined,
+      affected: string[]
+    ) => {
       const result = await checkout(submitted);
       assert.equal(result.status, 409);
       const body = await result.json();
@@ -173,6 +215,7 @@ async function run() {
     for (const stock of [0, 1]) {
       await update(withdrawn, { stock });
       await expectConflict(itemIds, [line.id]);
+      await expectConflict(undefined, [line.id]);
     }
     await update(withdrawn, { stock: 4 });
     await update(withdrawn, {
@@ -187,6 +230,14 @@ async function run() {
     ]) {
       await update(withdrawn, state);
       await expectConflict(itemIds, [line.id]);
+      await expectConflict(undefined, [line.id]);
+      const savedRows = await getUserWishlist('en');
+      assert.equal(savedRows.length, 2);
+      const unavailable = savedRows.find(item => item.productId === withdrawn);
+      assert.ok(unavailable?.unavailable);
+      assert.equal(unavailable.title, 'English ' + withdrawn);
+      assert.equal(unavailable.imageUrl, '/original.png');
+      assert.doesNotMatch(JSON.stringify(unavailable), /private/i);
       const rows = await read();
       assert.equal(rows.length, 2);
       assert.deepEqual(
@@ -204,6 +255,36 @@ async function run() {
       where: { productId_locale: { productId: withdrawn, locale: 'en' } },
       data: { title: 'PRIVATE translation' },
     });
+    await update(sale, { eligibilityStatus: 'REVIEW' });
+    const legacyItem = (await getUserWishlist()).find(
+      item => item.id === legacySave.id
+    );
+    assert.ok(legacyItem?.unavailable);
+    assert.equal(legacyItem.title, null);
+    assert.equal(legacyItem.imageUrl, null);
+    const exported = await exportData();
+    assert.equal(exported.status, 200);
+    const exportedWishlist = (await exported.json()).wishlist;
+    assert.equal(exportedWishlist.totalItems, 2);
+    assert.ok(
+      exportedWishlist.items.every(
+        (item: { unavailable: boolean }) => item.unavailable
+      )
+    );
+    assert.equal(
+      exportedWishlist.items.find(
+        (item: { id: string }) => item.id === saved.id
+      ).imageUrl,
+      '/original.png'
+    );
+    assert.doesNotMatch(JSON.stringify(exportedWishlist), /private/i);
+    assert.equal((await removeFromWishlistAction([withdrawn])).success, true);
+    assert.equal((await toggleWishlistAction(withdrawn)).success, false);
+    assert.equal((await getUserWishlist()).length, 1);
+    await update(sale, { eligibilityStatus: 'APPROVED' });
+    console.log(
+      '✓ Wishlist reads and export keep buyer snapshots and legacy placeholders'
+    );
     const localizedConflict = await checkout(itemIds, 'en');
     assert.equal(localizedConflict.status, 409);
     const localizedBody = await localizedConflict.json();
@@ -224,9 +305,14 @@ async function run() {
     await update(sale, { stock: 4 });
     const order = await (await checkout([other.id])).json();
     console.log(
-      '✓ Stale selections return exactly the affected cart IDs and require a new selection'
+      '✓ Explicit selections and legacy full-cart checkout reject unavailable lines without creating an order'
     );
     assert.equal(order.totalToman, 2400);
+    const placed = await prisma.event.findFirstOrThrow({
+      where: { type: 'ORDER_PLACED', orderId: order.id },
+    });
+    assert.equal(placed.actorId, id);
+    assert.deepEqual(placed.properties, {});
     assert.deepEqual(
       (await prisma.orderItem.findMany({ where: orderFilter })).map(
         item => item.productId
@@ -296,7 +382,12 @@ async function run() {
     );
     try {
       await entered.promise;
-      await update(sale, { title: 'PRIVATE', eligibilityStatus: 'REVIEW' });
+      await update(sale, {
+        title: 'PRIVATE',
+        description: 'PRIVATE description',
+        eligibilityStatus: 'REVIEW',
+        images: { create: { url: '/private-order.png', sortOrder: -1 } },
+      });
       const second = await initiate();
       assert.equal(second.status, 409);
       const body = await second.json();
@@ -323,23 +414,46 @@ async function run() {
       where: { productId_locale: { productId: sale, locale: 'en' } },
       data: { title: 'PRIVATE translation' },
     });
-    for (const [locale, expected] of [
-      ['en', 'English ' + sale],
-      ['fa', 'Original ' + sale],
-    ]) {
+    const readReceipt = async (locale: string) => {
       const response = await receipt(
         new NextRequest(
           `http://127.0.0.1/api/orders/${order.id}?locale=${locale}`
         ),
-        {
-          params: Promise.resolve({ id: order.id }),
-        }
+        { params: Promise.resolve({ id: order.id }) }
       );
       assert.equal(response.status, 200);
-      const body = await response.json();
-      assert.equal(body.items[0].product.title, expected);
-      assert.doesNotMatch(JSON.stringify(body), /PRIVATE/);
+      return response.json();
+    };
+    for (const [locale, expected] of [
+      ['en', 'English ' + sale],
+      ['fa', 'Original ' + sale],
+    ]) {
+      const body = await readReceipt(locale);
+      assert.deepEqual(body.items[0].product, {
+        id: sale,
+        title: expected,
+        images: [{ url: '/original.png', alt: null }],
+        unavailable: true,
+      });
+      assert.doesNotMatch(JSON.stringify(body), /private/i);
     }
+    await prisma.orderItem.updateMany({
+      where: { orderId: order.id },
+      data: {
+        snapshotTitle: null,
+        snapshotTitleEn: null,
+        snapshotImageUrl: null,
+      },
+    });
+    assert.deepEqual((await readReceipt('en')).items[0].product, {
+      id: sale,
+      title: '—',
+      images: [],
+      unavailable: true,
+    });
+    console.log(
+      '✓ Withdrawn order items use only their recorded titles and cover'
+    );
     assert.equal(restored.imageUrl, '/original.png');
     // No second request is needed to prevent a stale preflight from
     // starting a payment. Change the listing just before the insert.
@@ -470,7 +584,145 @@ async function run() {
     console.log(
       '✓ Overlapping payment requests serialize in both lock orders and restore only the original cart snapshot'
     );
+
+    const deletedAssets: string[] = [];
+    const imageDelete = loadRoute<typeof import('../lib/product-image-delete')>(
+      'lib/product-image-delete.ts',
+      {
+        './jobs/product-enqueue': productJobs,
+        './cloudinary': {
+          extractPublicIdFromUrl,
+          async deleteImageFromCloudinary(url: string) {
+            deletedAssets.push(url);
+            return true;
+          },
+        },
+      }
+    );
+    const sellerDependencies = {
+      ...dependencies,
+      '@/lib/auth': {
+        auth: async () => ({
+          user: { email: 'seller@kiarakraft.invalid', role: 'SELLER' },
+        }),
+      },
+      '@/lib/deployment-policy': {},
+      '@/lib/jobs/product-enqueue': productJobs,
+      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+      '@/lib/product-image-delete': imageDelete,
+      '@/lib/product-image-input': {},
+      '@/lib/cloudinary': {},
+      'next/cache': { revalidateTag() {} },
+    };
+    const { deleteProductImage } = loadRoute<
+      typeof import('../lib/actions/upload')
+    >('lib/actions/upload.ts', sellerDependencies);
+    const { DELETE: deleteViaApi } = loadRoute<
+      typeof import('../app/api/seller/products/[id]/images/[imageId]/route')
+    >(
+      'app/api/seller/products/[id]/images/[imageId]/route.ts',
+      sellerDependencies
+    );
+    const deleteGalleryCover = async (imageId: string) => {
+      const response = await deleteViaApi(
+        new NextRequest('http://127.0.0.1/api/synthetic', { method: 'DELETE' }),
+        { params: Promise.resolve({ id: withdrawn, imageId }) }
+      );
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+
+    for (const snapshot of ['wishlist', 'cart', 'order', 'none'] as const) {
+      const url = `https://res.cloudinary.com/synthetic/image/upload/${id}-${snapshot}.png`;
+      await update(withdrawn, { eligibilityStatus: 'APPROVED', stock: 4 });
+      const cover = await prisma.listingImage.create({
+        data: { productId: withdrawn, url, sortOrder: -100 },
+      });
+      if (snapshot === 'wishlist') {
+        assert.equal(
+          (await toggleWishlistAction(withdrawn)).isInWishlist,
+          true
+        );
+        // The delivery version can change while the asset ID stays the same.
+        await prisma.listingImage.update({
+          where: { id: cover.id },
+          data: { url: url.replace('/upload/', '/upload/v2/') },
+        });
+      }
+      if (snapshot === 'cart' || snapshot === 'order') {
+        assert.equal(
+          (await add(post({ productId: withdrawn, quantity: 1 }))).status,
+          200
+        );
+      }
+      let savedOrderId: string | undefined;
+      if (snapshot === 'order') {
+        const result = await checkout();
+        assert.equal(result.status, 200);
+        savedOrderId = (await result.json()).id;
+      }
+      const result =
+        snapshot === 'wishlist'
+          ? await deleteProductImage(cover.id, withdrawn)
+          : await deleteGalleryCover(cover.id);
+      assert.equal(result.success, true);
+      assert.equal(result.cloudDeleted, snapshot === 'none');
+      assert.deepEqual(
+        deletedAssets.splice(0),
+        snapshot === 'none' ? [url] : []
+      );
+      assert.equal(
+        await prisma.listingImage.count({ where: { id: cover.id } }),
+        0
+      );
+
+      if (snapshot === 'wishlist') {
+        const entry = (await getUserWishlist()).find(
+          item => item.productId === withdrawn
+        );
+        assert.ok(entry?.unavailable);
+        assert.equal(entry.imageUrl, url);
+        revalidated.length = 0;
+        assert.equal(
+          (await toggleWishlistAction(withdrawn)).isInWishlist,
+          false
+        );
+        assert.deepEqual(revalidated.splice(0), [
+          ['/[locale]/account/wishlist', 'page'],
+        ]);
+      }
+      if (snapshot === 'cart') {
+        const [entry] = await read();
+        assert.ok(entry.unavailable);
+        assert.equal(entry.imageUrl, url);
+        assert.equal(
+          (
+            await remove(new NextRequest('http://127.0.0.1/api/cart/item'), {
+              params: Promise.resolve({ id: entry.id }),
+            })
+          ).status,
+          200
+        );
+      }
+      if (savedOrderId) {
+        const response = await receipt(
+          new NextRequest('http://127.0.0.1/api/synthetic'),
+          {
+            params: Promise.resolve({ id: savedOrderId }),
+          }
+        );
+        assert.equal(response.status, 200);
+        assert.equal(
+          (await response.json()).items[0].product.images[0].url,
+          url
+        );
+      }
+    }
+    console.log(
+      '✓ Both gallery deletion entry points preserve snapshot covers and remove gallery rows'
+    );
   } finally {
+    await prisma.event.deleteMany({ where: { actorId: id } });
     await prisma.payment.deleteMany({ where: orderFilter });
     await prisma.orderShipping.deleteMany({ where: orderFilter });
     await prisma.orderItem.deleteMany({ where: orderFilter });

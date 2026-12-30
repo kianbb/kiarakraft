@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { isPublicProduct, publicProductSelect } from '@/lib/public-product';
-import { listingLocale, orderItemTitle } from '@/lib/listing-title';
+import { publicProductSelect } from '@/lib/public-product';
+import { listingLocale } from '@/lib/listing-title';
 import { returnIneligibility } from '@/lib/return-eligibility';
 import {
   buyerShippingSelect,
   orderReceiptSelect,
+  toBuyerOrderListing,
   toBuyerShipping,
 } from '@/lib/order-read';
 
@@ -31,26 +32,30 @@ export async function GET(
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    const order = await prisma.order.findFirst({
-      where: {
-        id: params.id,
-        userId: user.id,
-      },
-      select: {
-        ...orderReceiptSelect,
-        address: true,
-        payment: { select: { status: true } },
-        shipping: { select: buyerShippingSelect },
-        items: {
-          include: {
-            returnRequest: { select: { id: true } },
-            product: {
-              select: publicProductSelect,
+    const order = await prisma.$transaction(
+      tx =>
+        tx.order.findFirst({
+          where: {
+            id: params.id,
+            userId: user.id,
+          },
+          select: {
+            ...orderReceiptSelect,
+            address: true,
+            payment: { select: { status: true } },
+            shipping: { select: buyerShippingSelect },
+            items: {
+              include: {
+                returnRequest: { select: { id: true } },
+                product: {
+                  select: publicProductSelect,
+                },
+              },
             },
           },
-        },
-      },
-    });
+        }),
+      { isolationLevel: 'RepeatableRead' }
+    );
 
     if (!order) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -72,14 +77,7 @@ export async function GET(
         returnNeedsSupport: ineligibility === 'delivery_unconfirmed',
         items: items.map(({ returnRequest, ...item }) => ({
           ...item,
-          product: {
-            ...item.product,
-            title: orderItemTitle(item, locale) ?? '—',
-            ...(!isPublicProduct(item.product) && {
-              translations: [],
-              description: '',
-            }),
-          },
+          product: toBuyerOrderListing(item, locale),
           returnEligible: returnEligible && !returnRequest,
         })),
       },

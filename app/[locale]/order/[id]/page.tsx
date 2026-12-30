@@ -215,16 +215,20 @@ export default function OrderConfirmationPage() {
             <div className="space-y-4">
               {order.items?.map(item => (
                 <div key={item.id} className="flex gap-4 p-4 border rounded-lg">
-                  <div className="relative w-16 h-16 rounded overflow-hidden bg-gray-100">
-                    <Image
-                      src={
-                        item.product.images?.[0]?.url ||
-                        '/placeholder-product.jpg'
-                      }
-                      alt={item.product.images?.[0]?.alt || item.product.title}
-                      fill
-                      className="object-cover"
-                    />
+                  <div className="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded bg-gray-100">
+                    {item.product.images[0] ? (
+                      <Image
+                        src={item.product.images[0].url}
+                        alt={item.product.images[0].alt || item.product.title}
+                        fill
+                        className="object-cover"
+                      />
+                    ) : (
+                      <Package
+                        className="size-5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
                   </div>
 
                   <div className="flex-1">

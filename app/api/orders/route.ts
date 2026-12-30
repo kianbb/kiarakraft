@@ -2,6 +2,7 @@ import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { recordEvent } from '@/lib/events';
 import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { z } from 'zod';
@@ -12,7 +13,6 @@ import {
   listingTitleTranslations,
   snapshotListingTitle,
 } from '@/lib/listing-title';
-import { availableForCheckout } from '@/lib/product-moderation';
 import {
   collectPreflightIssues,
   type PreflightIssue,
@@ -126,24 +126,12 @@ export const POST = withRateLimit(
           })
         );
 
-        const selected = cartItems.map((item, index) => ({
+        const lines = cartItems.map((item, index) => ({
           ...item,
           product: currentProducts[index],
         }));
-        // Legacy callers omit itemIds and only order available lines. An
-        // explicit selection must succeed in full, even if a line disappeared.
-        const lines = itemIds
-          ? selected
-          : selected.filter(
-              ({ product }) => product && availableForCheckout(product)
-            );
-        if (!lines.length) {
-          throw new CartConflict(
-            selected.map(item => item.id),
-            collectPreflightIssues(selected, locale),
-            cart.id
-          );
-        }
+        // A legacy request selects the whole cart. Every selected line
+        // must pass preflight before any part of the order is written.
         const issues = collectPreflightIssues(lines, locale);
         const blocked = new Set(issues.map(issue => issue.productId));
         const validIds = new Set(
@@ -225,6 +213,13 @@ export const POST = withRateLimit(
         if (changed.length)
           throw new CartConflict(changed, [], cart.id, itemIds);
 
+        await recordEvent(tx, {
+          type: 'ORDER_PLACED',
+          actorRole: 'BUYER',
+          actorId: user.id,
+          orderId: newOrder.id,
+          locale,
+        });
         return newOrder;
       });
 

@@ -1,6 +1,7 @@
-import type { Prisma, Product } from '@prisma/client';
+import type { Prisma, PrismaClient, Product } from '@prisma/client';
 import { z } from 'zod';
 import { getBilingualProgress } from './progress-messages';
+import { recordEvent } from './events';
 
 export const MANUAL_REVIEW =
   'AI assessment unavailable - manual review required';
@@ -182,18 +183,38 @@ export const reviewDecisionSchema = z
   .refine(input => input.decision === 'approve' || input.reason.length > 0);
 
 export async function decideProductReview(
-  db: Pick<Prisma.TransactionClient, 'product'>,
-  input: z.output<typeof reviewDecisionSchema>
+  db: Pick<PrismaClient, '$transaction'>,
+  input: z.output<typeof reviewDecisionSchema>,
+  actor: { actorId: string; locale?: 'fa' | 'en' }
 ) {
-  const [product] = await db.product.updateManyAndReturn({
-    where: { ...reviewQueue, id: input.id, revision: input.revision },
-    data: transitionListing(
-      reviewQueue,
-      input.decision === 'approve'
-        ? { type: 'approve' }
-        : { type: 'reject', reason: input.reason }
-    ),
-    select: { id: true, slug: true },
+  return db.$transaction(async tx => {
+    const [product] = await tx.product.updateManyAndReturn({
+      where: { ...reviewQueue, id: input.id, revision: input.revision },
+      data: transitionListing(
+        reviewQueue,
+        input.decision === 'approve'
+          ? { type: 'approve' }
+          : { type: 'reject', reason: input.reason }
+      ),
+      select: { id: true, slug: true, sellerId: true },
+    });
+    if (!product) return;
+
+    const attribution = {
+      ...actor,
+      actorRole: 'ADMIN',
+      productId: product.id,
+      sellerId: product.sellerId,
+    } as const;
+    const approved = input.decision === 'approve';
+    await recordEvent(tx, {
+      ...attribution,
+      type: approved ? 'LISTING_APPROVED' : 'LISTING_REJECTED',
+    });
+    // An approved review-queue entry is already active and publicly eligible.
+    if (approved)
+      await recordEvent(tx, { ...attribution, type: 'LISTING_PUBLISHED' });
+
+    return { id: product.id, slug: product.slug };
   });
-  return product;
 }

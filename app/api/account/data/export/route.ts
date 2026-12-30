@@ -7,6 +7,7 @@ import {
   toBuyerShipping,
 } from '@/lib/order-read';
 import { sellerSelfProfileSelect } from '@/lib/seller-profile-read';
+import { readWishlist } from '@/lib/wishlist';
 
 /**
  * Export user data for privacy compliance (GDPR Article 20)
@@ -19,116 +20,129 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Fetch all user data
-    const [user, addresses, orders, reviews, wishlist, returns, sellerProfile] =
-      await Promise.all([
-        // Basic user info
-        db.user.findUnique({
-          where: { id: session.user.id },
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            role: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        }),
+    const [
+      user,
+      addresses,
+      orders,
+      reviews,
+      wishlist,
+      returns,
+      events,
+      sellerProfile,
+    ] = await Promise.all([
+      // Basic user info
+      db.user.findUnique({
+        where: { id: session.user.id },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
 
-        // User addresses
-        db.address.findMany({
-          where: { userId: session.user.id },
-        }),
+      // User addresses
+      db.address.findMany({
+        where: { userId: session.user.id },
+      }),
 
-        // Order history
-        db.order.findMany({
-          where: { userId: session.user.id },
-          select: {
-            ...orderReceiptSelect,
-            items: {
-              include: {
-                product: {
-                  select: { title: true, slug: true },
-                },
-              },
-            },
-            shipping: { select: buyerShippingSelect },
-          },
-        }),
-
-        // Reviews written
-        db.review.findMany({
-          where: { userId: session.user.id },
-          include: {
-            product: {
-              select: { title: true, slug: true },
-            },
-          },
-        }),
-
-        // Wishlist items
-        db.wishlistItem.findMany({
-          where: { userId: session.user.id },
-          include: {
-            product: {
-              select: { title: true, slug: true },
-            },
-          },
-        }),
-
-        // Return requests
-        db.returnRequest.findMany({
-          where: { userId: session.user.id },
-          include: {
-            order: {
-              select: { id: true },
-            },
-            orderItem: {
-              include: {
-                product: {
-                  select: { title: true, slug: true },
-                },
+      // Order history
+      db.order.findMany({
+        where: { userId: session.user.id },
+        select: {
+          ...orderReceiptSelect,
+          items: {
+            include: {
+              product: {
+                select: { title: true, slug: true },
               },
             },
           },
-        }),
+          shipping: { select: buyerShippingSelect },
+        },
+      }),
 
-        // Seller profile (if applicable)
-        session.user.role === 'SELLER'
-          ? db.sellerProfile.findUnique({
-              where: { userId: session.user.id },
-              select: {
-                ...sellerSelfProfileSelect,
-                products: {
-                  select: {
-                    id: true,
-                    title: true,
-                    slug: true,
-                    priceToman: true,
-                    stock: true,
-                    active: true,
-                    createdAt: true,
-                  },
+      // Reviews written
+      db.review.findMany({
+        where: { userId: session.user.id },
+        include: {
+          product: {
+            select: { title: true, slug: true },
+          },
+        },
+      }),
+
+      // Wishlist items
+      readWishlist(db, session.user.id),
+
+      // Return requests
+      db.returnRequest.findMany({
+        where: { userId: session.user.id },
+        include: {
+          order: {
+            select: { id: true },
+          },
+          orderItem: {
+            include: {
+              product: {
+                select: { title: true, slug: true },
+              },
+            },
+          },
+        },
+      }),
+
+      db.event.findMany({
+        where: { actorId: session.user.id },
+        select: {
+          type: true,
+          occurredAt: true,
+          locale: true,
+          productId: true,
+          orderId: true,
+        },
+        orderBy: { occurredAt: 'asc' },
+      }),
+
+      // Seller profile (if applicable)
+      session.user.role === 'SELLER'
+        ? db.sellerProfile.findUnique({
+            where: { userId: session.user.id },
+            select: {
+              ...sellerSelfProfileSelect,
+              products: {
+                select: {
+                  id: true,
+                  title: true,
+                  slug: true,
+                  priceToman: true,
+                  stock: true,
+                  active: true,
+                  createdAt: true,
                 },
               },
-            })
-          : null,
-      ]);
+            },
+          })
+        : null,
+    ]);
 
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    // Build comprehensive export data
     const exportData = {
       exportInfo: {
         exportedAt: new Date().toISOString(),
         exportedBy: user.email,
-        dataScope: 'Complete user data export',
+        dataScope:
+          'Account details, addresses, orders, reviews, wishlist, returns, events attributed to your account and seller information where applicable',
         retentionNotice:
           'This data may be retained according to our privacy policy',
       },
       personalInfo: user,
+      events,
       addresses: addresses || [],
       orderHistory: {
         orders: orders.map(({ shipping, ...receipt }) => ({
@@ -144,8 +158,15 @@ export async function GET() {
         totalReviews: reviews?.length || 0,
       },
       wishlist: {
-        items: wishlist || [],
-        totalItems: wishlist?.length || 0,
+        items: wishlist.map(item => {
+          if (item.unavailable) return item;
+          const { product, ...saved } = item;
+          return {
+            ...saved,
+            product: { title: product.title, slug: product.slug },
+          };
+        }),
+        totalItems: wishlist.length,
       },
       returns: {
         requests: returns || [],

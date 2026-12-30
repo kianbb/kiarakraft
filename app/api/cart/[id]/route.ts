@@ -3,7 +3,7 @@ import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { lockCartProduct } from '@/lib/orderStock';
+import { lockListingSnapshot } from '@/lib/orderStock';
 import { cartItemSelect, cartLine } from '@/lib/cart';
 import { validateCSRF } from '@/lib/csrf';
 
@@ -68,7 +68,7 @@ export async function PUT(
     }
 
     return await prisma.$transaction(async tx => {
-      const product = await lockCartProduct(tx, cartItem.productId);
+      const product = await lockListingSnapshot(tx, cartItem.productId);
       if (!product) {
         return NextResponse.json(
           { error: 'Cart item not found' },

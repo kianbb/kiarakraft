@@ -1,3 +1,4 @@
+import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import * as moderation from '../lib/product-moderation';
 import * as policy from '../lib/jobs/policy';
@@ -23,10 +24,11 @@ const product = {
       return [];
     status = data.eligibilityStatus;
     reason = data.eligibilityReasons;
-    return [{ id, slug: 'synthetic-listing' }];
+    return [{ id, slug: 'synthetic-listing', sellerId: 'synthetic-seller' }];
   },
 };
 const audited: unknown[] = [];
+const recorded: unknown[] = [];
 const { reviewProduct } = loadRoute<
   typeof import('../app/[locale]/admin/moderation/actions')
 >('app/[locale]/admin/moderation/actions.ts', {
@@ -50,7 +52,17 @@ const { reviewProduct } = loadRoute<
   },
   '@/lib/cache': { revalidateProductPublication: async () => {} },
   '@/lib/product-moderation': moderation,
-  '@/lib/prisma': { prisma: { product } },
+  '@/lib/prisma': {
+    prisma: {
+      $transaction: (callback: (tx: unknown) => unknown) =>
+        callback({
+          product,
+          event: {
+            create: async ({ data }: { data: unknown }) => recorded.push(data),
+          },
+        }),
+    },
+  },
 });
 
 function form(reviewed: number, decision: string, explanation = '') {
@@ -232,6 +244,36 @@ async function main() {
     },
   ]);
 
+  assert.deepEqual(recorded, [
+    {
+      type: 'LISTING_REJECTED',
+      actorRole: 'ADMIN',
+      actorId: 'operator',
+      productId: id,
+      sellerId: 'synthetic-seller',
+      locale: 'en',
+      properties: {},
+    },
+    {
+      type: 'LISTING_APPROVED',
+      actorRole: 'ADMIN',
+      actorId: 'operator',
+      productId: id,
+      sellerId: 'synthetic-seller',
+      locale: 'fa',
+      properties: {},
+    },
+    {
+      type: 'LISTING_PUBLISHED',
+      actorRole: 'ADMIN',
+      actorId: 'operator',
+      productId: id,
+      sellerId: 'synthetic-seller',
+      locale: 'fa',
+      properties: {},
+    },
+  ]);
+
   const { assessProduct } = loadRoute<typeof import('../lib/jobs/products')>(
     'lib/jobs/products.ts',
     {
@@ -246,6 +288,7 @@ async function main() {
           },
         },
       },
+      '@/lib/events': events,
       '@/lib/ai-budget': {},
       '@/lib/cache': {},
       '@/lib/product-moderation': moderation,
@@ -267,16 +310,22 @@ async function main() {
   const tx = {
     $queryRaw: async () => [{ id }],
     product: {
-      async updateMany(input: unknown) {
+      async updateManyAndReturn(input: unknown) {
         assert.deepEqual(JSON.parse(JSON.stringify(input)), {
           where: { id, eligibilityStatus: 'PENDING' },
+          select: {
+            active: true,
+            isTest: true,
+            eligibilityStatus: true,
+            sellerId: true,
+          },
           data: {
             eligibilityStatus: 'REVIEW',
             eligibilityConfidence: null,
             eligibilityReasons: moderation.MANUAL_REVIEW,
           },
         });
-        return { count: 1 };
+        return [{ eligibilityStatus: 'REVIEW' }];
       },
     },
   };

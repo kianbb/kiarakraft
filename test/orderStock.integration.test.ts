@@ -121,6 +121,12 @@ async function checkGallerySettlement(
       });
       assert.equal((await confirm(request)).status, 200);
       assert.equal(
+        await prisma.event.count({
+          where: { orderId, type: 'PAYMENT_CONFIRMED', actorId: admin.id },
+        }),
+        1
+      );
+      assert.equal(
         (await prisma.order.findUniqueOrThrow({ where: { id: orderId } }))
           .status,
         'PAID'
@@ -134,6 +140,7 @@ async function checkGallerySettlement(
       assert.equal(product.eligibilityStatus, 'REVIEW');
       assert.equal(product.eligibilityReasons, GALLERY_REVIEW_REASON);
     } finally {
+      await prisma.event.deleteMany({ where: { orderId } });
       await prisma.payment.deleteMany({ where: { orderId } });
       await prisma.orderItem.deleteMany({ where: { orderId } });
       await prisma.order.delete({ where: { id: orderId } });
@@ -409,7 +416,7 @@ async function run() {
         data: { stock: 6, active: true, isTest: false, eligibilityStatus },
       });
       const cartProduct = await prisma.$transaction(tx =>
-        orderStock.lockCartProduct(tx, product.id)
+        orderStock.lockListingSnapshot(tx, product.id)
       );
       assert.equal(
         Boolean(cartProduct),
@@ -484,13 +491,17 @@ async function run() {
 
     await assert.rejects(
       prisma.$transaction(tx =>
-        claimOfflinePaymentOrder(tx, { ...confirmation, amountToman: 1001 })
+        claimOfflinePaymentOrder(
+          tx,
+          { ...confirmation, amountToman: 1001 },
+          'kk_local_admin'
+        )
       ),
       OfflinePaymentOrderConflict
     );
     await assert.rejects(
       prisma.$transaction(async tx => {
-        await claimOfflinePaymentOrder(tx, confirmation);
+        await claimOfflinePaymentOrder(tx, confirmation, 'kk_local_admin');
         await decrementOrderedStock(tx, items);
       }),
       /Product unavailable/
@@ -500,6 +511,7 @@ async function run() {
       'PENDING',
       'Stock failure must roll back the order claim'
     );
+    assert.equal(await prisma.event.count({ where: { orderId } }), 0);
     await prisma.product.update({
       where: { id: product.id },
       data: { stock: 2 },
@@ -507,13 +519,18 @@ async function run() {
 
     const capture = () =>
       prisma.$transaction(async tx => {
-        await claimOfflinePaymentOrder(tx, confirmation);
+        await claimOfflinePaymentOrder(tx, confirmation, 'kk_local_admin');
         await decrementOrderedStock(tx, items);
       });
     const captures = await Promise.allSettled([capture(), capture()]);
     assert.equal(
       captures.filter(result => result.status === 'fulfilled').length,
       1
+    );
+    const confirmed = await prisma.event.findMany({ where: { orderId } });
+    assert.deepEqual(
+      confirmed.map(event => [event.type, event.actorId]),
+      [['PAYMENT_CONFIRMED', 'kk_local_admin']]
     );
     const rejected = captures.find(result => result.status === 'rejected');
     assert.ok(rejected?.reason instanceof OfflinePaymentOrderConflict);
@@ -557,6 +574,7 @@ async function run() {
   } finally {
     if (userId) await prisma.notificationLog.deleteMany({ where: { userId } });
     if (orderId) {
+      await prisma.event.deleteMany({ where: { orderId } });
       await prisma.returnRequest.deleteMany({ where: { orderId } });
       await prisma.orderItem.deleteMany({ where: { orderId } });
       await prisma.payment.deleteMany({ where: { orderId } });
@@ -564,6 +582,7 @@ async function run() {
     }
     if (addressId) await prisma.address.delete({ where: { id: addressId } });
     if (sellerId) {
+      await prisma.event.deleteMany({ where: { sellerId } });
       await prisma.listingImage.deleteMany({
         where: { product: { sellerId } },
       });
