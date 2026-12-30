@@ -105,18 +105,16 @@
 }
 
 html:has([data-site-navbar]) {
-  scroll-padding-block-start: calc(
-    var(--spacing-header) + 1px + var(--spacing-4)
-  );
+  scroll-padding-block-start: calc(var(--spacing-header) + 1px + 1rem);
 }
 
 @media (width < 64rem) {
   html:has([data-site-navbar]) {
-    scroll-padding-block-start: calc(7.5rem + var(--spacing-4));
+    scroll-padding-block-start: 8.5rem;
   }
 
   html:has([data-admin-content]) {
-    scroll-padding-block-start: var(--spacing-4);
+    scroll-padding-block-start: 1rem;
   }
 
   html:has([data-admin-content]) [data-site-navbar] {

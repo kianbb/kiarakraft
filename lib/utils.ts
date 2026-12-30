@@ -1,5 +1,19 @@
 import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { extendTailwindMerge } from 'tailwind-merge';
+
+// The theme names from app/globals.css. Without them the merger reads
+// `text-caption` as a colour and drops it next to a real text colour.
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      text: ['caption', 'reading', 'intro', 'section', 'display'],
+      radius: ['control', 'panel'],
+      spacing: ['gutter', 'control', 'header'],
+      container: ['page'],
+      shadow: ['lift'],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

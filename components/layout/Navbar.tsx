@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useSession, signOut } from 'next-auth/react';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -123,6 +124,17 @@ export default function Navbar() {
       className="sticky top-0 z-50 border-b border-border bg-background"
       aria-label={t('mainNavigation')}
       onKeyDown={event => {
+        if (event.key === 'Tab' && isMenuOpen) {
+          // Only for the keyboard: closing on a click would move the page
+          // under the pointer.
+          const nav = event.currentTarget;
+          requestAnimationFrame(() => {
+            if (nav.contains(document.activeElement)) return;
+            flushSync(closeMenu);
+            document.activeElement?.scrollIntoView({ block: 'nearest' });
+          });
+          return;
+        }
         if (event.key !== 'Escape') return;
         if (isUserMenuOpen) {
           closeUserMenu();
