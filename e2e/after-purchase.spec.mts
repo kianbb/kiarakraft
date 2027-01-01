@@ -225,7 +225,7 @@ for (const locale of locales) {
     );
     await checkLayout(page, isMobile);
     const remove = unavailable.getByRole('button', {
-      name: cart.remove,
+      name: wishlist.remove,
       exact: true,
     });
     await page.route(

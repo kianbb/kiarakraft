@@ -25,7 +25,6 @@ export function LoadError() {
 
 export function RemoveItem({ productId }: { productId: string }) {
   const t = useTranslations('wishlist');
-  const cart = useTranslations('cart');
   const [pending, startTransition] = useTransition();
   const [failed, setFailed] = useState(false);
   function remove() {
@@ -48,7 +47,7 @@ export function RemoveItem({ productId }: { productId: string }) {
         disabled={pending}
         onClick={remove}
       >
-        {cart('remove')}
+        {t('remove')}
       </Button>
       {failed && <Notice>{t('removeFailed')}</Notice>}
     </div>

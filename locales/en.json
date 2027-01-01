@@ -1277,6 +1277,7 @@
     "pageDescription": "View and manage your saved favorite products",
     "itemCount": "{count, plural, one {# saved item} other {# saved items}}",
     "loadFailed": "We couldn’t load your wishlist.",
+    "remove": "Remove from wishlist",
     "removeFailed": "We couldn’t confirm removal. Please try again.",
     "empty": {
       "title": "Your wishlist is empty",
