@@ -93,7 +93,7 @@
   "cart": {
     "title": "Shopping Cart",
     "empty": "Your cart is empty",
-    "emptyDescription": "You haven't added any products to your cart yet",
+    "emptyDescription": "Explore the collection and find something handmade.",
     "startShopping": "Start Shopping",
     "continueShopping": "Continue Shopping",
     "total": "Total",
@@ -108,7 +108,14 @@
     "available": "available",
     "orderSummary": "Order Summary",
     "proceedToCheckout": "Proceed to Checkout",
-    "calculateAtCheckout": "Calculated at checkout"
+    "calculateAtCheckout": "Calculated at checkout",
+    "unitPrice": "{price} each",
+    "loadFailed": "We couldn’t load your cart.",
+    "retry": "Try again",
+    "updateFailed": "We couldn’t update the quantity. Please try again.",
+    "removeFailed": "We couldn’t remove this item. Please try again.",
+    "removed": "{title} removed from your cart.",
+    "saving": "Saving changes…"
   },
   "checkout": {
     "title": "Checkout",
@@ -136,7 +143,8 @@
     "orderFailed": "Failed to place order",
     "cartLoadFailed": "The cart could not be loaded. Return to your cart before placing an order.",
     "cartChanged": "These items changed. No order was placed.",
-    "reviewChanges": "Review the updated items, shipping and total. Confirm the revised order to continue.",
+    "reviewChanges": "Review the items, address, delivery fee and total. Confirm the revised order to continue.",
+    "acknowledgeRevision": "I’ve reviewed the items, address, delivery fee and total.",
     "confirmRevisedOrder": "Confirm revised order",
     "paymentPreflightIssues": "Some items can't be purchased right now",
     "paymentPreflightDescription": "One or more items in your order are inactive or don't have enough stock.",
@@ -171,7 +179,22 @@
     "orderReview": "Order Review",
     "shippingTo": "Shipping to",
     "pleaseCompleteAllSteps": "Please complete all steps before placing your order",
-    "paymentFailed": "Payment failed"
+    "paymentFailed": "Payment failed",
+    "notChosen": "Not chosen yet",
+    "progress": "Checkout steps",
+    "change": "Change",
+    "orderDetailsUnavailable": "Your order was created. Check your orders for details.",
+    "addressLoadFailed": "We couldn’t load your addresses.",
+    "addressSaveFailed": "We couldn’t save this address. Check the fields and try again.",
+    "addressNetworkError": "We couldn’t reach the server. Check your connection and try again.",
+    "addressLimit": "You’ve reached the address limit. Delete an address before adding another.",
+    "savingAddress": "Saving address…",
+    "addressInUse": "This address is used by an existing order and can’t be deleted.",
+    "deleteFailed": "We couldn’t delete this address. Please try again.",
+    "addressChanged": "The delivery address changed. Check the updated address before confirming.",
+    "addressGone": "The previous delivery address is no longer available. Choose another address.",
+    "deliveryPriceChanged": "The delivery fee changed. Check the new total before confirming.",
+    "addressLocked": "An order uses this address. Add a new address to change the delivery details."
   },
   "order": {
     "success": "Order Placed Successfully!",

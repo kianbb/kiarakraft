@@ -1,5 +1,6 @@
 import type { SearchFilters } from './search';
-import { normalizeDigits, parseQuantity } from './quantity';
+import { latinDigits } from './digits';
+import { parseQuantity } from './quantity';
 
 export type ExploreSearchParams = Record<string, string | string[] | undefined>;
 export type ExploreSort = NonNullable<SearchFilters['sortBy']>;
@@ -27,7 +28,7 @@ const MAX_PRICE = 2_147_483_647;
 const priceSeparator = /[,٬ \u00a0\u202f]/g;
 
 export function parseExplorePrice(input: string) {
-  const digits = normalizeDigits(input.trim());
+  const digits = latinDigits(input.trim());
   if (!/^(?:\d+|\d{1,3}(?:[,٬ \u00a0\u202f]\d{3})+)$/.test(digits)) return null;
   return parseQuantity(digits.replace(priceSeparator, ''), 0, MAX_PRICE);
 }
@@ -36,7 +37,7 @@ export function parseExploreParams(raw: ExploreSearchParams): ExploreParams {
   const first = (param: string | string[] | undefined) =>
     (Array.isArray(param) ? param[0] : param)?.trim() ?? '';
 
-  const page = normalizeDigits(first(raw.page));
+  const page = latinDigits(first(raw.page));
   const minPrice = parseExplorePrice(first(raw.minPrice));
   const maxPrice = parseExplorePrice(first(raw.maxPrice));
   const inverted =

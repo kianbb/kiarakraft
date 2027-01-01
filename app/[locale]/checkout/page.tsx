@@ -1,261 +1,220 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useSession } from 'next-auth/react';
-import { useTranslations, useLocale } from 'next-intl';
+import { useEffect, useRef, useState } from 'react';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import Link from 'next/link';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { formatPrice } from '@/lib/utils';
-import { CreditCard, Package, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { Address } from '@/types/database';
-import type { CartLine } from '@/lib/cart';
-import { AddressSelector } from '@/components/checkout/AddressSelector';
+  AddressDetails,
+  AddressSelector,
+} from '@/components/checkout/AddressSelector';
 import {
   ShippingMethodSelector,
-  ShippingMethod,
+  choiceStyle,
+  shippingLabels,
 } from '@/components/checkout/ShippingMethodSelector';
+import {
+  CheckoutSteps,
+  stepTitles,
+  Notice,
+  PurchasePage,
+  purchaseGrid,
+  summaryPanel,
+  Thumbnail,
+  Totals,
+} from '@/components/checkout/PurchasePage';
+import { formatPrice } from '@/lib/utils';
+import { displayDigits } from '@/lib/digits';
+import { contentLang } from '@/lib/persian-text';
+import { SHIPPING_PRICES, type ShippingMethod } from '@/lib/shipping';
+import { checkoutRequest, type DeliveryAddress } from '@/lib/checkout-review';
+import type { CartLine } from '@/lib/cart';
+
+const payments = {
+  cash_on_delivery: 'cashOnDelivery',
+  bank_transfer: 'bankTransfer',
+} as const;
 
 export default function CheckoutPage() {
-  const { data: session, status } = useSession();
-  const buyerId = session?.user?.id;
+  return <PurchasePage page="checkout" content={Checkout} />;
+}
+
+function Checkout({ initialLines }: { initialLines: CartLine[] }) {
   const router = useRouter();
   const locale = useLocale();
+  const format = useFormatter();
   const t = useTranslations('checkout');
   const cart = useTranslations('cart');
   const common = useTranslations('common');
-
-  // State
-  const [lines, setLines] = useState<CartLine[]>([]);
-  const [changedItems, setChangedItems] = useState<string[]>([]);
-  const revised = changedItems.length > 0;
+  const [step, setStep] = useState(1);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const paymentGroup = useRef<HTMLFieldSetElement>(null);
+  const [address, setAddress] = useState<DeliveryAddress | null>(null);
+  const [shipping, setShipping] = useState<ShippingMethod | null>(null);
+  const [payment, setPayment] =
+    useState<keyof typeof payments>('cash_on_delivery');
+  const [revisedLines, setRevisedLines] = useState<CartLine[] | null>();
+  const lines = revisedLines === undefined ? initialLines : revisedLines;
+  const [prices, setPrices] = useState(SHIPPING_PRICES);
+  const [changes, setChanges] = useState<{
+    titles: string[];
+    address?: 'addressChanged' | 'addressGone';
+    shipping: boolean;
+  } | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const revisionNotice = useRef<HTMLDivElement>(null);
-  const [cartLoadFailed, setCartLoadFailed] = useState(false);
-  const cartItems = lines
-    .filter(item => !item.unavailable)
-    .filter(item => !revised || item.quantity <= item.product.stock);
-  const [loading, setLoading] = useState(true);
-  const [currentStep, setCurrentStep] = useState(1);
+  const moving = useRef(false);
   const [placing, setPlacing] = useState(false);
-
-  // Checkout data
-  const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
-  const [selectedShippingMethod, setSelectedShippingMethod] =
-    useState<ShippingMethod | null>(null);
-  const [shippingPrice, setShippingPrice] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState<
-    'cash_on_delivery' | 'bank_transfer'
-  >('cash_on_delivery');
-
-  const [preflightIssues, setPreflightIssues] = useState<
-    Array<{
-      productId: string;
-      title?: string;
-      requested: number;
-      available: number;
-      reason: 'inactive' | 'insufficient_stock';
-    }>
-  >([]);
-
-  const fetchCart = useCallback(
-    (signal: AbortSignal) => {
-      return fetch(`/api/cart?locale=${locale}`, { signal })
-        .then(async response => {
-          if (!response.ok) throw new Error('Cart unavailable');
-          const data: CartLine[] = await response.json();
-          if (signal.aborted) return;
-          setLines(data);
-          setCartLoadFailed(false);
-        })
-        .catch(() => {
-          if (!signal.aborted) setCartLoadFailed(true);
-        })
-        .finally(() => {
-          if (!signal.aborted) setLoading(false);
-        });
-    },
-    [locale]
+  const locked = useRef(false);
+  const [error, setError] = useState('');
+  const revised = changes !== null;
+  const items = (lines ?? [])
+    .filter(item => !item.unavailable)
+    .filter(item => !revisedLines || item.quantity <= item.product.stock);
+  const subtotal = items.reduce(
+    (sum, item) => sum + item.product.priceToman * item.quantity,
+    0
   );
+  const shippingPrice = shipping ? prices[shipping] : null;
 
   useEffect(() => {
-    if (status === 'loading') return;
-    if (!buyerId) {
-      router.push(`/${locale}/auth/login`);
-      return;
-    }
-    const controller = new AbortController();
-    void fetchCart(controller.signal);
-    return () => controller.abort();
-  }, [buyerId, status, locale, router, fetchCart]);
+    if (changes) revisionNotice.current?.focus();
+  }, [changes]);
 
   useEffect(() => {
-    if (revised) revisionNotice.current?.focus();
-  }, [changedItems, revised]);
+    if (moving.current) heading.current?.focus();
+    moving.current = false;
+  }, [step]);
 
-  const calculateSubtotal = () => {
-    return cartItems.reduce((total: number, item) => {
-      return total + item.product.priceToman * item.quantity;
-    }, 0);
-  };
-
-  const calculateTotal = () => {
-    return calculateSubtotal() + shippingPrice;
-  };
-
-  const handleAddressSelect = (address: Address) => {
-    setSelectedAddress(address);
-  };
-
-  const handleShippingMethodSelect = (
-    method: ShippingMethod,
-    price: number
-  ) => {
-    setSelectedShippingMethod(method);
-    setShippingPrice(price);
-  };
-
-  const canProceedToStep = (step: number) => {
-    switch (step) {
-      case 2:
-        return selectedAddress !== null;
-      case 3:
-        return selectedAddress !== null && selectedShippingMethod !== null;
-      default:
-        return true;
-    }
-  };
-
-  const handleNextStep = () => {
-    if (currentStep < 3 && canProceedToStep(currentStep + 1)) {
-      setCurrentStep(currentStep + 1);
-    }
-  };
-
-  const handlePrevStep = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1);
-    }
-  };
-
-  const handlePlaceOrder = async () => {
-    if (!selectedAddress || !selectedShippingMethod) {
-      alert(t('pleaseCompleteAllSteps'));
-      return;
-    }
-
-    setPlacing(true);
-    setPreflightIssues([]);
-
-    try {
-      // Create order first
-      const orderResponse = await fetch(`/api/orders?locale=${locale}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          itemIds: cartItems.map(item => item.id),
-          addressId: selectedAddress.id,
-          shippingMethod: selectedShippingMethod,
-          shippingPrice: shippingPrice,
-          paymentMethod: paymentMethod,
-        }),
-      });
-
-      if (!orderResponse.ok) {
-        if (orderResponse.status === 409) {
-          const { itemIds, revisedCart } = await orderResponse.json();
-          const affected = new Set<string>(itemIds);
-          // Name the affected lines from the buyer's previous selection,
-          // never from a listing which may now be private.
-          const titles = cartItems
-            .filter(item => affected.has(item.id))
-            .map(item => item.product.title);
-          setChangedItems(titles.length ? titles : [cart('unavailable')]);
-          setCartLoadFailed(!Array.isArray(revisedCart));
-          setLines(Array.isArray(revisedCart) ? revisedCart : []);
-          return;
-        }
-        alert(t('orderFailed'));
-        return;
-      }
-
-      const order = await orderResponse.json();
-
-      // Create payment and get redirect URL
-      const paymentResponse = await fetch(
-        `/api/payments/create?locale=${locale}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orderId: order.id,
-          }),
-        }
-      );
-
-      if (paymentResponse.ok) {
-        const { redirectUrl } = await paymentResponse.json();
-        // Redirect to payment gateway or confirmation page
-        window.location.assign(redirectUrl);
-      } else {
-        if (paymentResponse.status === 409) {
-          // Stock or activity preflight failed
-          const error = await paymentResponse.json();
-          if (Array.isArray(error?.details)) {
-            setPreflightIssues(error.details);
-          }
-          alert(t('paymentPreflightIssues'));
-          // If server canceled the order and restored the cart, send user to cart to fix
-          if (error?.orderCanceled && error?.cartRestored) {
-            router.push(`/${locale}/cart`);
-            return;
-          }
-          // Otherwise stay on checkout to let user adjust quantities
-          return;
-        } else {
-          const error = await paymentResponse.json();
-          alert(error.error || t('paymentFailed'));
-          // Fallback to order page if payment creation fails otherwise
-          router.push(`/order/${order.id}`);
-        }
-      }
-    } catch {
-      console.error('Error placing order');
-      alert(t('orderFailed'));
-    } finally {
-      setPlacing(false);
-    }
-  };
-
-  if (!session) {
-    return null;
+  function goTo(next: number) {
+    if (locked.current) return;
+    moving.current = true;
+    setError('');
+    setAcknowledged(false);
+    setStep(next);
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen py-8">
-        <div className="container mx-auto px-4">
-          <div className="animate-pulse">
-            <div className="bg-gray-200 h-8 rounded mb-8"></div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-              <div className="space-y-4">
-                {[...Array(3)].map((_, i) => (
-                  <div key={i} className="bg-gray-200 h-20 rounded"></div>
-                ))}
-              </div>
-              <div className="bg-gray-200 h-64 rounded"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+  async function startPayment(orderId: string) {
+    try {
+      const response = await fetch(`/api/payments/create?locale=${locale}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId }),
+      });
+      const result = await response.json();
+      if (
+        response.status === 409 &&
+        result.orderCanceled &&
+        result.cartRestored
+      ) {
+        toast.error(t('paymentPreflightIssues'), {
+          description: t('adjustCart'),
+        });
+        router.replace(`/${locale}/cart`);
+        return;
+      }
+      if (
+        !response.ok ||
+        typeof result.redirectUrl !== 'string' ||
+        !result.redirectUrl.trim()
+      )
+        throw new Error();
+      window.location.assign(result.redirectUrl);
+    } catch {
+      toast.error(t('paymentFailed'));
+      router.replace(`/${locale}/order/${orderId}`);
+    }
+  }
+
+  async function placeOrder() {
+    if (
+      locked.current ||
+      !address ||
+      !shipping ||
+      shippingPrice === null ||
+      !items.length ||
+      (revised && !acknowledged)
+    )
+      return;
+    locked.current = true;
+    setPlacing(true);
+    setError('');
+    const request = checkoutRequest(items, address, shipping, shippingPrice);
+    try {
+      const response = await fetch(`/api/orders?locale=${locale}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      if (response.status === 409) {
+        const {
+          itemIds: affected,
+          revisedCart,
+          revisedAddress,
+          shippingPriceToman,
+        }: {
+          itemIds: string[];
+          revisedCart: CartLine[] | null;
+          revisedAddress?: DeliveryAddress | null;
+          shippingPriceToman?: number;
+        } = await response.json();
+        // Name private or withdrawn lines only from the last review. A cart
+        // addition in another tab never becomes part of this order.
+        const titles = items
+          .filter(item => affected.includes(item.id))
+          .map(item => item.product.title);
+        setAcknowledged(false);
+        if (revisedAddress !== undefined) setAddress(revisedAddress);
+        if (revisedAddress === null) setStep(1);
+        if (shippingPriceToman !== undefined) {
+          setPrices(current => ({
+            ...current,
+            [shipping]: shippingPriceToman,
+          }));
+        }
+        setChanges({
+          titles:
+            affected.length && !titles.length ? [cart('unavailable')] : titles,
+          address:
+            revisedAddress === null
+              ? 'addressGone'
+              : revisedAddress
+                ? 'addressChanged'
+                : undefined,
+          shipping: shippingPriceToman !== undefined,
+        });
+        // A delivery-only conflict leaves the reviewed selection intact, even
+        // if the separate cart refresh failed or picked up a later edit.
+        if (affected.length) {
+          setRevisedLines(
+            Array.isArray(revisedCart)
+              ? revisedCart.filter(line =>
+                  request.reviewed.lines.some(item => item.id === line.id)
+                )
+              : null
+          );
+        }
+      } else {
+        if (!response.ok) throw new Error();
+        // A successful POST has committed, even if the body was lost in transit.
+        // Keep the lock through payment setup and navigation.
+        const order = await response.json().catch(() => null);
+        if (order?.id) {
+          void startPayment(order.id);
+        } else {
+          toast.error(t('orderDetailsUnavailable'));
+          router.replace(`/${locale}/account/orders`);
+        }
+        return;
+      }
+    } catch {
+      setError(t('orderFailed'));
+    }
+    locked.current = false;
+    setPlacing(false);
   }
 
   const changeNotice = revised && (
@@ -263,325 +222,261 @@ export default function CheckoutPage() {
       ref={revisionNotice}
       role="alert"
       tabIndex={-1}
-      className="scroll-mt-24 rounded-md border border-amber-400 bg-amber-50 p-4 text-amber-950"
+      className="space-y-2 rounded-panel bg-warning-surface p-4 text-warning"
     >
-      <p className="font-semibold">{t('cartChanged')}</p>
-      <ul className="my-2 list-disc ps-5">
-        {changedItems.map((title, index) => (
-          <li key={index}>{title}</li>
-        ))}
-      </ul>
-      {cartItems.length > 0 && <p>{t('reviewChanges')}</p>}
-      <Link className="underline" href={`/${locale}/cart`}>
+      {changes.address && (
+        <p className="font-bold">
+          {t(
+            step !== 1 && changes.address === 'addressGone'
+              ? 'addressChanged'
+              : changes.address
+          )}
+        </p>
+      )}
+      {changes.shipping && (
+        <p className="font-bold">{t('deliveryPriceChanged')}</p>
+      )}
+      {!!changes.titles.length && (
+        <>
+          <p className="font-bold">{t('cartChanged')}</p>
+          <ul className="list-disc ps-5">
+            {changes.titles.map((title, index) => (
+              <li key={index}>
+                <bdi lang={contentLang(title, locale)}>
+                  {displayDigits(title, locale)}
+                </bdi>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!!items.length && <p>{t('reviewChanges')}</p>}
+      <Link
+        className="inline-flex min-h-control items-center underline"
+        href={`/${locale}/cart`}
+      >
         {t('goToCart')}
       </Link>
     </div>
   );
 
-  if (cartLoadFailed) {
+  if (!items.length)
     return (
-      <div className="container mx-auto py-8 px-4 space-y-4">
+      <div className="space-y-4">
         {changeNotice}
-        <div role="alert">
+        {!lines ? (
           <p>{t('cartLoadFailed')}</p>
-          {!revised && (
-            <Link className="underline" href={`/${locale}/cart`}>
-              {t('goToCart')}
-            </Link>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (cartItems.length === 0) {
-    return (
-      <div className="min-h-screen py-8">
-        <div className="container mx-auto px-4 text-center">
-          <Package className="h-16 w-16 mx-auto mb-6 text-muted-foreground opacity-50" />
-          <h1 className="text-2xl font-bold mb-4">
-            {lines.length ? cart('noneAvailable') : t('emptyCart')}
-          </h1>
-          {changeNotice}
-          {!revised && lines.length > 0 && (
-            <Link className="underline" href={`/${locale}/cart`}>
-              {t('goToCart')}
-            </Link>
-          )}
-          <p className="text-muted-foreground mb-6">
-            {t('emptyCartDescription')}
-          </p>
-          <Button size="lg" asChild>
-            <Link href={`/${locale}/explore`}>{t('startShopping')}</Link>
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const steps = [
-    {
-      number: 1,
-      title: t('shippingAddress'),
-      completed: selectedAddress !== null,
-    },
-    {
-      number: 2,
-      title: t('shippingMethod'),
-      completed: selectedShippingMethod !== null,
-    },
-    { number: 3, title: t('paymentReview'), completed: false },
-  ];
-
-  return (
-    <div className="min-h-screen py-8">
-      <div className="container mx-auto px-4">
-        <h1 className="text-3xl font-bold mb-8">{t('title')}</h1>
-
-        {preflightIssues.length > 0 && (
-          <div className="mb-8 rounded-md border border-red-300 bg-red-50 p-4 text-red-900">
-            <p className="font-semibold mb-2">{t('paymentPreflightIssues')}</p>
-            <p className="text-sm mb-3 text-red-800">
-              {t('paymentPreflightDescription')}
-            </p>
-            <ul className="list-disc pl-6 space-y-1 text-sm">
-              {preflightIssues.map((iss, idx) => (
-                <li key={idx}>
-                  <span className="font-medium">
-                    {iss.title || cart('unavailable')}
-                  </span>
-                  :{' '}
-                  {iss.reason === 'inactive'
-                    ? t('inactiveProduct')
-                    : t('insufficientStockDetail', {
-                        available: iss.available,
-                        requested: iss.requested,
-                      })}
-                </li>
-              ))}
-            </ul>
-            <p className="text-sm mt-3">{t('adjustCart')}</p>
-            <div className="mt-3">
-              <Button variant="destructive" size="sm" asChild>
+        ) : (
+          <>
+            <h2 className="text-intro font-bold">
+              {lines.length ? cart('noneAvailable') : t('emptyCart')}
+            </h2>
+            <p className="text-muted-foreground">{t('emptyCartDescription')}</p>
+            {!revised && !!lines.length && (
+              <Button asChild variant="outline">
                 <Link href={`/${locale}/cart`}>{t('goToCart')}</Link>
               </Button>
+            )}
+            <div>
+              <Button asChild>
+                <Link href={`/${locale}/explore`}>{t('startShopping')}</Link>
+              </Button>
             </div>
-          </div>
+          </>
         )}
-
-        {/* Progress Steps */}
-        <div className="mb-8">
-          <div className="flex items-center justify-center space-x-4">
-            {steps.map((step, index) => (
-              <div key={step.number} className="flex items-center">
-                <div className="flex items-center">
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                      currentStep === step.number
-                        ? 'bg-blue-600 text-white'
-                        : step.completed
-                          ? 'bg-green-700 text-white'
-                          : 'bg-gray-200 text-gray-600'
-                    }`}
-                  >
-                    {step.number}
-                  </div>
-                  <span className="ml-2 text-sm font-medium text-gray-900">
-                    {step.title}
-                  </span>
-                </div>
-                {index < steps.length - 1 && (
-                  <ChevronRight className="w-4 h-4 mx-4 text-gray-400 rtl:rotate-180" />
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-          {/* Checkout Steps */}
-          <div className="space-y-8">
-            {/* Step 1: Address Selection */}
-            {currentStep === 1 && (
-              <AddressSelector
-                selectedAddressId={selectedAddress?.id}
-                onAddressSelect={handleAddressSelect}
-              />
-            )}
-
-            {/* Step 2: Shipping Method */}
-            {currentStep === 2 && (
-              <ShippingMethodSelector
-                selectedMethod={selectedShippingMethod || undefined}
-                onMethodSelect={handleShippingMethodSelect}
-              />
-            )}
-
-            {/* Step 3: Payment & Review */}
-            {currentStep === 3 && (
-              <div className="space-y-6">
-                <div className="flex items-center gap-2">
-                  <CreditCard className="h-5 w-5" />
-                  <h3 className="text-lg font-semibold">
-                    {t('paymentMethod')}
-                  </h3>
-                </div>
-
-                <Select
-                  value={paymentMethod}
-                  onValueChange={value =>
-                    setPaymentMethod(
-                      value as 'cash_on_delivery' | 'bank_transfer'
-                    )
-                  }
-                >
-                  <SelectTrigger aria-label={t('paymentMethod')}>
-                    <SelectValue placeholder={t('selectPaymentMethod')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cash_on_delivery">
-                      {t('cashOnDelivery')}
-                    </SelectItem>
-                    <SelectItem value="bank_transfer">
-                      {t('bankTransfer')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-
-                {/* Order Review */}
-                <div className="p-4 bg-gray-50 rounded-lg space-y-3">
-                  <h4 className="font-medium">{t('orderReview')}</h4>
-
-                  {selectedAddress && (
-                    <div className="text-sm">
-                      <p className="font-medium">{t('shippingTo')}:</p>
-                      <p>{selectedAddress.fullName}</p>
-                      <p>
-                        {selectedAddress.line1}
-                        {selectedAddress.line2 && `, ${selectedAddress.line2}`}
-                      </p>
-                      <p>
-                        {selectedAddress.city}, {selectedAddress.province}
-                      </p>
-                    </div>
-                  )}
-
-                  {selectedShippingMethod && (
-                    <div className="text-sm">
-                      <p className="font-medium">{t('shippingMethod')}:</p>
-                      <p>
-                        {t(`${selectedShippingMethod.toLowerCase()}Shipping`)}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Navigation Buttons */}
-            <div className="flex justify-between pt-4">
-              <Button
-                variant="outline"
-                onClick={handlePrevStep}
-                disabled={placing || currentStep === 1}
-              >
-                <ChevronLeft className="w-4 h-4 me-1 rtl:rotate-180" />
-                {common('previous')}
-              </Button>
-
-              {currentStep < 3 ? (
-                <Button
-                  onClick={handleNextStep}
-                  disabled={!canProceedToStep(currentStep + 1)}
-                >
-                  {common('next')}
-                  <ChevronRight className="w-4 h-4 ms-1 rtl:rotate-180" />
-                </Button>
-              ) : !revised ? (
-                <Button
-                  onClick={handlePlaceOrder}
-                  disabled={
-                    placing || !selectedAddress || !selectedShippingMethod
-                  }
-                >
-                  {placing ? t('placing') : t('placeOrder')}
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Order Summary */}
-          <div className="lg:sticky lg:top-8 space-y-6">
-            <h2 className="text-xl font-semibold">{t('orderSummary')}</h2>
-
-            {changeNotice}
-
-            {/* Items */}
-            <div className="space-y-3">
-              {cartItems.map(item => (
-                <div
-                  key={item.id}
-                  className="flex justify-between items-center"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="relative w-12 h-12 rounded overflow-hidden bg-gray-100">
-                      <Image
-                        src={
-                          item.product.images?.[0]?.url ||
-                          '/placeholder-product.jpg'
-                        }
-                        alt={
-                          item.product.images?.[0]?.alt || item.product.title
-                        }
-                        fill
-                        className="object-cover"
-                      />
-                    </div>
-                    <div>
-                      <div className="font-medium text-sm">
-                        {item.product.title}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {t('quantity')}: {item.quantity}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="font-semibold">
-                    {formatPrice(item.product.priceToman * item.quantity)}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Totals */}
-            <div className="border-t pt-4 space-y-2">
-              <div className="flex justify-between">
-                <span>{t('subtotal')}</span>
-                <span>{formatPrice(calculateSubtotal())}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>{t('shipping')}</span>
-                <span>
-                  {shippingPrice === 0 ? t('free') : formatPrice(shippingPrice)}
-                </span>
-              </div>
-              <div className="flex justify-between font-semibold text-lg border-t pt-2">
-                <span>{t('total')}</span>
-                <span>{formatPrice(calculateTotal())}</span>
-              </div>
-            </div>
-            {revised && currentStep === 3 && (
-              <Button
-                className="w-full"
-                onClick={handlePlaceOrder}
-                disabled={placing}
-              >
-                {placing ? t('placing') : t('confirmRevisedOrder')}
-              </Button>
-            )}
-          </div>
-        </div>
       </div>
+    );
+
+  const navigation = (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+      {step > 1 && (
+        <Button
+          variant="outline"
+          className="min-w-0 gap-2"
+          disabled={placing}
+          onClick={() => goTo(step - 1)}
+        >
+          <ChevronLeft
+            aria-hidden="true"
+            className="size-5 shrink-0 rtl:rotate-180"
+          />
+          {common('previous')}
+        </Button>
+      )}
+      {step < 3 ? (
+        <Button
+          className="ms-auto min-w-0 gap-2"
+          disabled={!address || (step === 2 && !shipping)}
+          onClick={() => goTo(step + 1)}
+        >
+          {common('next')}
+          <ChevronRight
+            aria-hidden="true"
+            className="size-5 shrink-0 rtl:rotate-180"
+          />
+        </Button>
+      ) : (
+        <Button
+          key={revised ? 'confirm' : 'place'}
+          className="min-w-0 grow"
+          disabled={placing || (revised && !acknowledged)}
+          onClick={placeOrder}
+        >
+          {placing
+            ? t('placing')
+            : revised
+              ? t('confirmRevisedOrder')
+              : t('placeOrder')}
+        </Button>
+      )}
     </div>
+  );
+
+  return (
+    <>
+      <CheckoutSteps step={step} goTo={goTo} placing={placing} />
+      <div className={purchaseGrid}>
+        <div className="min-w-0 space-y-5">
+          <h2 tabIndex={-1} ref={heading} className="text-intro font-bold">
+            {t(stepTitles[step - 1])}
+          </h2>
+          {step === 1 && changeNotice}
+          {step === 1 && (
+            <AddressSelector selected={address} onSelect={setAddress}>
+              {navigation}
+            </AddressSelector>
+          )}
+          {step === 2 && (
+            <>
+              <ShippingMethodSelector
+                prices={prices}
+                selectedMethod={shipping}
+                onMethodSelect={setShipping}
+              />
+              {navigation}
+            </>
+          )}
+          {step === 3 && address && shipping && (
+            <>
+              <fieldset
+                ref={paymentGroup}
+                disabled={placing}
+                className="min-w-0 space-y-3"
+                aria-labelledby="payment-method"
+              >
+                <h3 id="payment-method" className="mb-3 font-bold">
+                  {t('paymentMethod')}
+                </h3>
+                {(['cash_on_delivery', 'bank_transfer'] as const).map(
+                  method => (
+                    <label className={choiceStyle} key={method}>
+                      <input
+                        type="radio"
+                        name="payment"
+                        value={method}
+                        className="mt-1 size-5 shrink-0 accent-primary"
+                        checked={payment === method}
+                        onChange={() => setPayment(method)}
+                      />
+                      {t(payments[method])}
+                    </label>
+                  )
+                )}
+              </fieldset>
+              <h3 className="font-bold">{t('orderReview')}</h3>
+              <dl className="divide-y border-y">
+                {[
+                  {
+                    label: t('shippingAddress'),
+                    value: <AddressDetails address={address} />,
+                    target: 1,
+                  },
+                  {
+                    label: t('shippingMethod'),
+                    value: t(shippingLabels[shipping]),
+                    target: 2,
+                  },
+                  {
+                    label: t('paymentMethod'),
+                    value: t(payments[payment]),
+                    target: 3,
+                  },
+                ].map(({ label, value, target }) => (
+                  <div key={label} className="py-3">
+                    <dt className="flex flex-wrap items-center justify-between gap-x-3 text-caption font-semibold text-muted-foreground">
+                      {label}
+                      <Button
+                        variant="link"
+                        className="px-0 text-caption"
+                        disabled={placing}
+                        aria-label={t('change') + ' — ' + label}
+                        onClick={() => {
+                          if (target !== 3) goTo(target);
+                          else
+                            paymentGroup.current
+                              ?.querySelector<HTMLInputElement>('input:checked')
+                              ?.focus();
+                        }}
+                      >
+                        {t('change')}
+                      </Button>
+                    </dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+        </div>
+
+        <section className={summaryPanel} aria-labelledby="summary">
+          <h2 id="summary" className="text-intro font-bold">
+            {t('orderSummary')}
+          </h2>
+          {step !== 1 && changeNotice}
+          <ul role="list" className="divide-y">
+            {items.map(({ id, product, quantity }) => (
+              <li className="flex flex-wrap items-start gap-3 py-3" key={id}>
+                <Thumbnail src={product.images[0]?.url} small />
+                <div className="min-w-0 grow basis-32">
+                  <p
+                    className="font-semibold"
+                    dir="auto"
+                    lang={contentLang(product.title, locale)}
+                  >
+                    {displayDigits(product.title, locale)}
+                  </p>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="text-caption text-muted-foreground">
+                      {t('quantity')} · {format.number(quantity)}
+                    </span>
+                    <span className="font-bold">
+                      {formatPrice(product.priceToman * quantity, locale)}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="border-t pt-4">
+            <Totals subtotal={subtotal} shipping={shippingPrice} />
+          </div>
+          {step === 3 && revised && (
+            <label className="flex min-h-control cursor-pointer items-start gap-3 font-semibold">
+              <input
+                type="checkbox"
+                className="mt-1 size-5 shrink-0 accent-primary"
+                checked={acknowledged}
+                disabled={placing}
+                onChange={event => setAcknowledged(event.target.checked)}
+              />
+              {t('acknowledgeRevision')}
+            </label>
+          )}
+          {error && <Notice>{error}</Notice>}
+          {step === 3 && navigation}
+        </section>
+      </div>
+    </>
   );
 }

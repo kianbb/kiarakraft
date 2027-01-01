@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import { parseQuantity } from '../lib/quantity';
+import { displayDigits, latinDigits } from '../lib/digits';
+
+assert.equal(latinDigits('+۹۸ (٠۲۱) 123-۴۵۶'), '+98 (021) 123-456');
+assert.equal(latinDigits('۰٠١۲۳۴۵۶۷۸۹'), '00123456789');
+assert.equal(latinDigits(''), '');
+assert.equal(displayDigits('پلاک 120، واحد 3', 'fa'), 'پلاک ۱۲۰، واحد ۳');
+assert.equal(displayDigits('A123 45B 67', 'fa'), 'A123 45B ۶۷');
+assert.equal(displayDigits('Suite 11', 'en'), 'Suite 11');
 
 for (const input of ['12', '۱۲', '١٢', '۱٢', ' ١۲ ']) {
   assert.equal(parseQuantity(input, 1, 12), 12);
