@@ -1,9 +1,9 @@
 import { checkLayout } from './layout.mjs';
 import {
   expect,
-  imageUrl,
   locales,
   messages,
+  onboardSeller,
   openPage,
   signIn,
   test,
@@ -70,6 +70,8 @@ for (const locale of locales) {
     ]);
     await main.getByRole('button', { name: t.cancelHandle }).click();
 
+    // Local runs have no configured image account.
+    const imageUrl = '/categories/ceramics.webp';
     let uploads = 0;
     const replacement = '/categories/woodwork.webp';
     await page.route('**/api/upload/image', route => {
@@ -106,6 +108,95 @@ for (const locale of locales) {
     await expect(picture).toHaveCount(0);
     await expect(bio).toHaveValue('New handmade work');
     expect(uploads).toBe(3);
+  });
+
+  test(`${locale} a lost shop save can be checked and the address restored`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    const original = await onboardSeller(
+      page,
+      await scenario.newPage(),
+      scenario,
+      locale
+    );
+    const main = page.getByRole('main');
+    const handle = main.getByLabel(t.newHandle);
+    const name = main.getByLabel(t.displayName, { exact: true });
+    const save = main.getByRole('button', { name: t.updateProfile });
+    const cancel = main.getByRole('button', { name: t.cancelHandle });
+    const path = '**/api/seller/profile';
+
+    // A server error before the write leaves the draft available to retry.
+    await page.route(path, route => route.fulfill({ status: 500 }), {
+      times: 1,
+    });
+    await main.getByRole('button', { name: t.changeHandle }).click();
+    await handle.fill(scenario.search);
+    await save.click();
+    await expect(main.getByRole('alert')).toHaveText(t.profileNotSaved);
+    await expect(handle).toHaveValue(scenario.search);
+
+    for (const loseRead of [false, true]) {
+      if (loseRead) {
+        await main.getByRole('button', { name: t.changeHandle }).click();
+        await handle.fill(scenario.search);
+        await name.fill('Temporary public name');
+        const city = main.getByLabel(t.city, { exact: true });
+        await city.fill('Temporary city');
+        await city.fill('');
+      }
+
+      // Let the real write commit, then lose its answer.
+      await page.route(
+        path,
+        async route => {
+          if (route.request().method() === 'GET')
+            return loseRead ? route.abort('failed') : route.fallback();
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+          return route.abort('failed');
+        },
+        { times: 2 }
+      );
+      await save.click();
+      await expect(
+        main.getByText(loseRead ? t.profileUnknown : t.profileUpdated)
+      ).toBeVisible();
+      expect((await scenario.readSellerShop()).handle).toBe(scenario.search);
+      await expect(handle).toHaveValue(scenario.search);
+      if (loseRead) {
+        await expect(main.getByText(t.unsaved)).toHaveCount(0);
+        await expect(name).toHaveValue('Temporary public name');
+        await name.fill(original.displayName);
+      } else {
+        await expect(
+          main.locator(`a[href="/${locale}/shop/${scenario.search}"]`)
+        ).toBeVisible();
+        await expect(save).toBeDisabled();
+      }
+
+      await cancel.click();
+      await expect(save).toBeEnabled();
+      const [retry] = await Promise.all([
+        page.waitForRequest(
+          request =>
+            request.method() === 'PUT' &&
+            new URL(request.url()).pathname === '/api/seller/profile'
+        ),
+        save.click(),
+      ]);
+      expect(retry.postDataJSON()).toEqual({
+        expectedUserId: expect.any(String),
+        handle: original.handle,
+        ...(loseRead && { displayName: original.displayName, city: null }),
+      });
+      await expect(main.getByText(t.profileUpdated)).toBeVisible();
+      expect(await scenario.readSellerShop()).toEqual({
+        handle: original.handle,
+        displayName: original.displayName,
+      });
+    }
   });
 
   test(`${locale} seller reviews own items and confirms each change once`, async ({

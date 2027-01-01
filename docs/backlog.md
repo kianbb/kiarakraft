@@ -75,3 +75,10 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 - `lib/actions/upload.ts` is no longer used by any page. Remove it together with the test that loads it.
 - Checkout and cart send a signed-in buyer to the login page when the session check fails because the connection dropped. Confirm first, as `SameUser` does.
+
+## Seller forms
+
+- The product and shop forms warn about unsaved changes when the page is closed or reloaded, but not when a link inside the site is followed. Solve it once for both.
+- Before launch: check the hosted data for seller accounts without a shop. Registration no longer creates them, and the seller pages cannot load for them.
+- Changing a shop's address breaks links that were shared before. Consider keeping old addresses as redirects.
+- A verified shop can change its name, text and pictures without a review. Show recent changes in the operator pages.

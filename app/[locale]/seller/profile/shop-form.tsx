@@ -17,6 +17,7 @@ import { useHydrated } from '@/lib/use-hydrated';
 import { Picture, type PictureField } from './picture';
 
 type Errors = Partial<Record<ShopField, string>>;
+const profileUrl = '/api/seller/profile';
 const pair = 'flex flex-wrap gap-5 [&>*]:grow [&>*]:basis-56';
 
 export function ShopForm({
@@ -33,7 +34,11 @@ export function ShopForm({
   const ready = useHydrated();
   const [stored, setStored] = useState(initial);
   const [values, setValues] = useState(initial);
-  const [editingHandle, setEditingHandle] = useState(false);
+  // A read after a lost answer can move stored.handle before the seller cancels.
+  const [originalHandle, setOriginalHandle] = useState<string | null>(null);
+  const editingHandle = originalHandle !== null;
+  const [touched, setTouched] = useState(new Set<ShopField>());
+  const [uncertain, setUncertain] = useState(false);
   const [pending, setPending] = useState({
     avatarUrl: false,
     bannerUrl: false,
@@ -43,7 +48,10 @@ export function ShopForm({
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
-  const changed = shopFields.filter(field => values[field] !== stored[field]);
+  const changed = shopFields.filter(
+    field =>
+      touched.has(field) && (uncertain || values[field] !== stored[field])
+  );
   const uploading = pending.avatarUrl || pending.bannerUrl;
   const dirty = uploading || changed.length > 0;
   const path = `/${locale}/shop/${encodeURIComponent(stored.handle)}`;
@@ -59,6 +67,7 @@ export function ShopForm({
   }, [dirty]);
 
   function change(field: ShopField, value: string) {
+    setTouched(current => new Set(current).add(field));
     setValues(current => ({ ...current, [field]: value }));
     setErrors(current => ({ ...current, [field]: undefined }));
     setSaved(false);
@@ -91,10 +100,11 @@ export function ShopForm({
     for (const field of invalidFields)
       next[field] = taken ? t('handleTaken') : invalid(field);
     setErrors(next);
+    if (next.handle && !editingHandle) setOriginalHandle(stored.handle);
     const first = invalidFields[0];
     if (first)
       requestAnimationFrame(() => document.getElementById(first)?.focus());
-    else setMessage(t('productSaveFailed'));
+    else if (!uncertain) setMessage(t('profileNotSaved'));
   }
 
   async function submit(event: FormEvent) {
@@ -113,44 +123,72 @@ export function ShopForm({
     if (!parsed.success)
       return showErrors(parsed.error.issues.map(issue => issue.path[0]));
 
+    const submitted = parsed.data;
+    async function readProfile(response: Response) {
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (result.id !== userId || !result.sellerProfile) throw new Error();
+      const missing: ShopField[] = [];
+      for (const field of shopFields) {
+        const value =
+          field === 'name' ? result.name : result.sellerProfile[field];
+        if (
+          typeof value !== 'string' &&
+          (value !== null ||
+            ['shopName', 'displayName', 'handle'].includes(field))
+        )
+          throw new Error();
+        if (field in submitted && value !== submitted[field])
+          missing.push(field);
+      }
+      return { current: shopValues(result), missing };
+    }
+
     writing.current = true;
     setSaving(true);
     try {
-      const response = await fetch('/api/seller/profile', {
+      const response = await fetch(profileUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedUserId: userId, ...parsed.data }),
+        body: JSON.stringify({ expectedUserId: userId, ...submitted }),
       });
       if (response.status === 409) return showErrors(['handle'], true);
       if (response.status === 400)
         return showErrors((await response.json()).fields ?? []);
-      if (!response.ok) {
-        setMessage(
-          t(
-            response.status === 429
-              ? 'tryLater'
-              : [401, 403].includes(response.status)
-                ? 'notAllowed'
-                : 'productSaveFailed'
-          )
-        );
+      if (response.status >= 400 && response.status < 500) {
+        if (response.status === 429) setMessage(t('tryLater'));
+        else if ([401, 403].includes(response.status))
+          setMessage(t('notAllowed'));
+        else if (!uncertain) setMessage(t('profileNotSaved'));
         return;
       }
-      const result = await response.json();
-      if (result.id !== userId || !result.sellerProfile) throw new Error();
-      for (const field of changed) {
-        const value =
-          field === 'name' ? result.name : result.sellerProfile[field];
-        if (value !== parsed.data[field]) throw new Error();
-      }
-      const current = shopValues(result);
+      const { current, missing } = await readProfile(response);
+      if (missing.length) throw new Error();
       setStored(current);
       setValues(current);
-      setEditingHandle(false);
+      setOriginalHandle(null);
+      setTouched(new Set());
+      setUncertain(false);
       setErrors({});
       setSaved(true);
     } catch {
-      setMessage(t('productSaveFailed'));
+      try {
+        const { current, missing } = await readProfile(
+          await fetch(profileUrl, { cache: 'no-store' })
+        );
+        setStored(current);
+        const draft = { ...current };
+        for (const field of touched) draft[field] = values[field];
+        setValues(draft);
+        setTouched(new Set(missing));
+        setUncertain(false);
+        setErrors({});
+        if (missing.length) setMessage(t('profileNotSaved'));
+        else setSaved(true);
+      } catch {
+        // Even a field put back to its original value may now differ on the server.
+        setUncertain(true);
+      }
     } finally {
       writing.current = false;
       setSaving(false);
@@ -274,12 +312,15 @@ export function ShopForm({
             disabled={saving}
             aria-expanded={editingHandle}
             onClick={() => {
-              if (editingHandle) change('handle', stored.handle);
-              else
+              if (editingHandle) {
+                change('handle', originalHandle);
+                setOriginalHandle(null);
+              } else {
+                setOriginalHandle(stored.handle);
                 requestAnimationFrame(() =>
                   document.getElementById('handle')?.focus()
                 );
-              setEditingHandle(!editingHandle);
+              }
             }}
           >
             {t(editingHandle ? 'cancelHandle' : 'changeHandle')}
@@ -306,7 +347,11 @@ export function ShopForm({
       <div className="space-y-3">
         {message && <Notice>{message}</Notice>}
         <p role="status" className="font-semibold">
-          {saved ? t('profileUpdated') : dirty && t('unsaved')}
+          {uncertain
+            ? t('profileUnknown')
+            : saved
+              ? t('profileUpdated')
+              : dirty && !saving && t('unsaved')}
         </p>
         <Button
           type="submit"

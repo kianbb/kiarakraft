@@ -473,6 +473,8 @@
     "websiteError": "Use an http:// or https:// address without a username or password, up to {max, number} characters.",
     "phoneError": "Enter a phone number with Persian or Latin digits, up to {max, number} characters.",
     "unsaved": "You have unsaved changes.",
+    "profileNotSaved": "Your changes weren’t saved. Your entries are still here. Please try again.",
+    "profileUnknown": "We don’t know whether your changes were saved. Check your entries and save again.",
     "profileUpdated": "Shop details saved.",
     "updateProfile": "Update shop details",
     "manualVerificationDescription": "Once you’ve filled in your shop details, contact your Kiara Kraft coordinator for approval.",
