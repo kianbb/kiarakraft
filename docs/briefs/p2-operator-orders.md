@@ -35,7 +35,9 @@ If a limit in this brief prevents one of these, stop and report it.
    - paid: mark as sent with an optional tracking number and note, or cancel;
    - sent: mark as delivered, change the tracking number, or record a return to the sender;
    - delivered, cancelled: nothing to press except what the rules still allow.
+
    Steps that cannot be undone ask once on the page itself, naming the order and the amount, with focus moved there and back. Mark the buyer's messages that will be sent ("the buyer gets an email") only where the code really queues one.
+
 3. **Old addresses.** `/admin/payments` and `/admin/shipping` lead to the matching tab; `/admin/shipping?order=ID` leads to that order. Update the operator home so that it links to orders once and its count matches the tabs. Leave the rest of the home page for the next brief.
 4. **Server.** One reading module for the list and the page. One confirm route. Remove the other one and every unused operator route for payments and shipping after checking who uses it, including tests and scripts. Codes instead of English sentences for the page to translate. Use one shared operator check that reads the role from the database, as `api/admin/payments` does today.
 5. Remove dead wording and components.

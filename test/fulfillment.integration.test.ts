@@ -5,7 +5,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import '../scripts/dev/guard-test.mjs';
 import { withCSRF } from '../lib/csrf';
-import { enqueueFulfillmentNotification } from '../lib/jobs/notification-enqueue';
+import * as digits from '../lib/digits';
+import * as orderStock from '../lib/orderStock';
+import * as orderClaim from '../lib/offline-payment-order';
+import * as operatorOrders from '../lib/operator-orders';
+import {
+  enqueueNotification,
+  enqueueFulfillmentNotification,
+} from '../lib/jobs/notification-enqueue';
 import * as fulfillment from '../lib/fulfillment';
 import * as jsonInput from '../lib/json-input';
 import * as orderStatus from '../lib/orderStatus';
@@ -130,7 +137,28 @@ async function run() {
         e.event === 'order_shipped' ? 'SHIPPED' : 'DELIVERED',
       ]);
     }
+    let stale = false;
+    const redirect = (url: string) => {
+      throw new Error('Denied ' + url);
+    };
+    const operator = loadRoute('lib/operator.ts', {
+      'next/navigation': { redirect },
+      '@/lib/prisma': { prisma },
+      '@/lib/auth': {
+        auth: async () => ({
+          user: {
+            id: role === 'ADMIN' && !stale ? 'kk_local_admin' : user.id,
+            role,
+          },
+        }),
+      },
+    });
     const dependencies = {
+      '@/lib/operator': operator,
+      '@/lib/operator-orders': operatorOrders,
+      '@/lib/digits': digits,
+      '@/lib/orderStock': orderStock,
+      '@/lib/offline-payment-order': orderClaim,
       'next/server': { NextResponse },
       '@/lib/auth': {
         auth: async () => ({ user: { id: user.id, email: user.email, role } }),
@@ -143,7 +171,10 @@ async function run() {
       '@/lib/fulfillment': fulfillment,
       '@/lib/orderStatus': orderStatus,
       '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
-      '@/lib/jobs/notification-enqueue': { enqueueFulfillmentNotification },
+      '@/lib/jobs/notification-enqueue': {
+        enqueueNotification,
+        enqueueFulfillmentNotification,
+      },
       '@/lib/rateLimit': {
         adminRateLimit: {},
         sellerRateLimit: {},
@@ -153,6 +184,14 @@ async function run() {
       '@sentry/nextjs': { setUser: () => {}, captureException: () => {} },
       zod: { z },
     };
+    const capture = loadRoute<{ POST: Handler }>(
+      'app/api/admin/payments/mark-paid/route.ts',
+      dependencies
+    );
+    const read = loadRoute<{ GET: Handler }>(
+      'app/api/admin/orders/[id]/route.ts',
+      dependencies
+    );
     const shipping = loadRoute<{ PUT: Handler }>(
       'app/api/admin/shipping/[id]/route.ts',
       dependencies
@@ -184,7 +223,7 @@ async function run() {
             host: '127.0.0.1',
             origin,
           },
-          body: JSON.stringify(body),
+          body: method === 'GET' ? undefined : JSON.stringify(body),
         }),
         { params: Promise.resolve({ id }) }
       );
@@ -222,8 +261,65 @@ async function run() {
       ).status,
       403
     );
-    role = 'SELLER';
-    assert.equal((await edit(pending.shipping, 'PROCESSING')).status, 401);
+    const confirm = (id: string, amountToman = '۱٬۰۰۰') =>
+      request(capture.POST, id, 'POST', {
+        orderId: id,
+        amountToman,
+        reference: 'Test transfer',
+      });
+    const change = (
+      order: typeof pending,
+      action: string,
+      expectedStatus = order.status
+    ) =>
+      request(admin.PATCH, order.id, 'PATCH', {
+        action,
+        expectedStatus,
+        expectedShipping: order.shipping.updatedAt.toISOString(),
+      });
+    type Page = { default: (props: unknown) => Promise<unknown> };
+    const pages = ['orders', 'orders/[id]', 'shipping', 'payments', ''].map(
+      segment =>
+        loadRoute<Page>(
+          'app/[locale]/admin/' + (segment ? segment + '/' : '') + 'page.tsx',
+          {
+            ...dependencies,
+            'next/navigation': { redirect },
+            'react/jsx-runtime': {},
+            'next/link': {},
+            'next-intl/server': {},
+            '@/components/SameUser': {},
+            '@/components/checkout/PurchasePage': {},
+            '@/components/checkout/PurchaseSummary': {},
+            '@/components/order/OrderMeta': {},
+            '@/components/ui/button': {},
+            '@/components/ui/input': {},
+            '@/lib/utils': {},
+            './OrderDetails': {},
+            '@/lib/db': { prisma },
+            'lucide-react': {},
+          }
+        )
+    );
+    for (role of ['BUYER', 'SELLER', 'ADMIN']) {
+      stale = role === 'ADMIN';
+      assert.equal((await edit(pending.shipping, 'PROCESSING')).status, 403);
+      assert.equal((await confirm(pending.id)).status, 403);
+      assert.equal((await change(pending, 'cancel')).status, 403);
+      assert.equal(
+        (await request(read.GET, pending.id, 'GET', {})).status,
+        403
+      );
+      for (const page of pages)
+        await assert.rejects(
+          page.default({
+            params: Promise.resolve({ locale: 'fa', id: pending.id }),
+            searchParams: Promise.resolve({ order: pending.id }),
+          }),
+          /Denied \/fa$/
+        );
+    }
+    stale = false;
     role = 'ADMIN';
     assert.equal((await getOrder(pending.id)).status, 'PENDING');
     assert.equal((await notifications()).length, 0);
@@ -370,7 +466,7 @@ async function run() {
 
     const crossRoute = await createOrder('PAID');
     const race = await Promise.all([
-      request(admin.PATCH, crossRoute.id, 'PATCH', { action: 'mark_shipped' }),
+      change(crossRoute, 'mark_shipped'),
       edit(crossRoute.shipping, 'SHIPPED'),
     ]);
     assert.equal(race.filter(result => result.status === 200).length, 1);
@@ -484,9 +580,10 @@ async function run() {
     });
     assert.equal(
       (
-        await request(admin.PATCH, ahead.id, 'PATCH', {
-          action: 'mark_delivered',
-        })
+        await change(
+          { ...ahead, shipping: await getShipping(ahead.shipping.id) },
+          'mark_delivered'
+        )
       ).status,
       409
     );
@@ -512,14 +609,129 @@ async function run() {
       0
     );
 
-    assert.equal(
-      (await request(admin.PATCH, pending.id, 'PATCH', { action: 'cancel' }))
-        .status,
-      200
-    );
+    assert.equal((await change(pending, 'cancel')).status, 200);
     assert.equal((await edit(pending.shipping, 'SHIPPED')).status, 409);
     assert.equal((await getOrder(pending.id)).status, 'CANCELED');
     assert.equal((await getShipping(pending.shipping.id)).status, 'PROCESSING');
+    const legacySent = await createOrder('SHIPPED');
+    await prisma.orderShipping.delete({
+      where: { id: legacySent.shipping.id },
+    });
+    assert.equal(
+      (await operatorOrders.readOrder(legacySent.id, 'fa'))?.shipping,
+      null
+    );
+    assert.equal((await getOrder(legacySent.id)).shipping, null);
+    const attach = () =>
+      request(admin.PATCH, legacySent.id, 'PATCH', {
+        action: 'record_shipment',
+        method: 'STANDARD',
+        expectedStatus: 'SHIPPED',
+      });
+    assert.equal((await attach()).status, 200);
+    assert.equal((await attach()).status, 409);
+    const attached = await getOrder(legacySent.id);
+    assert.equal(attached.shipping?.status, 'SHIPPED');
+    assert.deepEqual(attached.updatedAt, legacySent.updatedAt);
+    assert.equal(
+      (await notifications()).filter(([id]) => id === legacySent.id).length,
+      0
+    );
+    assert.equal((await edit(attached.shipping, 'RETURNED')).status, 200);
+
+    const stock = () =>
+      prisma.product.findUniqueOrThrow({
+        where: { id: product.id },
+        select: { stock: true, active: true, eligibilityStatus: true },
+      });
+    assert.equal(
+      (await stock()).stock,
+      1,
+      'Unpaid cancellation leaves stock unchanged'
+    );
+    const transfer = await createOrder('PENDING');
+    await prisma.orderItem.update({
+      where: { id: transfer.items[0].id },
+      data: { quantity: 2, unitPriceToman: 500 },
+    });
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { stock: 5, active: true },
+    });
+    const paidJobs = (id: string) =>
+      prisma.job.count({ where: { dedupeKey: 'order_paid:' + id + ':email' } });
+    assert.equal((await confirm(transfer.id, '۱٬۰۰۱')).status, 400);
+    assert.equal((await getOrder(transfer.id)).status, 'PENDING');
+    assert.deepEqual((await getOrder(transfer.id)).payment, transfer.payment);
+    assert.equal((await stock()).stock, 5);
+    assert.equal(await paidJobs(transfer.id), 0);
+    const captures = await Promise.all([
+      confirm(transfer.id),
+      confirm(transfer.id),
+    ]);
+    assert.deepEqual(
+      captures.map(response => response.status).sort(),
+      [200, 409]
+    );
+    const paid = await getOrder(transfer.id);
+    assert.equal(paid.status, 'PAID');
+    assert.equal(paid.payment?.status, 'PAID');
+    assert.equal(paid.payment.refId, 'Test transfer');
+    assert.equal(
+      await prisma.event.count({
+        where: { orderId: transfer.id, type: 'PAYMENT_CONFIRMED' },
+      }),
+      1
+    );
+    assert.equal(await paidJobs(transfer.id), 1);
+    assert.equal((await stock()).stock, 3);
+
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { active: false, eligibilityStatus: 'REVIEW' },
+    });
+    const cancel = () => change(transfer, 'cancel', 'PAID');
+    const cancels = await Promise.all([cancel(), cancel()]);
+    assert.deepEqual(
+      cancels.map(response => response.status).sort(),
+      [200, 409]
+    );
+    assert.deepEqual(await stock(), {
+      stock: 5,
+      active: false,
+      eligibilityStatus: 'REVIEW',
+    });
+    assert.deepEqual((await getOrder(transfer.id)).payment, paid.payment);
+    const current = await request(read.GET, transfer.id, 'GET', {});
+    assert.equal(current.status, 200);
+    assert.equal((await current.json()).next, 'moneyHeld');
+    const list = await operatorOrders.readOrders(
+      { q: transfer.id.slice(-8), status: 'CANCELED', page: 99 },
+      'fa'
+    );
+    assert.equal(list.current, 1);
+    assert.equal(list.counts.CANCELED, 1);
+    assert.equal(list.orders[0].next, 'moneyHeld');
+
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { active: true },
+    });
+    const contested = await createOrder('PENDING');
+    const raceResults = await Promise.all([
+      confirm(contested.id),
+      change(contested, 'cancel'),
+    ]);
+    assert.deepEqual(
+      raceResults.map(response => response.status).sort(),
+      [200, 409]
+    );
+    const winner = await getOrder(contested.id);
+    const captured = raceResults[0].status === 200;
+    assert.equal(winner.status, captured ? 'PAID' : 'CANCELED');
+    assert.equal(winner.payment?.status, captured ? 'PAID' : 'INITIATED');
+    assert.equal((await stock()).stock, captured ? 4 : 5);
+    assert.equal(await paidJobs(contested.id), captured ? 1 : 0);
     console.log(
       '✓ PostgreSQL fulfillment, tracking, authorization, rollback and buyer-return regressions passed'
     );

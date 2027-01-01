@@ -1,12 +1,10 @@
-import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth';
+import { requireOperator } from '@/lib/operator';
+import { countsByTab } from '@/lib/operator-orders';
 import { prisma } from '@/lib/db';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import {
-  CreditCard,
   Users,
-  Truck,
   Star,
   RotateCcw,
   ShoppingBag,
@@ -19,41 +17,26 @@ export default async function AdminDashboard({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  const session = await auth();
+  const operator = await requireOperator(locale);
+  const format = new Intl.NumberFormat(locale);
   const t = await getTranslations('admin');
 
-  if (!session || session.user?.role !== 'ADMIN') {
-    redirect('/');
-  }
-
   // Fetch real stats
-  const [pendingSellers, activeOrders, pendingPayments, openReturns] =
-    await Promise.all([
-      prisma.sellerProfile.count({
-        where: {
-          verified: false,
+  const [pendingSellers, counts, openReturns] = await Promise.all([
+    prisma.sellerProfile.count({
+      where: {
+        verified: false,
+      },
+    }),
+    countsByTab(prisma),
+    prisma.returnRequest.count({
+      where: {
+        status: {
+          in: ['REQUESTED', 'APPROVED'],
         },
-      }),
-      prisma.order.count({
-        where: {
-          status: {
-            in: ['PENDING', 'PROCESSING', 'PAID'],
-          },
-        },
-      }),
-      prisma.payment.count({
-        where: {
-          status: 'PENDING',
-        },
-      }),
-      prisma.returnRequest.count({
-        where: {
-          status: {
-            in: ['REQUESTED', 'APPROVED'],
-          },
-        },
-      }),
-    ]);
+      },
+    }),
+  ]);
 
   const adminSections = [
     {
@@ -69,20 +52,6 @@ export default async function AdminDashboard({
       href: `/${locale}/admin/orders`,
       icon: ShoppingBag,
       color: 'bg-green-500',
-    },
-    {
-      title: t('paymentsTitle'),
-      description: t('paymentsDesc'),
-      href: `/${locale}/admin/payments`,
-      icon: CreditCard,
-      color: 'bg-purple-500',
-    },
-    {
-      title: t('shippingTitle'),
-      description: t('shippingDesc'),
-      href: `/${locale}/admin/shipping`,
-      icon: Truck,
-      color: 'bg-orange-500',
     },
     {
       title: t('productModeration'),
@@ -115,7 +84,7 @@ export default async function AdminDashboard({
             {t('dashboard')}
           </h1>
           <p className="text-muted-foreground mt-2">
-            {t('welcomeBack')}, {session.user.name || session.user.email}
+            {t('welcomeBack')}, {operator.name || operator.email}
           </p>
         </div>
 
@@ -162,14 +131,14 @@ export default async function AdminDashboard({
               </p>
             </div>
             <div className="text-center">
-              <p className="text-3xl font-bold text-primary">{activeOrders}</p>
-              <p className="text-sm text-muted-foreground">
-                {t('activeOrders')}
+              <p className="text-3xl font-bold text-primary">
+                {format.format(counts.PAID)}
               </p>
+              <p className="text-sm text-muted-foreground">{t('toSend')}</p>
             </div>
             <div className="text-center">
               <p className="text-3xl font-bold text-primary">
-                {pendingPayments}
+                {format.format(counts.PENDING)}
               </p>
               <p className="text-sm text-muted-foreground">
                 {t('pendingPayments')}

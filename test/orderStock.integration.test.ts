@@ -8,7 +8,7 @@ import * as jsonInput from '../lib/json-input';
 import { prisma } from '../lib/prisma';
 import * as orderStock from '../lib/orderStock';
 import * as orderClaim from '../lib/offline-payment-order';
-import * as validation from '../lib/validation';
+import * as digits from '../lib/digits';
 import { canPurchase, GALLERY_REVIEW_REASON } from '../lib/product-moderation';
 import { reviseProductImages } from '../lib/jobs/product-enqueue';
 import { cancelOrderAndRestoreCart } from '../lib/paymentsPreflight';
@@ -53,7 +53,8 @@ async function checkGallerySettlement(
     '@/lib/jobs/notification-enqueue': { enqueueNotification: async () => {} },
     '@/lib/orderStock': orderStock,
     '@/lib/offline-payment-order': orderClaim,
-    '@/lib/validation': validation,
+    '@/lib/digits': digits,
+    zod: { z },
     '@sentry/nextjs': {
       captureException(error: unknown) {
         throw error;
@@ -63,91 +64,90 @@ async function checkGallerySettlement(
   type Confirm = (request: NextRequest) => Promise<Response>;
   const { POST } = loadRoute<{ POST: Confirm }>(
     'app/api/admin/payments/mark-paid/route.ts',
-    dependencies
-  );
-  const { PATCH } = loadRoute<{ PATCH: Confirm }>(
-    'app/api/admin/payments/route.ts',
-    dependencies
-  );
-  for (const confirm of [POST, PATCH]) {
-    await prisma.product.update({
-      where: { id: productId },
-      data: {
-        stock: 1,
-        eligibilityStatus: 'APPROVED',
-        eligibilityReasons: null,
-      },
-    });
-    const order = await prisma.order.create({
-      data: {
-        userId,
-        addressId,
-        totalToman: 1000,
-        items: { create: { productId, quantity: 1, unitPriceToman: 1000 } },
-        payment: {
-          create: { amountToman: 1000, gateway: 'OFFLINE', status: 'PENDING' },
-        },
-      },
-      include: { payment: true },
-    });
-    const orderId = order.id;
-    try {
-      await prisma.$transaction(async tx => {
-        await reviseProductImages(tx, productId, sellerId);
-        await tx.listingImage.create({
-          data: { productId, url: '/synthetic-change.png' },
-        });
-      });
-      const readProduct = () =>
-        prisma.product.findUniqueOrThrow({ where: { id: productId } });
-      assert.equal(canPurchase(await readProduct()), false);
-      const retry = await prisma.$transaction(tx =>
-        cancelOrderAndRestoreCart(tx, userId, orderId, [
-          { productId, quantity: 1 },
-        ])
-      );
-      assert.deepEqual(retry, { orderCanceled: false, cartRestored: false });
-      const request = new NextRequest('http://127.0.0.1/api/admin/payments', {
-        method: confirm === POST ? 'POST' : 'PATCH',
-        body: JSON.stringify(
-          confirm === POST
-            ? { orderId }
-            : {
-                paymentId: order.payment!.id,
-                action: 'mark_paid',
-                reason: 'Synthetic transfer confirmed',
-              }
-        ),
-      });
-      assert.equal((await confirm(request)).status, 200);
-      assert.equal(
-        await prisma.event.count({
-          where: { orderId, type: 'PAYMENT_CONFIRMED', actorId: admin.id },
-        }),
-        1
-      );
-      assert.equal(
-        (await prisma.order.findUniqueOrThrow({ where: { id: orderId } }))
-          .status,
-        'PAID'
-      );
-      assert.equal(
-        (await prisma.payment.findUniqueOrThrow({ where: { orderId } })).status,
-        'PAID'
-      );
-      const product = await readProduct();
-      assert.equal(product.stock, 0);
-      assert.equal(product.eligibilityStatus, 'REVIEW');
-      assert.equal(product.eligibilityReasons, GALLERY_REVIEW_REASON);
-    } finally {
-      await prisma.event.deleteMany({ where: { orderId } });
-      await prisma.payment.deleteMany({ where: { orderId } });
-      await prisma.orderItem.deleteMany({ where: { orderId } });
-      await prisma.order.delete({ where: { id: orderId } });
+    {
+      ...dependencies,
+      '@/lib/operator': loadRoute('lib/operator.ts', {
+        ...dependencies,
+        'next/navigation': {},
+      }),
     }
+  );
+  await prisma.product.update({
+    where: { id: productId },
+    data: {
+      stock: 1,
+      eligibilityStatus: 'APPROVED',
+      eligibilityReasons: null,
+    },
+  });
+  const order = await prisma.order.create({
+    data: {
+      userId,
+      addressId,
+      totalToman: 1000,
+      items: { create: { productId, quantity: 1, unitPriceToman: 1000 } },
+      payment: {
+        create: { amountToman: 1000, gateway: 'OFFLINE', status: 'PENDING' },
+      },
+    },
+    include: { payment: true },
+  });
+  const orderId = order.id;
+  try {
+    await prisma.$transaction(async tx => {
+      await reviseProductImages(tx, productId, sellerId);
+      await tx.listingImage.create({
+        data: { productId, url: '/synthetic-change.png' },
+      });
+    });
+    const readProduct = () =>
+      prisma.product.findUniqueOrThrow({ where: { id: productId } });
+    assert.equal(canPurchase(await readProduct()), false);
+    const retry = await prisma.$transaction(tx =>
+      cancelOrderAndRestoreCart(tx, userId, orderId, [
+        { productId, quantity: 1 },
+      ])
+    );
+    assert.deepEqual(retry, { orderCanceled: false, cartRestored: false });
+    const request = new NextRequest(
+      'http://127.0.0.1/api/admin/payments/mark-paid',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          amountToman: 1000,
+          reference: 'Synthetic transfer',
+        }),
+      }
+    );
+    assert.equal((await POST(request)).status, 200);
+    assert.equal(
+      await prisma.event.count({
+        where: { orderId, type: 'PAYMENT_CONFIRMED', actorId: admin.id },
+      }),
+      1
+    );
+    assert.equal(
+      (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status,
+      'PAID'
+    );
+    assert.equal(
+      (await prisma.payment.findUniqueOrThrow({ where: { orderId } })).status,
+      'PAID'
+    );
+    const product = await readProduct();
+    assert.equal(product.stock, 0);
+    assert.equal(product.eligibilityStatus, 'REVIEW');
+    assert.equal(product.eligibilityReasons, GALLERY_REVIEW_REASON);
+  } finally {
+    await prisma.event.deleteMany({ where: { orderId } });
+    await prisma.payment.deleteMany({ where: { orderId } });
+    await prisma.orderItem.deleteMany({ where: { orderId } });
+    await prisma.order.delete({ where: { id: orderId } });
   }
   console.log(
-    '✓ Both offline confirmation routes settle existing transfers during gallery review.'
+    '✓ Offline confirmation settles existing transfers during gallery review.'
   );
 }
 

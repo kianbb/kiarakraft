@@ -4,7 +4,8 @@ import * as fulfillment from '../lib/fulfillment';
 import * as orderClaim from '../lib/offline-payment-order';
 import * as orderStatus from '../lib/orderStatus';
 import * as orderStock from '../lib/orderStock';
-import * as validation from '../lib/validation';
+import * as digits from '../lib/digits';
+import { z } from 'zod';
 import { loadRoute } from './helpers/load-route';
 
 const orderId = 'syntheticorder';
@@ -23,14 +24,13 @@ function setup(
     total?: number;
     orderStatus?: string;
     observedOrderStatus?: string;
-    observedPaymentStatus?: string;
-    previousPayment?: boolean;
     role?: string;
     createdAt?: Date;
     conflict?: boolean;
   } = {}
 ) {
   const events: string[] = [];
+  let audit: unknown;
   const order = {
     id: orderId,
     status: options.orderStatus ?? 'PENDING',
@@ -60,6 +60,7 @@ function setup(
       update: async ({ data }: { data: { status: string } }) => {
         events.push('payment');
         payment.status = data.status;
+        audit = data;
       },
     },
     event: { create: async () => events.push('event') },
@@ -132,9 +133,11 @@ function setup(
     '@/lib/jobs/notification-enqueue': {
       enqueueNotification: async (
         client: unknown,
-        payload: { orderId: string; event: string }
+        payload: { orderId: string; event: string },
+        key: string
       ) => {
         assert.equal(client, tx);
+        assert.equal(key, 'order_paid:' + orderId);
         assert.equal(payload.orderId, orderId);
         assert.equal(payload.event, 'order_paid');
         events.push('notification');
@@ -147,25 +150,12 @@ function setup(
     '@/lib/fulfillment': fulfillment,
     '@/lib/orderStatus': orderStatus,
     '@/lib/orderStock': orderStock,
-    '@/lib/validation': validation,
+    '@/lib/digits': digits,
+    zod: { z },
     '@/lib/prisma': {
       prisma: {
         user: { findUnique: async () => admin },
-        payment: {
-          findUnique: async () =>
-            options.previousPayment === false
-              ? null
-              : {
-                  ...payment,
-                  status: options.observedPaymentStatus ?? payment.status,
-                },
-        },
-        order: {
-          findUnique: async () => ({
-            ...order,
-            status: options.observedOrderStatus ?? order.status,
-          }),
-        },
+        payment: { findUnique: async () => payment },
         $transaction: async (
           callback: (client: typeof tx) => Promise<unknown>
         ) => {
@@ -175,63 +165,94 @@ function setup(
       },
     },
   };
+  const routes = {
+    ...dependencies,
+    '@/lib/operator': loadRoute('lib/operator.ts', {
+      ...dependencies,
+      'next/navigation': {},
+    }),
+  };
   const context = { params: Promise.resolve({ id: orderId }) };
   const { POST } = loadRoute<{ POST: Handler }>(
     'app/api/admin/payments/mark-paid/route.ts',
-    dependencies
-  );
-  const { PATCH: paymentPatch } = loadRoute<{ PATCH: Handler }>(
-    'app/api/admin/payments/route.ts',
-    dependencies
+    routes
   );
   const { PATCH: orderPatch } = loadRoute<{ PATCH: Handler }>(
     'app/api/admin/orders/[id]/status/route.ts',
-    dependencies
+    routes
   );
   const request = (body: object) =>
     new Request('http://local.invalid', {
       method: 'POST',
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
   return {
     events,
     order,
     payment,
-    mark: () => POST(request({ orderId })),
-    markWithReason: (reason = 'Synthetic proof of payment') =>
-      paymentPatch(request({ paymentId, action: 'mark_paid', reason })),
-    cancel: () => orderPatch(request({ action: 'cancel' }), context),
+    audit: () =>
+      audit as {
+        refId: string;
+        raw: {
+          adminId: string;
+          amountToman: number;
+          reference: string;
+          markedAt: string;
+        };
+      },
+    mark: (
+      amountToman: string | number = payment.amountToman,
+      reference = '  رسید ۱  '
+    ) => POST(request({ orderId, amountToman, reference })),
+    cancel: () =>
+      orderPatch(
+        request({
+          action: 'cancel',
+          expectedStatus: options.observedOrderStatus ?? order.status,
+          expectedShipping: null,
+        }),
+        context
+      ),
   };
 }
 
 async function run() {
-  for (const confirm of ['mark', 'markWithReason'] as const) {
-    for (const options of [
-      { total: amount + 1 },
-      { orderStatus: 'CANCELED' },
-      { orderStatus: 'DELIVERED' },
-    ]) {
-      const fixture = setup(options);
-      assert.equal((await fixture[confirm]()).status, 409);
-      assert.deepEqual(fixture.events, ['lock', 'claim']);
-      assert.equal(fixture.payment.status, 'PENDING');
-      assert.equal(fixture.order.status, options.orderStatus ?? 'PENDING');
-    }
-    const zero = setup({ total: 0, amount: 0 });
-    assert.equal((await zero[confirm]()).status, 409);
-    assert.deepEqual(zero.events, ['lock']);
-    const denied = setup({ role: 'SELLER' });
-    assert.equal((await denied[confirm]()).status, 403);
-    assert.deepEqual(denied.events, []);
-    const conflict = setup({ conflict: true });
-    assert.equal((await conflict[confirm]()).status, 409);
-    assert.deepEqual(conflict.events, []);
+  for (const options of [
+    { total: amount + 1 },
+    { orderStatus: 'CANCELED' },
+    { orderStatus: 'DELIVERED' },
+  ]) {
+    const fixture = setup(options);
+    assert.equal((await fixture.mark()).status, 409);
+    assert.deepEqual(fixture.events, ['lock', 'claim']);
+    assert.equal(fixture.payment.status, 'PENDING');
+    assert.equal(fixture.order.status, options.orderStatus ?? 'PENDING');
   }
-
+  for (const value of [0, -1, '50,00', '۵۰٫۰۰۰', '5e4', '']) {
+    const fixture = setup();
+    assert.equal((await fixture.mark(value)).status, 400);
+    assert.deepEqual(fixture.events, []);
+  }
+  const denied = setup({ role: 'SELLER' });
+  assert.equal((await denied.mark()).status, 403);
+  assert.deepEqual(denied.events, []);
+  const conflict = setup({ conflict: true });
+  assert.equal((await conflict.mark()).status, 409);
+  assert.deepEqual(conflict.events, []);
   const first = setup();
-  assert.equal((await first.mark()).status, 200);
+  assert.equal((await first.mark(amount, '  ')).status, 400);
+  assert.deepEqual(first.events, []);
+  assert.equal((await first.mark('۵۰٬۰۰۰')).status, 200);
   assert.equal(first.order.status, 'PAID');
   assert.equal(first.payment.status, 'PAID');
+  const audit = first.audit();
+  assert.equal(audit.refId, 'رسید ۱');
+  assert.equal(audit.raw.adminId, 'syntheticadmin');
+  assert.equal(audit.raw.amountToman, amount);
+  assert.equal(audit.raw.reference, audit.refId);
+  assert.ok(Number.isFinite(Date.parse(audit.raw.markedAt)));
+  assert.equal((await first.mark()).status, 409);
   assert.deepEqual(first.events, [
     'lock',
     'claim',
@@ -239,69 +260,30 @@ async function run() {
     'payment',
     'stock',
     'notification',
-  ]);
-  assert.equal(
-    JSON.stringify((await first.mark()).data),
-    JSON.stringify({ ok: true, already: true })
-  );
-  assert.deepEqual(first.events, [
-    'lock',
-    'claim',
-    'event',
-    'payment',
-    'stock',
-    'notification',
-  ]);
-
-  const replay = setup({
-    observedPaymentStatus: 'PENDING',
-    paymentStatus: 'PAID',
-  });
-  assert.equal(
-    JSON.stringify((await replay.mark()).data),
-    JSON.stringify({ ok: true, already: true })
-  );
-  assert.deepEqual(replay.events, ['lock']);
-
-  const withReason = setup();
-  assert.equal((await withReason.markWithReason('short')).status, 400);
-  assert.deepEqual(withReason.events, []);
-  const response = await withReason.markWithReason();
-  assert.equal(response.status, 200);
-  assert.equal(
-    JSON.stringify(response.data),
-    JSON.stringify({
-      success: true,
-      message: 'Payment marked as paid successfully',
-      data: { paymentId, orderId },
-    })
-  );
-  assert.deepEqual(withReason.events, [
-    'lock',
-    'claim',
-    'event',
-    'payment',
-    'stock',
-  ]);
-  assert.equal((await withReason.markWithReason()).status, 409);
-  assert.deepEqual(withReason.events, [
-    'lock',
-    'claim',
-    'event',
-    'payment',
-    'stock',
     'lock',
   ]);
-
+  for (const value of ['٥٠،٠٠٠', '50 000', '50,000'])
+    assert.equal((await setup().mark(value)).status, 200);
   for (const options of [
     { createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000) },
     { amount: 50_000_001, total: 50_000_001 },
-    { paymentGateway: 'ZARINPAL' },
   ]) {
     const fixture = setup(options);
-    assert.equal((await fixture.markWithReason()).status, 400);
+    assert.equal((await fixture.mark()).status, 200);
+    assert.deepEqual(fixture.events, first.events.slice(0, -1));
+  }
+  for (const options of [
+    { paymentGateway: 'ZARINPAL' },
+    { paymentStatus: 'PAID' },
+    { paymentStatus: 'REFUNDED' },
+  ]) {
+    const fixture = setup(options);
+    assert.equal((await fixture.mark()).status, 409);
     assert.deepEqual(fixture.events, ['lock']);
   }
+  const wrong = setup();
+  assert.equal((await wrong.mark(49999)).status, 400);
+  assert.deepEqual(wrong.events, ['lock']);
 
   const staleCancel = setup({
     observedOrderStatus: 'PENDING',

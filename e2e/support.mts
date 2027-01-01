@@ -46,6 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
+  addTransfer: (productId: string) => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
   addShop: (populated: boolean) => Promise<{
@@ -272,6 +273,20 @@ export const test = base.extend<{ scenario: Scenario }>({
               [search, buyer, 'kk_local_admin']
             );
             return search;
+          },
+          addTransfer: async productId => {
+            await db.query(
+              `WITH placed AS (
+                INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","updatedAt")
+                VALUES ($1,$2,'kk_local_address','PENDING',100000,now()) RETURNING id
+              ), line AS (
+                INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman")
+                SELECT id,id,$3,1,100000 FROM placed
+              )
+              INSERT INTO "Payment" (id,"orderId",gateway,status,"amountToman","updatedAt")
+              SELECT id,id,'OFFLINE','INITIATED',100000,now() FROM placed`,
+              [search, buyer, productId]
+            );
           },
           addSellerOrders: async productId => {
             // The scenario cleanup owns this synthetic second shop by email.

@@ -1,16 +1,12 @@
-import { redirect } from 'next/navigation';
-import { auth } from '@/lib/auth';
+import { requireOperator } from '@/lib/operator';
 
 export default async function AdminLayout({
   children,
+  params,
 }: {
+  params: Promise<{ locale: string }>;
   children: React.ReactNode;
 }) {
-  const session = await auth();
-
-  if (!session || session.user?.role !== 'ADMIN') {
-    redirect('/');
-  }
-
+  await requireOperator((await params).locale);
   return <div data-admin-content>{children}</div>;
 }
