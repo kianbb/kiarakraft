@@ -1,5 +1,6 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { transitionListing } from '@/lib/product-moderation';
+import { recordDraftSave } from '@/lib/listing-draft';
 import { recordEvent } from '@/lib/events';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import type { Prisma, Product } from '@prisma/client';
@@ -148,6 +149,12 @@ async function handlePUT(
     }
 
     const data = await readProductInput(request, updateProductSchema);
+    if (
+      data.expectedUserId !== undefined &&
+      (data.expectedUserId !== session.user.id ||
+        data.expectedUserId !== user.id)
+    )
+      return NextResponse.json({ error: 'ACCOUNT_CHANGED' }, { status: 403 });
     const manualReview = isStagingDeployment();
     const sellerProfile = user.sellerProfile;
     const nextActive =
@@ -192,6 +199,7 @@ async function handlePUT(
         tags === undefined
       ) {
         const product = await tx.product.update({ where, data: inventory });
+        await recordDraftSave(tx, product, data, false);
         return { product, submitted: false };
       }
 
@@ -221,6 +229,7 @@ async function handlePUT(
           }),
         },
       });
+      await recordDraftSave(tx, updated, data, false);
       await tx.productEnhancementSuggestion.deleteMany({
         where: { productId },
       });

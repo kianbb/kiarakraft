@@ -15,6 +15,7 @@ import en from '../locales/en.json';
 import fa from '../locales/fa.json';
 import crypto from 'node:crypto';
 import * as productInput from '../lib/product-input';
+import * as listingDraft from '../lib/listing-draft';
 import { loadRoute } from './helpers/load-route';
 
 const {
@@ -198,6 +199,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     '@/lib/events': events,
     '@/lib/prisma': { prisma },
     '@/lib/product-input': productInput,
+    '@/lib/listing-draft': listingDraft,
     '@/lib/translator': { translateProductFields: provider },
     '@/lib/moderation-ai': { assessProductWithAI: provider },
     '@/lib/product-enhancement-openai': {
@@ -333,6 +335,8 @@ async function checkSellerForms() {
     '@/lib/product-fields': await import('../lib/product-fields'),
     '@/lib/utils': await import('../lib/utils'),
     './product-photos': photos,
+    './listing-draft':
+      await import('../app/[locale]/seller/products/listing-draft'),
   });
   assert.equal(parseProductNumber('۱٬۲۰۰٬۰۰۰'), 1200000);
   assert.equal(parseProductNumber('1,200،000'), 1200000);

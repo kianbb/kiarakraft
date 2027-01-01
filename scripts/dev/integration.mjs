@@ -36,6 +36,7 @@ try {
     'rate-limit',
     'ai-budget',
     'ai-gateway',
+    'listing-draft',
     'identity-fingerprint',
     'seller-documents',
     'seller-stats',

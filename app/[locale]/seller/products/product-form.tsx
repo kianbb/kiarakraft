@@ -17,6 +17,7 @@ import {
 import { useHydrated } from '@/lib/use-hydrated';
 import { formatPrice } from '@/lib/utils';
 import { ProductPhotos, usePhotos, type Photo } from './product-photos';
+import { ListingDraft, type DraftReview } from './listing-draft';
 
 const labels = {
   title: 'productTitle',
@@ -67,6 +68,7 @@ export function ProductForm({
   const ready = useHydrated();
   const [removed, setRemoved] = useState<number[]>([]);
   const [values, setValues] = useState(initial);
+  const [draft, setDraft] = useState<DraftReview>();
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -192,7 +194,6 @@ export function ProductForm({
           stock: changed('stock') ? stock : undefined,
         }
       : {
-          expectedUserId: userId,
           name: values.title,
           description: values.description,
           category: values.category,
@@ -213,6 +214,9 @@ export function ProductForm({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...body,
+            expectedUserId: userId,
+            draftId: draft?.draftId,
+            draftActions: draft?.actions,
             facts: Object.keys(facts).length ? facts : undefined,
             useAI: false,
           }),
@@ -328,6 +332,17 @@ export function ProductForm({
         'description',
         t('descriptionHelp', { min: limits.descriptionMin })
       )}
+      <ListingDraft
+        userId={userId}
+        productId={id}
+        values={values}
+        photos={photos.items.map(photo => photo.url)}
+        categories={categories}
+        disabled={saving || photos.busy || photos.accessDenied}
+        review={draft}
+        setReview={setDraft}
+        change={change}
+      />
       <fieldset
         className="min-w-0"
         aria-describedby={errors.category ? 'category-error' : undefined}

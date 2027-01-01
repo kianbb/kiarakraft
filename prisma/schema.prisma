@@ -53,6 +53,7 @@ model SellerProfile {
   verifiedAt        DateTime?
   verifiedBy        String?
   products          Product[]
+  listingDrafts     ListingDraft[]
   documents         SellerDocument[]
   user              User             @relation(fields: [userId], references: [id])
 
@@ -99,10 +100,31 @@ model Product {
   seller                SellerProfile                 @relation(fields: [sellerId], references: [id])
   translations          ProductTranslation[]
   enhancementSuggestion ProductEnhancementSuggestion?
+  listingDrafts         ListingDraft[]
   reviews               Review[]
 
   @@index([description(ops: raw("gin_trgm_ops"))], map: "product_desc_trgm_idx", type: Gin)
   @@index([title(ops: raw("gin_trgm_ops"))], map: "product_title_trgm_idx", type: Gin)
+}
+
+model ListingDraft {
+  id            String        @id @default(cuid())
+  sellerId      String
+  productId     String?
+  name          String
+  description   String
+  photos        String[]
+  content       Json
+  model         String
+  promptVersion String
+  createdAt     DateTime      @default(now())
+  savedAt       DateTime?
+  outcomes      Json?
+  seller        SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  product       Product?      @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([sellerId, createdAt])
+  @@index([productId])
 }
 
 enum ProductAttributeKey {
