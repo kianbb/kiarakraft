@@ -646,10 +646,19 @@ async function run() {
       'Staging CSP permits no external image/telemetry destinations'
     );
     const assets = load<{
+      CATEGORY_IMAGES: Record<string, string>;
       CATEGORY_IMAGE_FALLBACKS: Record<string, string>;
-      HERO_IMAGE: string;
     }>('lib/assets.ts', env, {});
-    assert.equal(assets.HERO_IMAGE, '/kk-logo-original.png');
+    assert.deepEqual(
+      { ...assets.CATEGORY_IMAGES },
+      {
+        ceramics: '/categories/ceramics.webp',
+        textiles: '/categories/textiles.webp',
+        jewelry: '/categories/jewelry.webp',
+        woodwork: '/categories/woodwork.webp',
+        painting: '/categories/painting.webp',
+      }
+    );
     assert.ok(
       Object.values(assets.CATEGORY_IMAGE_FALLBACKS).every(
         image => image === '/kk-logo-original.png'
@@ -754,11 +763,7 @@ async function run() {
         .filter(url => url.origin !== renderingOrigin)
         .map(url => url.origin)
     ),
-    new Set([
-      'https://plausible.io',
-      'https://res.cloudinary.com',
-      'https://images.unsplash.com',
-    ])
+    new Set(['https://plausible.io', 'https://res.cloudinary.com'])
   );
   assert.equal(normalPage.metadata.robots.index, true);
   assert.equal(
@@ -772,6 +777,19 @@ async function run() {
   );
   assert.equal(normalPage.robots.headers.get('x-robots-tag'), 'noindex');
   assert.equal(normalPage.noindex, false);
+  // Safari would block every stylesheet on http://127.0.0.1 with this rule, so
+  // only the isolated local setup may leave it out.
+  for (const [env, expected] of [
+    [{}, true],
+    [{ KK_ISOLATED: '1' }, false],
+    [{ KK_ISOLATED: '1', VERCEL: '1' }, true],
+  ] as const) {
+    const { config } = await rendering({ ...accidentalKeys, ...env });
+    const csp = (await config.headers())
+      .flatMap(entry => entry.headers)
+      .find(header => header.key === 'Content-Security-Policy')?.value;
+    assert.equal(csp?.includes('upgrade-insecure-requests'), expected);
+  }
   assert.equal(normalPage.config.env.NEXT_PUBLIC_KK_STAGING, 'false');
   assert.ok(normalPage.config.images.remotePatterns.length > 0);
   for (const filename of [

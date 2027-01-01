@@ -15,6 +15,7 @@ interface WishlistButtonProps {
   variant?: 'default' | 'minimal' | 'large';
   // showTooltip removed - tooltip functionality disabled
   className?: string;
+  labels?: { add: string; remove: string };
 }
 
 export function WishlistButton({
@@ -22,6 +23,7 @@ export function WishlistButton({
   initialIsInWishlist,
   variant = 'default',
   className,
+  labels = { add: 'Add to wishlist', remove: 'Remove from wishlist' },
 }: WishlistButtonProps) {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -102,7 +104,7 @@ export function WishlistButton({
           : 'text-gray-400 hover:text-gray-600',
         className
       )}
-      aria-label={isInWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+      aria-label={isInWishlist ? labels.remove : labels.add}
     >
       {isLoading ? (
         <Loader2 size={getIconSize()} className="animate-spin" />

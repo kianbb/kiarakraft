@@ -31,7 +31,7 @@
     "submit": "Submit",
     "currency": "TMN",
     "outOfStock": "Out of Stock",
-    "leftInStock": "left",
+    "leftInStock": "{count, number} left",
     "skipToContent": "Skip to main content"
   },
   "home": {
@@ -39,6 +39,9 @@
       "title": "Kiara Kraft",
       "subtitle": "Iranian Handmade Marketplace",
       "description": "Discover unique handcrafted Iranian products. From traditional crafts to modern artistry.",
+      "heading": "Iranian craft, direct from the maker",
+      "tagline": "Discover enamelwork, inlay, termeh, kilims and pottery, and see who made them.",
+      "imageAlt": "Patterned ceramic pitchers, bowls and vessels",
       "cta": "Explore Products"
     },
     "featured": {
@@ -47,6 +50,20 @@
     },
     "viewAllProducts": "View All Products",
     "noFeaturedProducts": "No featured products available at the moment.",
+    "trust": {
+      "maker": {
+        "title": "Handmade by Iranian artisans",
+        "detail": "See the maker’s name on the product page."
+      },
+      "shipping": {
+        "title": "Shipping costs before payment",
+        "detail": "Choose a shipping method to see its cost and your order total."
+      },
+      "returns": {
+        "title": "{days, number} days to request a return",
+        "detail": "For paid orders, the window starts on the recorded delivery date."
+      }
+    },
     "sampleProducts": {
       "ceramicBowl": {
         "title": "Handmade Ceramic Bowl",
@@ -369,9 +386,12 @@
     "quantity": "Quantity",
     "available": "available",
     "addToCart": "Add to Cart",
+    "addProductToCart": "Add {title} to cart",
     "adding": "Adding...",
     "addedToCart": "Added to cart",
     "addToWishlist": "Add to Wishlist",
+    "removeFromWishlist": "Remove from wishlist",
+    "verifiedSeller": "Verified seller",
     "ratingSummary": "{average} out of 5 · {count, plural, one {# review} other {# reviews}}",
     "demoProductNotice": "This is a demo product. Please visit our explore page to see real products!"
   },
@@ -1235,7 +1255,6 @@
     "wishlist": "Wishlist",
     "itemCount": "{count, plural, =0 {No items} =1 {1 item} other {# items}} in your wishlist",
     "continueShopping": "Continue Shopping",
-    "saved": "Saved",
     "showingFirst20": "Showing first 20 items",
     "empty": {
       "title": "Your wishlist is empty",

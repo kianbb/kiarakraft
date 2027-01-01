@@ -33,6 +33,12 @@ interface PageProps {
 
 const PRODUCTS_PER_PAGE = 12;
 
+const noResults = {
+  products: [],
+  pagination: { page: 1, limit: PRODUCTS_PER_PAGE, total: 0, pages: 0 },
+  facets: { categories: [], priceRanges: [], verifiedSellers: 0 },
+};
+
 async function getSearchResults(locale: string, searchParams: SearchParams) {
   try {
     // Translate category slug (from URL) to the actual Category ID used in DB
@@ -41,7 +47,9 @@ async function getSearchResults(locale: string, searchParams: SearchParams) {
       const cat = await prisma.category.findUnique({
         where: { slug: searchParams.category },
       });
-      categoryIdFromSlug = cat?.id;
+      // An unknown category has no products; it must not show all of them.
+      if (!cat) return noResults;
+      categoryIdFromSlug = cat.id;
     }
     const filters: SearchFilters = {
       query: searchParams.q?.trim(),
@@ -82,20 +90,7 @@ async function getSearchResults(locale: string, searchParams: SearchParams) {
     console.error('Error in search:', error);
 
     // Fallback to empty results
-    return {
-      products: [],
-      pagination: {
-        page: 1,
-        limit: PRODUCTS_PER_PAGE,
-        total: 0,
-        pages: 0,
-      },
-      facets: {
-        categories: [],
-        priceRanges: [],
-        verifiedSellers: 0,
-      },
-    };
+    return noResults;
   }
 }
 
