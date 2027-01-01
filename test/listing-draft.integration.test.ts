@@ -221,6 +221,25 @@ async function run() {
         assert.deepEqual(await (await draft.GET()).json(), { enabled: false });
         assert.equal((await ask()).status, 503);
         configured = true;
+        for (const contact of [
+          { name: 'maker@example.invalid' },
+          { description: '(۰۲۱) ۱۲۳۴-۵۶۷۸' },
+        ]) {
+          const refused = await ask({ ...contact, photos: [photo(user.id)] });
+          assert.equal(refused.status, 400);
+          assert.deepEqual(await refused.json(), { error: 'CONTACT_DETAILS' });
+        }
+        assert.equal(
+          await tx.rateLimit.count({
+            where: {
+              identifier: 'user:' + user.id + ':/api/seller/listing-draft',
+            },
+          }),
+          0
+        );
+        assert.equal(reservations, 0);
+        assert.equal(downloads, 0);
+        assert.equal(await tx.listingDraft.count({ where: { sellerId } }), 0);
         assert.equal((await ask({ productId: foreign.id })).status, 404);
         assert.equal((await ask({ photos: [photo(other.id)] })).status, 422);
         const original = {
@@ -345,13 +364,21 @@ async function run() {
         const edit = {
           draftId: next.draftId,
           title: fields.title,
-          draftActions: { title: 'use', category: 'use' },
+          description: fields.description + ' ویرایش من',
+          tagLocale: 'en',
+          draftActions: {
+            title: 'use',
+            description: 'use',
+            category: 'use',
+            tags: 'use',
+          },
         };
         assert.equal((await send(PUT, edit, created.id)).status, 200);
         assert.equal((await read(next.draftId)).savedAt, null);
         assert.equal((await send(PUT, edit, product.id)).status, 200);
         assert.deepEqual((await read(next.draftId)).outcomes, {
           title: 'accepted',
+          description: 'edited',
           category: 'accepted',
         });
         assert.equal(

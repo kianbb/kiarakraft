@@ -188,7 +188,6 @@ export function ProductForm({
           tags: changed('tags') ? tags : undefined,
           keepCommaTags:
             changed('tags') && commaTags.length ? keepCommaTags : undefined,
-          tagLocale: locale,
           // Avoid overwriting sales that happened while editing another field.
           priceToman: changed('price') ? price : undefined,
           stock: changed('stock') ? stock : undefined,
@@ -215,6 +214,7 @@ export function ProductForm({
           body: JSON.stringify({
             ...body,
             expectedUserId: userId,
+            tagLocale: locale,
             draftId: draft?.draftId,
             draftActions: draft?.actions,
             facts: Object.keys(facts).length ? facts : undefined,

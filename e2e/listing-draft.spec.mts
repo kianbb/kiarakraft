@@ -56,6 +56,12 @@ for (const locale of locales) {
       const material = main.getByLabel(productFacts.material, { exact: true });
       const tags = main.getByLabel(seller.productTags, { exact: true });
       await expect(panel).toContainText(t.disclosure);
+      const original = await description.inputValue();
+      await description.fill('کاسه سفالی ۰۹۱۲ ۳۴۵ ۶۷۸۹');
+      await ask.press('Enter');
+      await expect(panel).toContainText(t.contact);
+      expect(requests).toBe(0);
+      await description.fill(original);
       await ask.evaluate((button: HTMLButtonElement) => {
         button.click();
         button.click();
@@ -80,9 +86,14 @@ for (const locale of locales) {
       await expect(description).toHaveValue(suggestion.fields.description);
       await action(t.undo, seller.productDescription).press('Space');
       await expect(description).toHaveValue(typed);
-      await action(t.use, seller.productTags).press('Enter');
-      await expect(tags).toHaveValue(suggestion.fields.tags);
-      await action(t.undo, seller.productTags).press('Enter');
+      if (locale === 'fa') {
+        await action(t.use, seller.productTags).press('Enter');
+        await expect(tags).toHaveValue(suggestion.fields.tags);
+        await action(t.undo, seller.productTags).press('Enter');
+      } else {
+        await expect(panel).not.toContainText(suggestion.fields.tags);
+        await expect(action(t.use, seller.productTags)).toHaveCount(0);
+      }
       await expect(tags).toHaveValue('');
       await action(t.use, seller.category).press('Enter');
       await expect(
@@ -100,9 +111,13 @@ for (const locale of locales) {
       await main
         .getByRole('button', { name: seller.updateProduct, exact: true })
         .press('Enter');
-      expect((await saving).postDataJSON()).toMatchObject({
-        draftId: suggestion.draftId,
-        draftActions: { description: 'use', category: 'undo', tags: 'undo' },
+      const body = (await saving).postDataJSON();
+      expect(body.draftId).toBe(suggestion.draftId);
+      expect(body.tagLocale).toBe(locale);
+      expect(body.draftActions).toEqual({
+        description: 'use',
+        category: 'undo',
+        ...(locale === 'fa' && { tags: 'undo' }),
       });
       await expect(page).toHaveURL('/' + locale + '/seller/products');
       await page.goto(editPath);
@@ -116,6 +131,84 @@ for (const locale of locales) {
         main.getByRole('radio', { name: categories.ceramics })
       ).toBeChecked();
       expect(requests).toBe(1);
+    }
+  );
+
+  test(
+    locale + ' maker can recover edits and original text across drafts',
+    async ({ scenario }) => {
+      const page = await scenario.newPage();
+      const id = await scenario.addBowlListing(3);
+      const original = '  متن اولیهٔ من\nسطر دوم  ';
+      const edited = suggestion.fields.description + '  قطر ۲۰ سانتی‌متر. ';
+      const second = 'پیشنهاد دوم برای توضیحات کاسه.';
+      const requests: string[] = [];
+      await page.route(endpoint, async route => {
+        const request = route.request();
+        if (request.method() === 'GET')
+          return route.fulfill({ json: { enabled: true } });
+        requests.push(request.postDataJSON().description);
+        return route.fulfill({
+          json:
+            requests.length === 1
+              ? suggestion
+              : {
+                  draftId: 'second-draft',
+                  fields: { description: second },
+                  photoTips: [],
+                },
+        });
+      });
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/' + id + '/edit'
+      );
+      const panel = page.getByRole('region', { name: t.heading });
+      const ask = panel.getByRole('button', { name: t.ask, exact: true });
+      const description = page.getByLabel(seller.productDescription, {
+        exact: true,
+      });
+      const material = page.getByLabel(productFacts.material, { exact: true });
+      const action = (verb: string, field: string) =>
+        panel
+          .getByRole('button', { name: verb + ' ' + field, exact: true })
+          .press('Enter');
+      await description.fill(original);
+      await material.fill('گل رس');
+      await ask.press('Enter');
+      await action(t.use, seller.productDescription);
+      await description.fill(edited);
+      await action(t.undo, seller.productDescription);
+      await expect(description).toHaveValue(original);
+      await action(t.use, seller.productDescription);
+      await expect(description).toHaveValue(edited);
+      await action(t.use, productFacts.material);
+      await ask.press('Enter');
+      await expect(panel).toContainText(second);
+      expect(requests).toEqual([original, edited]);
+      await expect(description).toHaveValue(edited);
+      await expect(material).toHaveValue(suggestion.fields.material);
+      // The second draft has no material suggestion.
+      await action(t.undo, productFacts.material);
+      await expect(material).toHaveValue('گل رس');
+      await action(t.use, seller.productDescription);
+      await expect(description).toHaveValue(second);
+      await action(t.undo, seller.productDescription);
+      await expect(description).toHaveValue(original);
+      const saving = page.waitForRequest(
+        request =>
+          request.method() === 'PUT' &&
+          request.url().endsWith('/api/seller/products/' + id)
+      );
+      await page
+        .getByRole('button', { name: seller.updateProduct, exact: true })
+        .press('Enter');
+      expect((await saving).postDataJSON().draftActions).toEqual({
+        description: 'undo',
+      });
+      await expect(page).toHaveURL('/' + locale + '/seller/products');
     }
   );
 

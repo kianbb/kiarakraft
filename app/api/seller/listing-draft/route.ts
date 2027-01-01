@@ -95,7 +95,10 @@ export const POST = withCSRF(async (request: NextRequest) => {
     );
   } catch (error) {
     if (error instanceof ProductInputError)
-      return failure('INVALID_INPUT', error.status);
+      return failure(
+        error.fields.contact ? 'CONTACT_DETAILS' : 'INVALID_INPUT',
+        error.status
+      );
     return failure('UNAVAILABLE', 503);
   }
 });

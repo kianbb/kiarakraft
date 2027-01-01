@@ -59,6 +59,20 @@ export function parseTags(input: string) {
     .filter(Boolean);
 }
 
+// Check the same two fields that go to the draft service, including numbers
+// split across them. Leave decimal and thousands separators intact.
+export function hasDraftContact(name: string, description: string) {
+  const text = latinDigits(name + '\n' + description).normalize('NFKC');
+  if (/[^\s@]\s*@\s*[\p{L}\p{N}_-]+\s*\.\s*[\p{L}\p{N}]/u.test(text))
+    return true;
+  const compact = text.replace(/[\s\p{Pd}\p{Ps}\p{Pe}\p{Cf}−]/gu, '');
+  return (
+    /0[1-9]\d{9}|0098\d{10}|\+\d{7}/.test(compact) ||
+    // 0912.123.4567 or 021/1234/5678, but not 0.5 or a date.
+    /(?<!\d)0[1-9]\d{1,2}[./]\d{3,4}[./]\d{2,4}(?!\d)/.test(compact)
+  );
+}
+
 // Product copy is plain text. Word choice is assessed during moderation.
 export function isListingText(text: string) {
   return !/(?:<\s*\/?[a-z][^>]*>|<\s*script|javascript\s*:|(?:https?|ftp):\/\/|\bwww\.|\bon\w+\s*=)/i.test(

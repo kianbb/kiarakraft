@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { draftSchema, type Draft } from './ai/schemas';
 import {
   factNames,
+  hasDraftContact,
   isListingText,
   productFacts,
   PRODUCT_INPUT_LIMITS as limits,
@@ -23,6 +24,9 @@ export const listingDraftInput = z
     name: z.string().max(limits.title).refine(isListingText),
     description: z.string().max(limits.description).refine(isListingText),
     photos: z.array(z.string().min(1).max(limits.imageUrl)).max(2).default([]),
+  })
+  .refine(({ name, description }) => !hasDraftContact(name, description), {
+    path: ['contact'],
   })
   .refine(
     ({ name, description }) =>
@@ -85,26 +89,34 @@ export async function recordDraftSave(
       attributes: { select: { key: true, value: true } },
     },
   });
-  const saved = {
-    ...productFacts(attributes),
-    title: product.title,
-    description: product.description,
-    category: category?.slug,
-  };
-  const tags = listingTags(product.tags, input.tagLocale ?? 'fa');
+  const facts = productFacts(attributes);
+  function matches(key: DraftField, suggestion: Draft) {
+    switch (key) {
+      case 'title':
+        return product.title === suggestion.titleFa;
+      case 'description':
+        return product.description === suggestion.descriptionFa;
+      case 'category':
+        return category?.slug === suggestion.category;
+      case 'tags': {
+        // Retained tags can contain commas, so compare individual tags.
+        const tags = listingTags(product.tags, 'fa');
+        return (
+          tags.length === suggestion.tagsFa.length &&
+          tags.every((tag, index) => tag === suggestion.tagsFa[index])
+        );
+      }
+      default:
+        return facts[key] === suggestion.attributes[key].value;
+    }
+  }
   const outcomes: Record<string, 'accepted' | 'edited' | 'rejected'> = {};
   for (const key of Object.keys(fields) as DraftField[]) {
+    if (key === 'tags' && input.tagLocale === 'en') continue;
     const action = input.draftActions?.[key];
     if (action === 'undo') outcomes[key] = 'rejected';
-    if (action !== 'use') continue;
-    // A retained comma-containing tag is a single tag, even when the
-    // displayed text looks identical to two proposed tags.
-    const unchanged =
-      key === 'tags'
-        ? tags.length === draft.tagsFa.length &&
-          tags.every((tag, index) => tag === draft.tagsFa[index])
-        : saved[key] === fields[key];
-    outcomes[key] = unchanged ? 'accepted' : 'edited';
+    if (action === 'use')
+      outcomes[key] = matches(key, draft) ? 'accepted' : 'edited';
   }
   // Claim an unattached draft once, even if two creates race.
   await tx.listingDraft.updateMany({

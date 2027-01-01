@@ -14,6 +14,7 @@ import {
 import { draftPhotos } from '../lib/listing-draft-photos';
 import { productPhotoOwnerPrefix } from '../lib/product-image-id';
 import { draftSuggestions, listingDraftInput } from '../lib/listing-draft';
+import { hasDraftContact } from '../lib/product-fields';
 import { openAIModel } from '../lib/ai/openai';
 import { enhanceProductBeforeApproval } from '../lib/product-enhancement-openai';
 import { env, response } from './helpers/ai-model';
@@ -173,6 +174,47 @@ async function run() {
     description: '67890',
   };
   assert.ok(listingDraftInput.safeParse(words).success);
+  for (const text of [
+    'تماس ۰۹۱۲ ۳۴۵ ۶۷۸۹',
+    '0912-345-6789',
+    'تلفن (٠٢١) ٢٣٤٥ ٦٧٨٩',
+    '۰۳۱–۱۲۳۴–۵۶۷۸',
+    '+۹۸ (۹۱۲) ۳۴۵-۶۷۸۹',
+    '٠٠٩٨ ٢١ ١٢٣٤ ٥٦٧٨',
+    '+1 [202] 555-0123',
+    'email maker+blue@example.invalid',
+    'نشانی سازنده@نمونه.ایران',
+    '۰۹۱۲.۱۲۳.۴۵۶۷',
+    '021/1234/5678',
+  ]) {
+    assert.ok(hasDraftContact(text, ''), text);
+    assert.ok(hasDraftContact('', text), text);
+    assert.equal(
+      listingDraftInput.safeParse({ ...words, description: text }).success,
+      false
+    );
+  }
+  assert.ok(hasDraftContact('۰۹۱۲', '۳۴۵ ۶۷۸۹'));
+  for (const text of [
+    '۱٬۲۰۰٬۰۰۰ تومان',
+    '20 x 30 cm',
+    '۱۴۰۵',
+    '0.5',
+    '٢٤ عدد',
+    '1200000',
+    '۱۴۰۵/۱۰/۱۲',
+    '05/10/1405',
+    'ضخامت 0.25 تا 0.50 سانتی‌متر',
+  ]) {
+    assert.equal(hasDraftContact('کاسه سفالی', text), false, text);
+    assert.ok(
+      listingDraftInput.safeParse({
+        ...words,
+        name: 'کاسه سفالی',
+        description: text,
+      }).success
+    );
+  }
   for (const extra of [
     { name: '1234 ' },
     { photos: ['a', 'b', 'c'] },

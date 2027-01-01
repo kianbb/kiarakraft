@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { contentLang } from '@/lib/persian-text';
-import { factNames } from '@/lib/product-fields';
+import { factNames, hasDraftContact } from '@/lib/product-fields';
 import type { DraftActions, DraftField } from '@/lib/product-input';
 import type { ListingSuggestions } from '@/lib/listing-draft';
 
@@ -15,6 +15,8 @@ const order: DraftField[] = [
   'tags',
 ];
 type Copy = { title: string; description: string };
+// The opposite side of each toggle survives replacement of the draft.
+type FieldHistory = { draftId: string; applied: boolean; value: string };
 export type DraftReview = ListingSuggestions & {
   source: Copy;
   previous: Partial<Record<DraftField, string>>;
@@ -50,6 +52,9 @@ export function ListingDraft({
   const [waiting, setWaiting] = useState(false);
   const [message, setMessage] = useState('');
   const [photoError, setPhotoError] = useState(false);
+  const [history, setHistory] = useState<
+    Partial<Record<DraftField, FieldHistory>>
+  >({});
   const active = useRef<AbortController | null>(null);
   const askButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -80,7 +85,6 @@ export function ListingDraft({
 
   if (!enabled) return null;
 
-  const used = review && Object.values(review.actions).includes('use');
   const earlier =
     review &&
     (['title', 'description'] as const).some(key => {
@@ -108,6 +112,7 @@ export function ListingDraft({
   }
 
   function failureMessage(status: number, error?: string) {
+    if (error === 'CONTACT_DETAILS') return t('contact');
     if (error === 'PHOTO_UNAVAILABLE') return t('photoError');
     if (error === 'TIMEOUT') return t('timeout');
     if (status === 429) return seller('tryLater');
@@ -118,8 +123,12 @@ export function ListingDraft({
   }
 
   async function ask(textOnly = false) {
-    if (disabled || used || active.current) return;
+    if (disabled || active.current) return;
     const { title, description } = values;
+    if (hasDraftContact(title, description)) {
+      setMessage(t('contact'));
+      return;
+    }
     if (title.trim().length + description.trim().length < 10) {
       setMessage(t('minimum'));
       return;
@@ -190,16 +199,30 @@ export function ListingDraft({
     askButton.current?.focus();
   }
 
-  function toggle(key: DraftField, suggestion: string) {
+  function toggle(
+    key: DraftField,
+    value: string,
+    draftId: string,
+    undo: boolean
+  ) {
     if (!review) return;
-    const undo = review.actions[key] === 'use';
-    const previous = values[key] ?? '';
-    setReview({
-      ...review,
-      previous: { ...review.previous, [key]: previous },
-      actions: { ...review.actions, [key]: undo ? 'undo' : 'use' },
+    const current = values[key] ?? '';
+    const prior = history[key];
+    setHistory({
+      ...history,
+      [key]: {
+        draftId,
+        applied: !undo,
+        value: !undo && prior?.applied ? prior.value : current,
+      },
     });
-    change(key, undo ? (review.previous[key] ?? '') : suggestion);
+    if (draftId === review.draftId)
+      setReview({
+        ...review,
+        previous: { ...review.previous, [key]: current },
+        actions: { ...review.actions, [key]: undo ? 'undo' : 'use' },
+      });
+    change(key, value);
     setMessage(t(undo ? 'restored' : 'applied', { field: label(key) }));
   }
 
@@ -235,7 +258,7 @@ export function ListingDraft({
           ref={askButton}
           className="min-w-0 max-w-full"
           aria-describedby="draft-disclosure"
-          disabled={disabled || !!used}
+          disabled={disabled}
           aria-disabled={waiting}
           onClick={() => void ask()}
         >
@@ -245,7 +268,7 @@ export function ListingDraft({
           <Button
             type="button"
             variant="outline"
-            disabled={disabled || !!used}
+            disabled={disabled}
             aria-disabled={waiting}
             className="min-w-0 max-w-full"
             onClick={() => {
@@ -276,16 +299,45 @@ export function ListingDraft({
         {message}
       </p>
       {earlier && <p role="status">{t('earlier')}</p>}
-      {used && <p className="text-caption">{t('beforeAnother')}</p>}
       {review &&
         order.map(key => {
-          const suggestion = review.fields[key];
-          if (
-            !suggestion ||
-            (key === 'category' && !categories.some(c => c.slug === suggestion))
-          )
-            return null;
-          const undo = review.actions[key] === 'use';
+          if (key === 'tags' && locale !== 'fa') return null;
+          const prior = history[key];
+          const suggested = review.fields[key];
+          const suggestion =
+            key === 'category' && !categories.some(c => c.slug === suggested)
+              ? undefined
+              : suggested;
+          if (!suggestion && !prior) return null;
+          const same = prior?.draftId === review.draftId;
+          const redo = prior && !prior.applied && (same || !suggestion);
+          const preview = redo ? prior.value : (suggestion ?? prior?.value);
+          const caption =
+            redo && preview !== suggestion
+              ? 'yourVersion'
+              : suggestion
+                ? 'suggestion'
+                : 'original';
+          function action(
+            verb: 'use' | 'undo' | 'restoreEdit',
+            value: string,
+            draftId: string
+          ) {
+            return (
+              <Button
+                key={draftId}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-w-0 max-w-full"
+                disabled={disabled || waiting}
+                onClick={() => toggle(key, value, draftId, verb === 'undo')}
+              >
+                {t(verb)}
+                <span className="sr-only"> {label(key)}</span>
+              </Button>
+            );
+          }
           return (
             <div key={key} className="min-w-0 space-y-2 border-t pt-3">
               <h3 className="font-bold">{label(key)}</h3>
@@ -298,22 +350,22 @@ export function ListingDraft({
                 </div>
                 <div className="min-w-0">
                   <p className="text-caption font-semibold text-muted-foreground">
-                    {t('suggestion')}
+                    {t(caption)}
                   </p>
-                  {display(key, suggestion)}
+                  {display(key, preview ?? '')}
                 </div>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-w-0 max-w-full"
-                disabled={disabled || waiting}
-                onClick={() => toggle(key, suggestion)}
-              >
-                {t(undo ? 'undo' : 'use')}
-                <span className="sr-only"> {label(key)}</span>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {suggestion &&
+                  !same &&
+                  action('use', suggestion, review.draftId)}
+                {prior &&
+                  action(
+                    prior.applied ? 'undo' : redo ? 'use' : 'restoreEdit',
+                    prior.value,
+                    prior.draftId
+                  )}
+              </div>
             </div>
           );
         })}
