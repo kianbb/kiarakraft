@@ -5,7 +5,7 @@ import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
-import { removeListingImage } from '@/lib/product-image-delete';
+import { LastPhotoError, removeListingImage } from '@/lib/product-image-delete';
 import { withCSRF } from '@/lib/csrf';
 
 export const runtime = 'nodejs';
@@ -67,6 +67,8 @@ export const DELETE = withRateLimit(
       );
       return NextResponse.json({ success: true, cloudDeleted });
     } catch (error) {
+      if (error instanceof LastPhotoError)
+        return NextResponse.json({ error: 'LAST_PHOTO' }, { status: 409 });
       console.error('Delete image error:', error);
       return NextResponse.json({ error: 'Delete failed' }, { status: 500 });
     }

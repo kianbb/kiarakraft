@@ -1,0 +1,102 @@
+import { getTranslations } from 'next-intl/server';
+import { ArrowLeft } from 'lucide-react';
+import { purchasePage } from '@/components/checkout/PurchaseSummary';
+import { listingTags } from '@/lib/product-input';
+import { displayDigits } from '@/lib/digits';
+import { textLink } from '../list';
+import { readSellerPage, type SellerPageProps } from '../read-page';
+import { LoadError } from '../seller-actions';
+import { ProductForm } from './product-form';
+
+export async function ProductEditor({
+  params,
+  id,
+}: {
+  params: SellerPageProps['params'];
+  id?: string;
+}) {
+  const path = id
+    ? '/products/' + encodeURIComponent(id) + '/edit'
+    : '/products/new';
+  const { locale, home, data } = await readSellerPage(
+    params,
+    path,
+    async (tx, sellerId) => {
+      const product = id
+        ? await tx.product.findFirst({
+            where: { id, sellerId },
+            select: {
+              id: true,
+              title: true,
+              description: true,
+              tags: true,
+              category: { select: { slug: true } },
+              priceToman: true,
+              stock: true,
+              eligibilityStatus: true,
+              images: {
+                select: { id: true, url: true, alt: true },
+                orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+              },
+            },
+          })
+        : null;
+      if (id && !product) return null;
+      const categories = await tx.category.findMany({
+        select: { slug: true, name: true },
+        orderBy: { slug: 'asc' },
+      });
+      return { product, categories };
+    }
+  );
+  const t = await getTranslations('seller');
+  const category = await getTranslations('categories');
+  const product = data?.result?.product;
+  const number = (value?: number) =>
+    displayDigits(value?.toString() ?? '', locale);
+
+  return (
+    <div className={purchasePage}>
+      <div className="mx-auto max-w-3xl space-y-6">
+        <header className="space-y-3">
+          <a className={textLink} href={home + '/products'}>
+            <ArrowLeft
+              aria-hidden="true"
+              className="size-5 shrink-0 rtl:rotate-180"
+            />
+            {t('backToProducts')}
+          </a>
+          <h1 className="text-section font-extrabold">
+            {t(id ? 'editProduct' : 'addProduct')}
+          </h1>
+        </header>
+        {!data ? (
+          <LoadError />
+        ) : !data.result ? (
+          <p>{t('productMissing')}</p>
+        ) : (
+          <ProductForm
+            key={id ?? 'new'}
+            id={id}
+            approved={product?.eligibilityStatus === 'APPROVED'}
+            categories={data.result.categories.map(({ slug, name }) => ({
+              slug,
+              label: category.has(slug) ? category(slug) : name,
+            }))}
+            images={product?.images ?? []}
+            initial={{
+              title: product?.title ?? '',
+              description: product?.description ?? '',
+              category: product?.category?.slug ?? '',
+              price: number(product?.priceToman),
+              stock: number(product?.stock),
+              tags: listingTags(product?.tags ?? null, locale).join(
+                locale === 'fa' ? '، ' : ', '
+              ),
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

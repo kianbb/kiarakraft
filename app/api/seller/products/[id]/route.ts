@@ -8,6 +8,8 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
   updateProductSchema,
+  resolveCategory,
+  changedTags,
   ProductInputError,
   readProductInput,
 } from '@/lib/product-input';
@@ -101,10 +103,15 @@ async function lockProduct(
   const [product] = await tx.$queryRaw<
     Pick<
       Product,
-      'title' | 'description' | 'eligibilityStatus' | 'eligibilityReasons'
+      | 'title'
+      | 'description'
+      | 'tags'
+      | 'categoryId'
+      | 'eligibilityStatus'
+      | 'eligibilityReasons'
     >[]
   >`
-    SELECT "title", "description", "eligibilityStatus", "eligibilityReasons" FROM "Product"
+    SELECT "title", "description", "tags", "categoryId", "eligibilityStatus", "eligibilityReasons" FROM "Product"
     WHERE "id" = ${id} AND "sellerId" = ${sellerId} FOR UPDATE
   `;
   return product;
@@ -138,41 +145,46 @@ async function handlePUT(
     }
 
     const data = await readProductInput(request, updateProductSchema);
-    const useAI = data.useAI;
-
-    if (
-      (data.title?.length || 0) > 200 ||
-      (data.description?.length || 0) > 5000
-    ) {
-      return NextResponse.json({ error: 'Input too long' }, { status: 400 });
-    }
-
-    const suspicious =
-      /<script|https?:\/\//i.test(data.description || '') ||
-      /(?:viagra|casino|bet)/i.test(data.description || '');
-    if (suspicious) {
-      return NextResponse.json(
-        { error: 'Content not allowed' },
-        { status: 400 }
-      );
-    }
-
     const manualReview = isStagingDeployment();
     const sellerProfile = user.sellerProfile;
     const nextActive =
       typeof data.active === 'boolean' ? data.active : undefined;
     const allowActive = user.sellerProfile.verified ? nextActive : undefined;
 
-    const updatedProduct = await prisma.$transaction(async tx => {
+    const result = await prisma.$transaction(async tx => {
       const previous = await lockProduct(tx, productId, sellerProfile.id);
       if (!previous) return null;
+      const categoryId = await resolveCategory(tx, data.category);
+      const textChanged =
+        (data.title !== undefined && data.title !== previous.title) ||
+        (data.description !== undefined &&
+          data.description !== previous.description);
+      const categoryChanged =
+        categoryId !== undefined && categoryId !== previous.categoryId;
+      const tags = changedTags(previous.tags, data.tagLocale, data.tags);
+      const where = { id: productId, sellerId: sellerProfile.id };
+      const inventory = { priceToman: data.priceToman, stock: data.stock };
+
+      // Keep the revision, outstanding work and seller suggestions intact.
+      if (
+        previous.eligibilityStatus === 'APPROVED' &&
+        data.active === undefined &&
+        !textChanged &&
+        !categoryChanged &&
+        tags === undefined
+      ) {
+        const product = await tx.product.update({ where, data: inventory });
+        return { product, submitted: false };
+      }
+
       const updated = await tx.product.update({
-        where: { id: productId, sellerId: sellerProfile.id },
+        where,
         data: {
           title: data.title,
           description: data.description,
-          priceToman: data.priceToman,
-          stock: data.stock,
+          ...inventory,
+          categoryId,
+          tags,
           ...(allowActive !== undefined ? { active: allowActive } : {}),
           revision: { increment: 1 },
           ...transitionListing(previous, {
@@ -184,9 +196,6 @@ async function handlePUT(
       await tx.productEnhancementSuggestion.deleteMany({
         where: { productId },
       });
-      const textChanged =
-        previous.title !== updated.title ||
-        previous.description !== updated.description;
       if (textChanged)
         await tx.productTranslation.deleteMany({
           where: {
@@ -201,7 +210,7 @@ async function handlePUT(
         select: { id: true },
       }));
       if (!manualReview)
-        await enqueueProductJobs(tx, updated, useAI, needsTranslation);
+        await enqueueProductJobs(tx, updated, data.useAI, needsTranslation);
       await recordEvent(tx, {
         type: 'LISTING_SUBMITTED',
         actorRole: 'SELLER',
@@ -209,11 +218,11 @@ async function handlePUT(
         productId,
         sellerId: sellerProfile.id,
       });
-      return updated;
+      return { product: updated, submitted: true };
     });
-    if (!updatedProduct)
+    if (!result)
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
-    if (!manualReview) scheduleJobs();
+    if (result.submitted && !manualReview) scheduleJobs();
 
     // Revalidate cache
     try {
@@ -223,7 +232,7 @@ async function handlePUT(
       console.warn('Cache revalidation failed:', e);
     }
 
-    return NextResponse.json(updatedProduct);
+    return NextResponse.json(result.product);
   } catch (error) {
     if (error instanceof ProductInputError) {
       return NextResponse.json(

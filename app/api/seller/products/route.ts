@@ -7,15 +7,12 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
   createProductSchema,
+  resolveCategory,
   ProductInputError,
   readProductInput,
 } from '@/lib/product-input';
 import { enqueueProductJobs } from '@/lib/jobs/product-enqueue';
 import { withRateLimit, sellerProductRateLimit } from '@/lib/rateLimit';
-import {
-  sanitizeAndValidate,
-  SanitizationLevel,
-} from '@/lib/input-sanitization';
 import * as Sentry from '@sentry/nextjs';
 import { withCSRF } from '@/lib/csrf';
 
@@ -77,7 +74,6 @@ export async function GET(request: NextRequest) {
 export const POST = withRateLimit(
   sellerProductRateLimit,
   withCSRF(async function (request: NextRequest) {
-    let data: Record<string, unknown> = {};
     try {
       const session = await auth();
       if (session?.user?.role === 'SELLER') scheduleDueJobs();
@@ -95,129 +91,38 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
-      data = await readProductInput(request, createProductSchema);
-      const useAI = data.useAI as boolean;
-
-      // Comprehensive input validation and sanitization
-      const titleValidation = sanitizeAndValidate((data.name as string) || '', {
-        maxLength: 200,
-        minLength: 1,
-        sanitizationLevel: SanitizationLevel.STRICT,
-        allowEmpty: false,
-        detectThreats: true,
-      });
-
-      if (!titleValidation.isValid) {
-        console.warn(
-          'Product title validation failed:',
-          titleValidation.errors
-        );
-        return NextResponse.json(
-          {
-            error:
-              'Invalid product title: ' + titleValidation.errors.join(', '),
-          },
-          { status: 400 }
-        );
-      }
-
-      const descriptionValidation = sanitizeAndValidate(
-        (data.description as string) || '',
-        {
-          maxLength: 5000,
-          minLength: 10,
-          sanitizationLevel: SanitizationLevel.MODERATE,
-          allowEmpty: false,
-          detectThreats: true,
-        }
-      );
-
-      if (!descriptionValidation.isValid) {
-        console.warn(
-          'Product description validation failed:',
-          descriptionValidation.errors
-        );
-        return NextResponse.json(
-          {
-            error:
-              'Invalid product description: ' +
-              descriptionValidation.errors.join(', '),
-          },
-          { status: 400 }
-        );
-      }
-
-      // Log security threats for monitoring
-      if (titleValidation.threats && titleValidation.threats.length > 0) {
-        console.warn(
-          'Security threats detected in product title:',
-          titleValidation.threats
-        );
-        Sentry.addBreadcrumb({
-          message: 'Security threats in product title',
-          data: { threats: titleValidation.threats },
-          level: 'warning',
-        });
-      }
-
-      if (
-        descriptionValidation.threats &&
-        descriptionValidation.threats.length > 0
-      ) {
-        console.warn(
-          'Security threats detected in product description:',
-          descriptionValidation.threats
-        );
-        Sentry.addBreadcrumb({
-          message: 'Security threats in product description',
-          data: { threats: descriptionValidation.threats },
-          level: 'warning',
-        });
-      }
-
-      // Resolve categoryId by slug (optional)
-      let categoryId: string | undefined;
-      if (data.category) {
-        const cat = await prisma.category.findUnique({
-          where: { slug: data.category as string },
-        });
-        categoryId = cat?.id;
-      }
-
+      const data = await readProductInput(request, createProductSchema);
       const manualReview = isStagingDeployment();
       const sellerProfile = user.sellerProfile;
 
       const product = await prisma.$transaction(async tx => {
+        const categoryId = await resolveCategory(tx, data.category);
         const created = await tx.product.create({
           data: {
-            title: titleValidation.sanitized,
-            description: descriptionValidation.sanitized,
-            priceToman: data.price as number,
-            stock: data.stock as number,
-            slug: (data.slug as string) || generateSlug(data.name as string),
+            title: data.name,
+            description: data.description,
+            priceToman: data.price,
+            stock: data.stock,
+            slug: data.slug || generateSlug(data.name),
             categoryId,
+            tags: data.tags,
             sellerId: sellerProfile.id,
             active: sellerProfile.verified,
             ...newListing(manualReview),
           },
         });
 
-        if (Array.isArray(data.images) && data.images.length > 0) {
+        if (data.images.length) {
           await tx.listingImage.createMany({
-            data: data.images.map(
-              (
-                img: { url: string; alt?: string; sortOrder?: number },
-                index: number
-              ) => ({
-                productId: created.id,
-                url: img.url,
-                alt: img.alt || (data.name as string),
-                sortOrder: img.sortOrder ?? index,
-              })
-            ),
+            data: data.images.map((img, index) => ({
+              productId: created.id,
+              url: img.url,
+              alt: img.alt ?? data.name,
+              sortOrder: img.sortOrder ?? index,
+            })),
           });
         }
-        if (!manualReview) await enqueueProductJobs(tx, created, useAI);
+        if (!manualReview) await enqueueProductJobs(tx, created, data.useAI);
         const attribution = {
           actorRole: 'SELLER',
           actorId: user.id,
@@ -246,63 +151,8 @@ export const POST = withRateLimit(
         );
       }
       Sentry.captureException(error);
-      console.error('Error creating product:', error);
-
-      // Provide detailed error message based on error type
-      let errorMessage = 'Failed to create product';
-      let errorDetails = '';
-
-      if (error instanceof Error) {
-        // Check for specific Prisma errors
-        if (error.message.includes('Unique constraint')) {
-          if (error.message.includes('slug')) {
-            errorMessage = 'Failed to generate unique product URL';
-            errorDetails = 'Please try again or use a different title';
-          } else {
-            errorMessage = 'A product with this title already exists';
-            errorDetails = 'Please choose a different title';
-          }
-        } else if (error.message.includes('Foreign key constraint')) {
-          errorMessage = 'Invalid category or seller information';
-          errorDetails =
-            'Please make sure you have completed seller registration';
-        } else if (error.message.includes('sellerId')) {
-          errorMessage = 'Seller profile not found';
-          errorDetails = 'Please complete your seller profile setup first';
-        } else if (
-          error.message.includes('Invalid `prisma.product.create()` invocation')
-        ) {
-          errorMessage = 'Invalid product data';
-          errorDetails =
-            'Please check all required fields are filled correctly';
-        } else {
-          // Include actual error message for debugging
-          errorDetails = error.message;
-        }
-      }
-
       return NextResponse.json(
-        {
-          error: errorMessage,
-          details: errorDetails,
-          // Include field-specific errors if validation failed
-          fields: {
-            title:
-              data.name && (data.name as string).length < 1
-                ? 'Title must be at least 1 character'
-                : null,
-            description:
-              data.description && (data.description as string).length < 10
-                ? 'Description must be at least 10 characters'
-                : null,
-            price:
-              !data.price || (data.price as number) <= 0
-                ? 'Price must be greater than 0'
-                : null,
-            stock:
-              (data.stock as number) < 0 ? 'Stock cannot be negative' : null,
-          },
-        },
+        { error: 'Failed to create product' },
         { status: 500 }
       );
     }

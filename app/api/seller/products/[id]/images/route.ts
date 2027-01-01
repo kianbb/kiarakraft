@@ -70,9 +70,12 @@ const limitedUpload = withRateLimit(
       }
       const results = await publishProductImages(files, user.id, images =>
         withImageRevision(prisma, productId, product.sellerId, async tx => {
-          let nextSort = await tx.listingImage.count({
+          const last = await tx.listingImage.findFirst({
             where: { productId },
+            orderBy: { sortOrder: 'desc' },
+            select: { sortOrder: true },
           });
+          let nextSort = (last?.sortOrder ?? -1) + 1;
           const created = [];
           for (const image of images) {
             created.push(

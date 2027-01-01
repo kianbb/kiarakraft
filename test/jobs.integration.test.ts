@@ -27,6 +27,240 @@ const decideReview = (
   input: Parameters<typeof moderation.decideProductReview>[1]
 ) => moderation.decideProductReview(db, input, { actorId: 'kk_local_admin' });
 
+// Exercise both HTTP writers with the real lock, transitions, events and job
+// queue, but no worker or provider. Roll back the entire synthetic shop edit.
+async function checkListingWrites() {
+  const rollback = new Error('rollback listing checks');
+  await assert.rejects(
+    prisma.$transaction(
+      async tx => {
+        let sellerId = 'kk_local_shop';
+        const dependencies = {
+          'next/server': { NextResponse: Response },
+          '@/lib/auth': {
+            auth: async () => ({
+              user: { role: 'SELLER', email: 'seller@example.invalid' },
+            }),
+          },
+          '@/lib/prisma': {
+            prisma: {
+              user: {
+                findUnique: async () => ({
+                  id: 'kk_local_seller',
+                  sellerProfile: { id: sellerId, verified: true },
+                }),
+              },
+              $transaction: (write: (db: typeof tx) => unknown) => write(tx),
+            },
+          },
+          '@/lib/deployment-policy': { isStagingDeployment: () => false },
+          '@/lib/jobs/product-enqueue': productJobs,
+          '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
+          '@/lib/product-input': productInput,
+          '@/lib/events': events,
+          '@/lib/product-moderation': moderation,
+          '@/lib/cache': { revalidateProduct: async () => {} },
+          '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
+          '@/lib/rateLimit': {
+            withRateLimit: (_limit: unknown, fn: unknown) => fn,
+          },
+          '@sentry/nextjs': {
+            setUser() {},
+            captureException(error: unknown) {
+              throw error;
+            },
+          },
+        };
+        type Write = (
+          request: Request,
+          context: { params: { id: string } }
+        ) => Promise<Response>;
+        const { POST } = loadRoute<{ POST: Write }>(
+          'app/api/seller/products/route.ts',
+          dependencies
+        );
+        const { PUT } = loadRoute<{ PUT: Write }>(
+          'app/api/seller/products/[id]/route.ts',
+          dependencies
+        );
+        const slug = 'form-' + randomUUID();
+        const original = {
+          name: 'کاسه',
+          description: 'Better contrast between colors',
+          category: 'ceramics',
+          tags: 'سفال، blue, bowl',
+          price: 1000,
+          stock: 3,
+          slug,
+        };
+        let id = '';
+        async function write(handler: Write, body: object, expected = 200) {
+          const response = await handler(
+            new Request('http://localhost', {
+              method: handler === POST ? 'POST' : 'PUT',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            }),
+            { params: { id } }
+          );
+          assert.equal(response.status, expected);
+          return response.json();
+        }
+        id = (await write(POST, original)).id;
+        const where = { id };
+        const read = () => tx.product.findUniqueOrThrow({ where });
+        const jobs = () =>
+          tx.job.findMany({
+            where: { payload: { path: ['productId'], equals: id } },
+            orderBy: { id: 'asc' },
+          });
+        const created = await read();
+        assert.deepEqual(created.tags, ['سفال', 'blue', 'bowl']);
+        assert.equal(created.categoryId, 'kk_local_ceramics');
+        for (const handler of [POST, PUT]) {
+          const base =
+            handler === POST ? { ...original, slug: slug + '-invalid' } : {};
+          for (const description of [
+            'A <script>alert(1)</script>',
+            'See https://example.invalid',
+          ]) {
+            const result = await write(handler, { ...base, description }, 400);
+            assert.ok(result.fields.description);
+          }
+          const result = await write(handler, { ...base, category: slug }, 400);
+          assert.ok(result.fields.category);
+        }
+        sellerId = 'another-shop';
+        await write(
+          PUT,
+          { title: 'Foreign edit', stock: 1, category: 'ceramics', tags: [] },
+          404
+        );
+        assert.deepEqual(await read(), created);
+        sellerId = created.sellerId;
+
+        const approve = () =>
+          tx.product.update({ where, data: { eligibilityStatus: 'APPROVED' } });
+        await approve();
+        await tx.job.updateMany({
+          where: {
+            type: 'PRODUCT_ASSESSMENT',
+            payload: { path: ['productId'], equals: id },
+          },
+          data: {
+            status: 'RUNNING',
+            lockedBy: 'synthetic',
+            lockedAt: new Date(),
+          },
+        });
+        const queued = await jobs();
+        assert.ok(queued.some(job => job.status === 'RUNNING'));
+        assert.ok(queued.some(job => job.type === 'PRODUCT_TRANSLATION'));
+        const suggestion = await tx.productEnhancementSuggestion.create({
+          data: {
+            productId: id,
+            sourceRevision: created.revision,
+            content: {},
+          },
+        });
+        const submissions = () =>
+          tx.event.count({
+            where: { productId: id, type: 'LISTING_SUBMITTED' },
+          });
+        await write(PUT, { stock: 2 });
+        await write(PUT, {
+          priceToman: 1200,
+          title: original.name,
+          description: original.description,
+          category: original.category,
+          tags: ['سفال', 'blue', 'bowl'],
+        });
+        const visible = await tx.product.findFirstOrThrow({
+          where: { id, ...publicProductWhere },
+        });
+        assert.equal(visible.stock, 2);
+        assert.equal(visible.priceToman, 1200);
+        assert.equal(visible.revision, created.revision);
+        assert.deepEqual(await jobs(), queued);
+        assert.equal(await submissions(), 1);
+        assert.deepEqual(
+          await tx.productEnhancementSuggestion.findUnique({
+            where: { productId: id },
+          }),
+          suggestion
+        );
+
+        const other = await tx.category.create({
+          data: { slug, name: 'Synthetic category' },
+        });
+        for (const patch of [
+          { category: slug },
+          { tags: 'کاسه، bowl' },
+          { title: 'کاسه آبی' },
+          { description: 'A better fit between two handles' },
+        ]) {
+          const before = await approve();
+          await write(PUT, patch);
+          const after = await read();
+          assert.equal(after.revision, before.revision + 1);
+          assert.equal(after.eligibilityStatus, 'PENDING');
+          assert.ok(
+            (await jobs()).some(
+              job =>
+                job.type === 'PRODUCT_ASSESSMENT' &&
+                job.sourceRevision === after.revision
+            )
+          );
+        }
+        assert.equal((await read()).categoryId, other.id);
+        assert.deepEqual((await read()).tags, ['کاسه', 'bowl']);
+        await tx.product.update({
+          where,
+          data: {
+            eligibilityStatus: 'APPROVED',
+            tags: { fa: ['آبی'], en: ['blue'] },
+          },
+        });
+        await write(PUT, { tagLocale: 'en', tags: ['azure'] });
+        assert.deepEqual((await read()).tags, { fa: ['آبی'], en: ['azure'] });
+        await approve();
+        await write(PUT, { tagLocale: 'fa', tags: '' });
+        assert.deepEqual((await read()).tags, { fa: [], en: ['azure'] });
+        assert.equal((await read()).eligibilityStatus, 'PENDING');
+
+        for (const status of ['PENDING', 'REVIEW', 'REJECTED']) {
+          const before = await tx.product.update({
+            where,
+            data: { eligibilityStatus: status, eligibilityReasons: 'note' },
+          });
+          await write(PUT, { stock: before.stock + 1 });
+          const after = await read();
+          const transition = moderation.transitionListing(before, {
+            type: 'sellerSave',
+            manualOnly: false,
+          });
+          assert.equal(after.eligibilityStatus, transition.eligibilityStatus);
+          assert.equal(after.eligibilityReasons, transition.eligibilityReasons);
+          assert.equal(after.revision, before.revision + 1);
+          const types = (await jobs())
+            .filter(job => job.sourceRevision === after.revision)
+            .map(job => job.type)
+            .sort();
+          assert.deepEqual(
+            types,
+            status === 'PENDING'
+              ? ['PRODUCT_ASSESSMENT', 'PRODUCT_TRANSLATION']
+              : ['PRODUCT_TRANSLATION']
+          );
+        }
+        throw rollback;
+      },
+      { timeout: 15000 }
+    ),
+    rollback
+  );
+}
+
 async function run() {
   const prefix = 'job-' + randomUUID();
   const productId = prefix;
@@ -162,6 +396,8 @@ async function run() {
       assert.equal(later.runAfter.getTime(), future.getTime());
       await tx.job.deleteMany({ where: owned });
     });
+
+    await checkListingWrites();
 
     const bad = prefix + '-bad';
     await prisma.job.create({
