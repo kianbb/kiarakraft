@@ -11,12 +11,14 @@ import {
   DialogDescription,
   DialogClose,
 } from '@/components/ui/dialog';
+import { displayCountry } from '@/lib/country';
 import { displayDigits } from '@/lib/digits';
+import type { DeliveryAddress } from '@/lib/checkout-review';
 import type { Address } from '@/types/database';
 import { AddressForm } from './AddressForm';
 import { AddressSkeleton, Notice } from './PurchasePage';
 
-export function AddressDetails({ address }: { address: Address }) {
+export function AddressDetails({ address }: { address: DeliveryAddress }) {
   const locale = useLocale();
   const separator = locale === 'fa' ? '، ' : ', ';
   return (
@@ -33,7 +35,11 @@ export function AddressDetails({ address }: { address: Address }) {
       </span>
       <span className="block">
         {displayDigits(
-          [address.city, address.province].join(separator),
+          [
+            address.city,
+            address.province,
+            displayCountry(address.country, locale),
+          ].join(separator),
           locale
         )}{' '}
         {address.postal && <bdi dir="ltr">{address.postal}</bdi>}
@@ -47,7 +53,7 @@ export function AddressSelector({
   onSelect,
   children,
 }: {
-  selected: Address | null;
+  selected: DeliveryAddress | null;
   onSelect: (address: Address | null) => void;
   children: ReactNode;
 }) {

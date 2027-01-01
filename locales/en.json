@@ -143,8 +143,8 @@
     "orderFailed": "Failed to place order",
     "cartLoadFailed": "The cart could not be loaded. Return to your cart before placing an order.",
     "cartChanged": "These items changed. No order was placed.",
-    "reviewChanges": "Review the updated items, shipping and total. Confirm the revised order to continue.",
-    "acknowledgeRevision": "I’ve reviewed the updated items and total.",
+    "reviewChanges": "Review the items, address, delivery fee and total. Confirm the revised order to continue.",
+    "acknowledgeRevision": "I’ve reviewed the items, address, delivery fee and total.",
     "confirmRevisedOrder": "Confirm revised order",
     "paymentPreflightIssues": "Some items can't be purchased right now",
     "paymentPreflightDescription": "One or more items in your order are inactive or don't have enough stock.",
@@ -190,7 +190,11 @@
     "addressLimit": "You’ve reached the address limit. Delete an address before adding another.",
     "savingAddress": "Saving address…",
     "addressInUse": "This address is used by an existing order and can’t be deleted.",
-    "deleteFailed": "We couldn’t delete this address. Please try again."
+    "deleteFailed": "We couldn’t delete this address. Please try again.",
+    "addressChanged": "The delivery address changed. Check the updated address before confirming.",
+    "addressGone": "The previous delivery address is no longer available. Choose another address.",
+    "deliveryPriceChanged": "The delivery fee changed. Check the new total before confirming.",
+    "addressLocked": "An order uses this address. Add a new address to change the delivery details."
   },
   "order": {
     "success": "Order placed",

@@ -5,7 +5,7 @@ import { formatPrice } from '@/lib/utils';
 import { shippingLabels } from './PurchaseSummary';
 import {
   SHIPPING_METHODS,
-  SHIPPING_PRICES,
+  type SHIPPING_PRICES,
   type ShippingMethod,
 } from '@/lib/shipping';
 
@@ -21,9 +21,11 @@ export const choiceStyle =
   'flex min-h-control cursor-pointer items-start gap-3 rounded-panel border border-input p-4 hover:border-primary has-checked:border-primary has-checked:bg-muted';
 
 export function ShippingMethodSelector({
+  prices,
   selectedMethod,
   onMethodSelect,
 }: {
+  prices: typeof SHIPPING_PRICES;
   selectedMethod: ShippingMethod | null;
   onMethodSelect: (method: ShippingMethod) => void;
 }) {
@@ -47,9 +49,9 @@ export function ShippingMethodSelector({
             <span className="flex flex-wrap items-baseline justify-between gap-x-3 font-bold">
               <span>{t(shippingLabels[method])}</span>
               <span className="text-primary">
-                {SHIPPING_PRICES[method] === 0
+                {prices[method] === 0
                   ? t('free')
-                  : formatPrice(SHIPPING_PRICES[method], locale)}
+                  : formatPrice(prices[method], locale)}
               </span>
             </span>
             <span className="block text-caption text-muted-foreground">

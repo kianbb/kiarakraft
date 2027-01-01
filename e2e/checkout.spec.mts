@@ -19,6 +19,8 @@ const home = {
   province: 'Test province',
   country: 'IR',
   phone: '00000000',
+  line2: null,
+  postal: null,
   isDefault: true,
 };
 const office = {
@@ -493,6 +495,124 @@ for (const locale of locales) {
     expect(await scenario.bowlOrderTotals()).toEqual([135000 + deliveryCost]);
   });
 
+  for (const change of [
+    'addressChanged',
+    'deliveryPriceChanged',
+    'addressGone',
+  ] as const) {
+    test(`${locale} ${change} keeps the lines and requires a fresh acknowledgement`, async ({
+      scenario,
+    }) => {
+      const page = await scenario.newPage();
+      await fillSeededCart(page, scenario, locale);
+      let addresses = [home];
+      await page.route('**/api/addresses', route =>
+        route.fulfill({ json: addresses })
+      );
+      const [response] = await Promise.all([
+        page.waitForResponse(`**/api/cart?locale=${locale}`),
+        openPage(page, locale, '/checkout'),
+      ]);
+      const cartLines = await response.json();
+      expect(cartLines).toHaveLength(1);
+      const [line] = cartLines;
+      const lines = [
+        {
+          id: line.id,
+          quantity: line.quantity,
+          unitPriceToman: line.product.priceToman,
+        },
+      ];
+      const subtotal = line.quantity * line.product.priceToman;
+      const { isDefault, ...address } = home;
+      const updated =
+        change === 'addressGone'
+          ? { ...address, id: office.id, line1: office.line1 }
+          : change === 'addressChanged'
+            ? { ...address, line1: 'New destination' }
+            : address;
+      const fee = change === 'deliveryPriceChanged' ? 75000 : 50000;
+      const requests: unknown[] = [];
+      await page.route('**/api/orders?*', route => {
+        requests.push(route.request().postDataJSON());
+        if (requests.length > 1)
+          return route.fulfill({ status: 500, json: {} });
+        addresses = [{ ...updated, isDefault }];
+        return route.fulfill({
+          status: 409,
+          json: {
+            itemIds: [],
+            revisedCart: change === 'deliveryPriceChanged' ? null : cartLines,
+            ...(change === 'deliveryPriceChanged'
+              ? { shippingPriceToman: fee }
+              : { revisedAddress: change === 'addressGone' ? null : updated }),
+          },
+        });
+      });
+      const next = page.getByRole('button', { name: common.next, exact: true });
+      await next.click();
+      await page.getByText(t.standardShipping, { exact: true }).click();
+      await next.click();
+      const totals = page
+        .getByRole('region', { name: t.orderSummary })
+        .locator('dd');
+      await expect(totals.last()).toHaveText(
+        `${number.format(subtotal + 50000)} ${common.currency}`
+      );
+      await page
+        .getByRole('button', { name: t.placeOrder, exact: true })
+        .click();
+      await expect(
+        page.getByRole('alert').filter({ hasText: t[change] })
+      ).toBeFocused();
+      if (change === 'addressGone') {
+        await expect(
+          page.getByRole('radio', { name: /Synthetic office/ })
+        ).toBeChecked();
+        await next.click();
+        await next.click();
+      }
+      await expect(
+        page.getByText(updated.line1, { exact: true })
+      ).toBeVisible();
+      await expect(totals.nth(1)).toHaveText(
+        `${number.format(fee)} ${common.currency}`
+      );
+      await expect(totals.last()).toHaveText(
+        `${number.format(subtotal + fee)} ${common.currency}`
+      );
+      const confirm = page.getByRole('button', {
+        name: t.confirmRevisedOrder,
+        exact: true,
+      });
+      await expect(confirm).toBeDisabled();
+      expect(requests).toEqual([
+        {
+          reviewed: {
+            address,
+            lines,
+            shippingMethod: 'STANDARD',
+            shippingPriceToman: 50000,
+          },
+        },
+      ]);
+      await page.getByRole('checkbox', { name: t.acknowledgeRevision }).check();
+      await confirm.click();
+      await expect(
+        page.getByRole('alert').filter({ hasText: t.orderFailed })
+      ).toBeVisible();
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toEqual({
+        reviewed: {
+          address: updated,
+          lines,
+          shippingMethod: 'STANDARD',
+          shippingPriceToman: fee,
+        },
+      });
+    });
+  }
+
   test(`${locale} payment setup failure opens the created order exactly once`, async ({
     scenario,
   }) => {
@@ -524,6 +644,9 @@ for (const locale of locales) {
       name: t.placeOrder,
       exact: true,
     });
+    await expect(
+      page.getByRole('radio', { name: t.cashOnDelivery, exact: true })
+    ).toBeChecked();
     const [created] = await Promise.all([
       page.waitForResponse(
         response =>
@@ -552,9 +675,19 @@ for (const locale of locales) {
     ).toBeVisible();
     await expect(page.getByText('Raw payment failure')).toHaveCount(0);
     expect(orders).toHaveLength(1);
-    expect(orders[0]).toMatchObject({
-      paymentMethod: 'cash_on_delivery',
-      shippingMethod: 'STANDARD',
+    expect(orders[0]).toEqual({
+      reviewed: {
+        lines: [
+          {
+            id: expect.any(String),
+            quantity: 1,
+            unitPriceToman: expect.any(Number),
+          },
+        ],
+        address: expect.objectContaining({ id: expect.any(String) }),
+        shippingMethod: 'STANDARD',
+        shippingPriceToman: 50000,
+      },
     });
   });
 }

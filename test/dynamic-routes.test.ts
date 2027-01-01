@@ -673,6 +673,11 @@ async function run() {
   signedIn = true;
 
   let mutations = 0;
+  let orderCount = 0;
+  let resets = 0;
+  const locked = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<void>();
+  let waitForOrder = false;
   const addressRoute = loadRoute<{ PUT: Handler; DELETE: Handler }>(
     'app/api/addresses/[id]/route.ts',
     {
@@ -683,6 +688,30 @@ async function run() {
       zod: { z },
       '@/lib/db': {
         prisma: {
+          async $transaction(run: (tx: unknown) => Promise<unknown>) {
+            return run(this);
+          },
+          async $queryRaw(sql: TemplateStringsArray, ...values: string[]) {
+            if (sql.join('').includes('FROM "User"')) {
+              assert.match(sql.join(''), /FOR NO KEY UPDATE/);
+              assert.deepEqual(values, ['buyer']);
+              return [{ id: buyer.id }];
+            }
+            assert.match(
+              sql.join(''),
+              /FROM "Address".*"userId".*\s+FOR UPDATE/
+            );
+            assert.equal(values[1], buyer.id);
+            assert.ok(
+              values[0],
+              'Ownership checks must retain the promised route ID'
+            );
+            if (waitForOrder) {
+              locked.resolve();
+              await committed.promise;
+            }
+            return values[0] === address.id ? [address] : [];
+          },
           address: {
             findFirst: async ({
               where,
@@ -695,6 +724,9 @@ async function run() {
                 'Ownership checks must retain the promised route ID'
               );
               return where.id === 'owned-address' ? { id: where.id } : null;
+            },
+            updateMany: async () => {
+              resets++;
             },
             update: async ({ where }: { where: { id: string } }) => {
               assert.equal(where.id, 'owned-address');
@@ -709,7 +741,7 @@ async function run() {
           order: {
             count: async ({ where }: { where: { addressId: string } }) => {
               assert.equal(where.addressId, 'owned-address');
-              return 0;
+              return orderCount;
             },
           },
         },
@@ -743,6 +775,38 @@ async function run() {
     }
   }
   assert.equal(mutations, 2, 'Other-account addresses must never be mutated');
+  const edit = (data: object) =>
+    addressRoute.PUT(
+      new NextRequest('http://127.0.0.1/api/addresses/' + address.id, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+      { params: Promise.resolve({ id: address.id }) }
+    );
+  // A waiting PUT must check order usage after acquiring its lock.
+  waitForOrder = true;
+  const pending = edit({ ...address, line1: 'Racing edit', isDefault: true });
+  await Promise.race([
+    locked.promise,
+    pending.then(() => assert.fail('PUT did not wait for the lock')),
+  ]);
+  orderCount = 1;
+  committed.resolve();
+  assert.equal((await pending).status, 409);
+  waitForOrder = false;
+  const refused = await edit({
+    ...address,
+    postal: 'Changed',
+    isDefault: true,
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(typeof (await refused.json()).error, 'string');
+  assert.equal(mutations, 2);
+  assert.equal(resets, 0);
+  assert.equal((await edit({ isDefault: true })).status, 200);
+  assert.equal((await edit({ ...address, isDefault: false })).status, 200);
+  assert.equal(resets, 1);
+  assert.equal(mutations, 4);
   console.log(
     '✓ Promised order/address parameters retain ownership and safe projection'
   );

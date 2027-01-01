@@ -68,19 +68,17 @@ export const POST = withCSRF(async function (request: NextRequest) {
       );
     }
 
-    // If this is being set as default, unset other defaults
-    if (validatedData.isDefault) {
-      await prisma.address.updateMany({
-        where: { userId: session.user.id, isDefault: true },
-        data: { isDefault: false },
-      });
-    }
-
-    const address = await prisma.address.create({
-      data: {
-        ...validatedData,
-        userId: session.user.id,
-      },
+    const userId = session.user.id;
+    const address = await prisma.$transaction(async tx => {
+      if (validatedData.isDefault) {
+        // Match PUT's lock order before resetting any existing defaults.
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR NO KEY UPDATE`;
+        await tx.address.updateMany({
+          where: { userId, isDefault: true },
+          data: { isDefault: false },
+        });
+      }
+      return tx.address.create({ data: { ...validatedData, userId } });
     });
 
     return NextResponse.json(address, { status: 201 });
