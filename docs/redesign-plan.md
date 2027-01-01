@@ -135,6 +135,24 @@ Claude does not approve these. They go to Kian:
 
 The safety rules in `AGENTS.md` stay: no production credentials in development workers, no historical reset or seed scripts, no printing secrets, synthetic data for tests. Never weaken a check to get a green build.
 
+### Workflow review (1 January 2027)
+
+Second regular review, after eight more merged PRs (#365, #369 and #371 to #376).
+
+What works: pages of 15 to 20 files pass in one or two review rounds, the checks on GitHub take about four minutes, and most PRs merged 8 to 15 minutes after opening. Four finished pages or page parts reached `main` in one evening. What does not:
+
+- The most useful faults were found by using the page like a shopper, not by tests: text-only pages in Safari, and a cart that stopped loading because everyone behind one internet address shares one request limit.
+- The checkout brief forbade server changes. That hid a money fault: the order could differ from the quantities and prices the buyer had just reviewed. The review found it, not the brief.
+- One PR failed on GitHub because the browser suite had not been run again after a last layout change.
+- A test measured a stand-in ("the button moved to the next line") instead of the real goal ("the price is readable"), and broke when the layout improved.
+
+Changes:
+
+- **Walk through it.** Before opening a PR for a page, Claude goes through the whole journey with sample products, signed in, in both languages, and with 32 px text.
+- **Money and account briefs start with what must always be true,** for example "the buyer is charged exactly what the page showed". Codex stops and reports when a limit in the brief prevents that.
+- **Run the browser suite after the last change,** not only after the first version.
+- **Tests check the goal,** and a new check is shown to fail on the old fault.
+
 ### Status
 
 - `STATUS.md` at the repo root, at most one page: current phase, done, in progress, blocked, next.
