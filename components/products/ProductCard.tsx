@@ -12,6 +12,7 @@ import { ProductRating } from '@/components/products/ProductRating';
 import { Price } from '@/components/ui/price';
 import { VerifiedBadge } from '@/components/ui/verified-badge';
 import { WishlistButton } from '@/components/wishlist/WishlistButton';
+import { cartLoginHref } from '@/lib/cart-login';
 import { cn } from '@/lib/utils';
 import type { ProductRatingSummary } from '@/lib/product-ratings';
 
@@ -55,7 +56,7 @@ export const ProductCard = React.memo(function ProductCard({
   const _locale = useLocale();
   const _t = useTranslations('common');
   const _tProduct = useTranslations('product');
-  const { data: session } = useSession();
+  const { status } = useSession();
   const router = useRouter();
   const locale = propLocale || (isHydrated ? _locale : 'en');
   const t = isHydrated ? _t : (((k: string) => k) as (k: string) => string);
@@ -78,8 +79,9 @@ export const ProductCard = React.memo(function ProductCard({
   // Removed old favorites logic - now using WishlistButton component
 
   const handleAddToCart = async () => {
-    if (!session) {
-      router.push(`/${locale}/auth/login`);
+    if (status === 'loading') return;
+    if (status === 'unauthenticated') {
+      router.push(cartLoginHref(propLocale || _locale, product.slug));
       return;
     }
 
@@ -271,7 +273,7 @@ export const ProductCard = React.memo(function ProductCard({
           <Button
             size="sm"
             onClick={handleAddToCart}
-            disabled={isOutOfStock || addingToCart}
+            disabled={status === 'loading' || isOutOfStock || addingToCart}
             className="relative z-10 min-w-[40px]"
             aria-label={`Add ${product.title} to cart`}
           >

@@ -2,29 +2,33 @@
 
 import { useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { cartLoginHref } from '@/lib/cart-login';
 import { QuantitySelector } from './QuantitySelector';
 import { ShoppingCart } from 'lucide-react';
 
 interface AddToCartButtonProps {
   product: {
     id: string;
+    slug: string;
     stock: number;
   };
 }
 
 export function AddToCartButton({ product }: AddToCartButtonProps) {
-  const { data: session } = useSession();
+  const { status } = useSession();
+  const locale = useLocale();
   const t = useTranslations('product');
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
   const [addingToCart, setAddingToCart] = useState(false);
 
   const handleAddToCart = async () => {
-    if (!session) {
-      router.push('/auth/login');
+    if (status === 'loading') return;
+    if (status === 'unauthenticated') {
+      router.push(cartLoginHref(locale, product.slug));
       return;
     }
 
@@ -87,7 +91,7 @@ export function AddToCartButton({ product }: AddToCartButtonProps) {
 
       <Button
         onClick={handleAddToCart}
-        disabled={addingToCart || product.stock === 0}
+        disabled={status === 'loading' || addingToCart || product.stock === 0}
         className="w-full"
         size="lg"
       >
