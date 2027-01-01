@@ -1,5 +1,6 @@
 import { requireAIResult, triageListing } from './ai/gateway';
 import { validateImageUrl } from './security-utils';
+import type { ProductFacts } from './product-fields';
 
 type EligibilityResult = {
   status: 'APPROVED' | 'REJECTED';
@@ -15,6 +16,7 @@ export async function assessProductWithAI(input: {
   categorySlug?: string;
   categoryName?: string;
   tags?: string[];
+  facts?: ProductFacts;
   price?: number;
   userId: string;
   signal?: AbortSignal;

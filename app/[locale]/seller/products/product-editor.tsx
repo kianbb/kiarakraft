@@ -2,7 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import { ArrowLeft } from 'lucide-react';
 import { SameUser } from '@/components/SameUser';
 import { purchasePage } from '@/components/checkout/PurchaseSummary';
-import { hasTagSeparator } from '@/lib/product-fields';
+import { hasTagSeparator, productFacts } from '@/lib/product-fields';
 import { listingTags } from '@/lib/product-input';
 import { displayDigits } from '@/lib/digits';
 import { textLink } from '../list';
@@ -31,6 +31,7 @@ export async function ProductEditor({
               id: true,
               title: true,
               description: true,
+              attributes: { select: { key: true, value: true } },
               tags: true,
               category: { select: { slug: true } },
               priceToman: true,
@@ -91,6 +92,7 @@ export async function ProductEditor({
               }))}
               images={product?.images ?? []}
               initial={{
+                ...productFacts(product?.attributes ?? []),
                 title: product?.title ?? '',
                 description: product?.description ?? '',
                 category: product?.category?.slug ?? '',

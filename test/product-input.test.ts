@@ -81,6 +81,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     priceToman: 120000,
     stock: 3,
     images: [],
+    attributes: [{ key: 'MATERIAL', value: 'Clay' }],
   };
   const prisma = {
     async $transaction(operation: (tx: unknown) => Promise<unknown>) {
@@ -102,6 +103,14 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     wishlistItem: { deleteMany: async () => state.operations.push('wishlist') },
     review: { deleteMany: async () => state.operations.push('reviews') },
     productEnhancementSuggestion: { deleteMany: async () => ({ count: 0 }) },
+    productAttribute: {
+      findMany: async () => {
+        state.operations.push('facts');
+        return product.attributes;
+      },
+      upsert: async () => state.operations.push('upsert'),
+      delete: async () => state.operations.push('remove'),
+    },
     productTranslation: {
       findUnique: async () => ({ id: 'existing-english-copy' }),
       deleteMany: async ({ where }: { where: { locale?: string } }) => {
@@ -392,6 +401,7 @@ async function checkSellerForms() {
             initial: {
               title: 'Bowl',
               description: 'A handmade bowl',
+              material: id ? 'گل رس' : undefined,
               category: 'ceramics',
               price: '۱٬۲۰۰٬۰۰۰',
               stock: '۳',
@@ -404,6 +414,11 @@ async function checkSellerForms() {
         html.includes(locale === 'fa' ? '۱٬۲۰۰٬۰۰۰ تومان' : '1,200,000 TMN')
       );
       assert.equal(html.includes(messages.seller.approvedChanges), !!id);
+      assert.ok(html.includes(messages.productFacts.heading));
+      assert.ok(html.includes(messages.seller.factsOptional));
+      assert.ok(html.includes(messages.seller.factExamples.dimensions));
+      assert.match(html, /<textarea[^>]*id="care"/);
+      assert.equal(html.includes('value="گل رس"'), !!id);
       assert.doesNotMatch(html, /type="number"/);
       assert.match(html, /<form[^>]*method="post"/i);
       assert.doesNotMatch(
@@ -429,6 +444,52 @@ async function checkSellerForms() {
 
 async function run() {
   await checkSellerForms();
+  for (const facts of [
+    { origin: 'unknown' },
+    { material: 'a'.repeat(161) },
+    { care: 'a'.repeat(401) },
+    { dimensions: 'https://example.invalid' },
+    { technique: '<script>bad()</script>' },
+    { dimensions: '20\n30 cm' },
+    { region: 1 },
+    null,
+  ]) {
+    await rejected('create', { ...createBody, facts });
+    await rejected('update', { facts });
+  }
+  const facts = {
+    material: 'a'.repeat(160),
+    care: 'ب'.repeat(200) + '\n' + 'ب'.repeat(199),
+  };
+  assert.deepEqual(
+    createProductSchema.parse({ ...createBody, facts }).facts,
+    facts
+  );
+  assert.deepEqual(updateProductSchema.parse({ facts }).facts, facts);
+  const unchanged = harness('update');
+  assert.equal(
+    (await unchanged.invoke({ facts: { material: ' Clay ', care: ' ' } }))
+      .status,
+    200
+  );
+  assert.deepEqual(unchanged.state.operations, ['lock', 'facts']);
+  assert.equal(unchanged.state.jobs, 0);
+  assert.equal(unchanged.state.writes[0].revision, undefined);
+  const changed = harness('update');
+  assert.equal(
+    (await changed.invoke({ facts: { material: '', care: 'Wash by hand' } }))
+      .status,
+    200
+  );
+  assert.deepEqual(changed.state.operations, [
+    'lock',
+    'facts',
+    'remove',
+    'upsert',
+  ]);
+  assert.equal(changed.state.writes[0].eligibilityStatus, 'PENDING');
+  assert.equal(changed.state.jobs, 1);
+  assert.equal(changed.state.invalidations, 0);
   await rejected(
     'create',
     { ...createBody, expectedUserId: 'another-user' },

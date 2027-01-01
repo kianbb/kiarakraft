@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { renderToStaticMarkup } from 'react-dom/server';
+import en from '../locales/en.json';
+import fa from '../locales/fa.json';
 import { NextRequest } from 'next/server';
 import { loadRoute } from './helpers/load-route';
 import * as persianText from '../lib/persian-text';
@@ -31,6 +34,7 @@ const fixture = {
   ratingAvg: 0,
   ratingCount: 0,
   tags: [],
+  attributes: [{ key: 'MATERIAL', value: 'گل رس' }],
   createdAt: new Date(0),
   updatedAt: new Date(0),
   seller: {
@@ -115,6 +119,13 @@ async function checkSavedTranslations() {
     },
     '@/lib/db': {
       db: {
+        $transaction(
+          read: (tx: unknown) => unknown,
+          options: { isolationLevel: string }
+        ) {
+          assert.equal(options.isolationLevel, 'RepeatableRead');
+          return read(this);
+        },
         product: {
           findFirst: ({ select }: { select: typeof publicProductSelect }) =>
             project(
@@ -177,6 +188,7 @@ async function checkSavedTranslations() {
     '@/components/ui/badge': {},
     '@/components/ui/verified-badge': {},
     '@/components/products/ProductGallery': {},
+    '@/components/products/ProductFacts': {},
     '@/components/products/ProductCard': {},
     '@/components/products/ProductRating': {},
     '@/components/products/RatingStars': {},
@@ -226,7 +238,42 @@ async function checkSavedTranslations() {
   assert.equal(calls, 0, 'No translation during page or metadata rendering');
 }
 
+async function checkProductFacts() {
+  for (const [locale, { productFacts: labels }] of Object.entries({ fa, en })) {
+    const { ProductFacts } = loadRoute<
+      typeof import('../components/products/ProductFacts')
+    >('components/products/ProductFacts.tsx', {
+      'react/jsx-runtime': await import('react/jsx-runtime'),
+      'next-intl/server': {
+        getTranslations: () => (key: keyof typeof labels) => labels[key],
+      },
+      '@/lib/persian-text': persianText,
+      '@/lib/product-fields': await import('../lib/product-fields'),
+    });
+    assert.equal(await ProductFacts({ locale, attributes: [] }), null);
+    const html = renderToStaticMarkup(
+      await ProductFacts({
+        locale,
+        attributes: [
+          { key: 'CARE', value: 'Hand wash' },
+          { key: 'MATERIAL', value: 'گل رس' },
+        ],
+      })
+    );
+    assert.ok(html.includes(labels.heading));
+    assert.ok(html.includes('<dl'));
+    assert.deepEqual(
+      [...html.matchAll(/<dt[^>]*>(.*?)<\/dt>/g)].map(match => match[1]),
+      [labels.material, labels.care]
+    );
+    assert.match(html, /<dd[^>]*dir="auto"[^>]*>گل رس<\/dd>/);
+    if (locale === 'en') assert.match(html, /lang="fa">گل رس/);
+    else assert.match(html, /lang="en">Hand wash/);
+  }
+}
+
 async function run() {
+  await checkProductFacts();
   await checkSavedTranslations();
   const dto = toPublicProduct(fixture, 'en');
   assert.equal(dto.title, 'Pottery');

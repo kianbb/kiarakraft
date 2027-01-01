@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { mainlyPersian } from '../persian-text';
+import { productFactsSchema } from '../product-input';
 import { validateImageUrl } from '../security-utils';
 
 const actor = z.string().regex(/^(?!service:)[A-Za-z0-9:_-]{1,200}$/);
@@ -47,6 +48,7 @@ export const triageInput = z.strictObject({
   userId: actor,
   title: text.max(200),
   description: text.max(5000),
+  facts: productFactsSchema.optional(),
   categorySlug: z.string().max(80).optional(),
   categoryName: z.string().max(200).optional(),
   tags: z.array(z.string().max(80)).max(40).optional(),

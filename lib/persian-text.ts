@@ -14,6 +14,15 @@ export function contentLang(value: string, locale: string) {
   return lang === locale ? undefined : lang;
 }
 
+// A short Persian fact can hold more Latin than Persian letters, such as
+// "عرض 20 cm / 8 in". Any Persian word keeps it Persian.
+export function factLang(value: string, locale: string) {
+  return contentLang(
+    value.match(/\p{Script=Arabic}+/gu)?.join('') ?? value,
+    locale
+  );
+}
+
 // English pages show the Latin shop handle when the maker's name is Persian.
 export function makerName(
   seller: { displayName: string; handle: string | null },
