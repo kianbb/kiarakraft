@@ -46,6 +46,15 @@ for (const locale of locales) {
             .getByText(locale === 'fa' ? '۱' : '1', { exact: true })
         ).toBeVisible();
       }
+      if (name === 'product') {
+        // Loading enables this button and fades its colour. Let that start first.
+        await expect(
+          page
+            .getByRole('main')
+            .getByRole('button', { name: t.product.addToCart })
+            .first()
+        ).toBeEnabled();
+      }
       if (name === 'checkout') {
         await expect(
           page.getByText('Synthetic address; not deliverable')
