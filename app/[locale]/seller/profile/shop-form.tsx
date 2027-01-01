@@ -201,6 +201,8 @@ export function ShopForm({
       value: values[key],
       required: ['name', 'shopName', 'displayName', 'handle'].includes(key),
       disabled: saving,
+      // The address field appears only when asked for.
+      autoFocus: key === 'handle',
       dir: ['phone', 'website', 'handle'].includes(key) ? 'ltr' : 'auto',
       'aria-invalid': !!errors[key],
       'aria-describedby':
@@ -317,9 +319,6 @@ export function ShopForm({
                 setOriginalHandle(null);
               } else {
                 setOriginalHandle(stored.handle);
-                requestAnimationFrame(() =>
-                  document.getElementById('handle')?.focus()
-                );
               }
             }}
           >
