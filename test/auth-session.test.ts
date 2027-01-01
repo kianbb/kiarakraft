@@ -1,3 +1,4 @@
+import { loadRoute } from './helpers/load-route';
 import assert from 'node:assert/strict';
 import NextAuth, { AuthError } from 'next-auth';
 import { NextRequest } from 'next/server';
@@ -8,7 +9,58 @@ import {
   type VerifiedSessionUser,
 } from '../lib/auth-config';
 
+async function checkEmailCase() {
+  const lower = 'maker@example.invalid';
+  const legacy = 'Maker@example.invalid';
+  type Authorize = (input: {
+    email: string;
+    password: string;
+  }) => Promise<{ email: string } | null>;
+  const { auth: authorize } = loadRoute<{ auth: Authorize }>('lib/auth.ts', {
+    'next-auth': ({
+      providers,
+    }: {
+      providers: { authorize: Authorize }[];
+    }) => ({ auth: providers[0].authorize }),
+    'next-auth/providers/credentials': (config: unknown) => config,
+    '@/lib/auth-config': { authConfig, createVerifiedJwtCallback },
+    '@/lib/auth-security': {
+      validateEmail: (email: string) => email === email.trim(),
+      checkLoginRateLimit: async () => ({ allowed: true }),
+      recordLoginAttempt: async () => {},
+    },
+    '@/lib/db': {
+      prisma: {
+        user: {
+          findUnique: async ({
+            where: { email },
+          }: {
+            where: { email: string };
+          }) =>
+            [lower, legacy].includes(email)
+              ? { id: email, email, password: email === legacy ? 'old' : 'new' }
+              : null,
+        },
+      },
+    },
+    bcryptjs: {
+      compare: async (value: string, stored: string) => value === stored,
+    },
+  });
+  assert.equal(
+    (await authorize({ email: '  MAKER@example.invalid ', password: 'new' }))
+      ?.email,
+    lower
+  );
+  assert.equal(
+    (await authorize({ email: legacy, password: 'old' }))?.email,
+    legacy
+  );
+  assert.equal(await authorize({ email: legacy, password: 'new' }), null);
+}
+
 async function run() {
+  await checkEmailCase();
   // Exercise the installed Auth.js request/renewal path, without Prisma,
   // provider requests, or any application/hosted credentials.
   const secret = 'synthetic-session-regression-secret-only';

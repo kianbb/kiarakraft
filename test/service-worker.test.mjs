@@ -168,3 +168,12 @@ test('offline navigation gets the public offline shell, never a cached signed-in
     'public asset'
   );
 });
+
+test('worker registration leaves open forms alone', () => {
+  const component = readFileSync(
+    new URL('../components/ServiceWorkerRegistration.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(component, /serviceWorker\.register\(['"]\/sw\.js['"]/);
+  assert.doesNotMatch(component, /\b(?:reload|confirm|controllerchange)\b/);
+});

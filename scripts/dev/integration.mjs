@@ -31,6 +31,7 @@ try {
     'checkout',
     'fulfillment',
     'password-reset',
+    'registration',
     'auth-rate-window',
     'rate-limit',
     'ai-budget',

@@ -30,6 +30,16 @@ export async function checkLayout(
   selector = 'main'
 ) {
   await checkWidths(page, isMobile, selector);
+  // A button that has just been enabled fades in. Measure its final colours.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        animation =>
+          animation.playState !== 'running' ||
+          animation.effect?.getComputedTiming().endTime === Infinity
+      )
+  );
   const { violations } = await new AxeBuilder({ page })
     .include(selector)
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

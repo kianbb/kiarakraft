@@ -75,3 +75,11 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 - `lib/actions/upload.ts` is no longer used by any page. Remove it together with the test that loads it.
 - Checkout and cart send a signed-in buyer to the login page when the session check fails because the connection dropped. Confirm first, as `SameUser` does.
+
+## Accounts
+
+- Before launch: the forgotten-password answer waits for the email to be sent, so it is slower when an account exists. Send the email from the job queue and answer at once.
+- Before launch: check the hosted data for accounts whose addresses differ only in letter case. They share one sign-in limit, and a successful sign-in to one clears the count of the other.
+- After a lost answer, a reload or language change forgets that a password reset or a registration may have worked, and shows the ordinary message.
+- A buyer cannot turn their account into a shop; they need a second account with another email. Owner to decide whether that should change.
+- The email templates spell the brand کیارا کرافت; the site spells it کیارا کرفت.

@@ -178,6 +178,25 @@ export default async function LocaleLayout({
       className={`${inter.variable} ${vazirmatn.variable}`}
     >
       <head>
+        {/* The reset page reads the email link on the server. Strip the token
+            before analytics and the language switcher read the browser URL. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              if (['/fa/reset-password', '/en/reset-password'].includes(location.pathname.replace(/[/]$/, '')) && location.search) {
+                const params = new URLSearchParams(location.search);
+                history.replaceState(history.state, '', location.pathname);
+                if (params.has('token')) {
+                  const tokens = params.getAll('token');
+                  try {
+                    sessionStorage.removeItem('kk.resetToken');
+                    if (tokens.length === 1 && tokens[0] && tokens[0].length <= 80)
+                      sessionStorage.setItem('kk.resetToken', tokens[0]);
+                  } catch {}
+                }
+              }`,
+          }}
+        />
         {!staging && (
           <>
             <link
