@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import type { RateLimit } from '@prisma/client';
 import type { Client } from 'pg';
 
-export function cartRateIdentifiers(ip = '127.0.0.1') {
-  // Both GET and POST use the IP and pathname, without a method or user ID.
-  return [...new Set(['127.0.0.1', ip])].map(
-    address => `ip:${address}:/api/cart`
-  );
+export function cartRateIdentifiers(ip = '127.0.0.1', userIds: string[] = []) {
+  return [
+    ...[...new Set(['127.0.0.1', ip])].map(
+      address => `ip:${address}:/api/cart`
+    ),
+    ...userIds.flatMap(id => [
+      `user:${id}:/api/cart:read`,
+      `user:${id}:/api/cart:change`,
+    ]),
+  ];
 }
 
 export async function readRateLimits(db: Client, identifiers: string[]) {

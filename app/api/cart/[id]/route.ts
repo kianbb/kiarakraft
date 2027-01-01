@@ -6,8 +6,12 @@ import { prisma } from '@/lib/prisma';
 import { lockListingSnapshot } from '@/lib/orderStock';
 import { cartItemSelect, cartLine } from '@/lib/cart';
 import { validateCSRF } from '@/lib/csrf';
+import { cartChangeRateLimit, withRateLimit } from '@/lib/rateLimit';
 
-export async function PUT(
+export const PUT = withRateLimit(cartChangeRateLimit, updateCartItem);
+export const DELETE = withRateLimit(cartChangeRateLimit, removeCartItem);
+
+async function updateCartItem(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -104,7 +108,7 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
+async function removeCartItem(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

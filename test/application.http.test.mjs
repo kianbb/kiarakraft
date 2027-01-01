@@ -30,7 +30,12 @@ const orderFixture = {
 const clientIP = `127.${parseInt(nonce.slice(0, 2), 16)}.${parseInt(nonce.slice(2, 4), 16)}.${parseInt(nonce.slice(4, 6), 16)}`;
 const loginRateIdentifier = `ip_attempts:${clientIP}`;
 const paymentCallback = '/api/payments/callback';
-const paymentRateIdentifier = `ip:${clientIP}:${paymentCallback}`;
+// Signed-in requests count per user, others per address.
+const paymentRateIdentifiers = [
+  `ip:${clientIP}`,
+  `user:${fixture.buyer}`,
+  `user:${fixture.seller}`,
+].map(owner => `${owner}:${paymentCallback}`);
 const profileRateIdentifier = `user:${fixture.seller}:/api/seller/profile`;
 const privateKeys = [
   'password',
@@ -146,11 +151,11 @@ async function run() {
   let modified = false;
   try {
     await verifyIdentity(client, env.KK_DATABASE_KIND);
-    const previousPaymentRate = await client.query(
-      'SELECT id FROM "RateLimit" WHERE identifier=$1',
-      [paymentRateIdentifier]
+    // An earlier run or manual check may have left counters for these users.
+    await client.query(
+      'DELETE FROM "RateLimit" WHERE identifier = ANY($1::text[])',
+      [paymentRateIdentifiers]
     );
-    assert.equal(previousPaymentRate.rowCount, 0);
     const users = (
       await client.query(
         'SELECT id, email, role FROM "User" WHERE id = ANY($1::text[]) ORDER BY id',
@@ -712,9 +717,10 @@ async function run() {
           await client.query('DELETE FROM "RateLimit" WHERE identifier=$1', [
             loginRateIdentifier,
           ]);
-          await client.query('DELETE FROM "RateLimit" WHERE identifier=$1', [
-            paymentRateIdentifier,
-          ]);
+          await client.query(
+            'DELETE FROM "RateLimit" WHERE identifier = ANY($1::text[])',
+            [paymentRateIdentifiers]
+          );
           await client.query('DELETE FROM "RateLimit" WHERE identifier=$1', [
             profileRateIdentifier,
           ]);
@@ -755,8 +761,8 @@ async function run() {
           )
         ).rows;
         const callbackRate = await client.query(
-          'SELECT id FROM "RateLimit" WHERE identifier=$1',
-          [paymentRateIdentifier]
+          'SELECT id FROM "RateLimit" WHERE identifier = ANY($1::text[])',
+          [paymentRateIdentifiers]
         );
         assert.equal(callbackRate.rowCount, 0);
         assert.ok(

@@ -52,16 +52,66 @@ function SearchQuerySync({
   });
 }
 
+// Mount only for a signed-in user, keyed by ID so an account switch resets the count.
+function CartBadge() {
+  const pathname = usePathname();
+  const format = useFormatter();
+  const [cartCount, setCartCount] = useState(0);
+
+  // Cart mutations outside the header notify it through cart:updated.
+  useEffect(() => {
+    let request: AbortController | undefined;
+    const refresh = async () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const res = await fetch('/api/cart', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const items = await res.json();
+        if (
+          !controller.signal.aborted &&
+          Array.isArray(items) &&
+          items.every(
+            item => Number.isSafeInteger(item?.quantity) && item.quantity > 0
+          )
+        ) {
+          setCartCount(items.reduce((sum, item) => sum + item.quantity, 0));
+        }
+      } catch {
+        // Keep the last known count on network errors or invalid responses.
+      }
+    };
+
+    void refresh();
+    window.addEventListener('cart:updated', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      request?.abort();
+      window.removeEventListener('cart:updated', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [pathname]);
+
+  if (!cartCount) return null;
+  return (
+    <span className="absolute start-0 top-0 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-xs leading-none font-bold text-foreground">
+      {format.number(cartCount)}
+    </span>
+  );
+}
+
 export default function Navbar() {
   const { data: session } = useSession();
   const pathname = usePathname();
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations('navigation');
-  const format = useFormatter();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [cartCount, setCartCount] = useState(0);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const userMenuTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -83,41 +133,6 @@ export default function Navbar() {
     }
     lastSearchLocation.current = location;
   }, []);
-
-  // Cart mutations outside the header notify it through cart:updated.
-  useEffect(() => {
-    let request: AbortController | undefined;
-    const refresh = async () => {
-      request?.abort();
-      const controller = new AbortController();
-      request = controller;
-      try {
-        const res = await fetch('/api/cart', {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        const items: Array<{ quantity: number }> = res.ok
-          ? await res.json()
-          : [];
-        if (!controller.signal.aborted) {
-          setCartCount(
-            items.reduce((sum, item) => sum + (item.quantity || 0), 0)
-          );
-        }
-      } catch {
-        if (!controller.signal.aborted) setCartCount(0);
-      }
-    };
-
-    void refresh();
-    window.addEventListener('cart:updated', refresh);
-    window.addEventListener('focus', refresh);
-    return () => {
-      request?.abort();
-      window.removeEventListener('cart:updated', refresh);
-      window.removeEventListener('focus', refresh);
-    };
-  }, [session, pathname]);
 
   const home = `/${locale}`;
   const explore = `${home}/explore`;
@@ -278,11 +293,7 @@ export default function Navbar() {
             >
               <span className="sr-only">{t('cart')}</span>
               <ShoppingCart className="size-6" aria-hidden="true" />
-              {cartCount > 0 && (
-                <span className="absolute start-0 top-0 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-xs leading-none font-bold text-foreground">
-                  {format.number(cartCount)}
-                </span>
-              )}
+              {session?.user?.id && <CartBadge key={session.user.id} />}
             </Link>
           </Button>
 

@@ -7,11 +7,15 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { cartItemSelect, cartLine } from '@/lib/cart';
 import { withCSRF } from '@/lib/csrf';
-import { withRateLimit, cartRateLimit } from '@/lib/rateLimit';
+import {
+  withRateLimit,
+  cartReadRateLimit,
+  cartChangeRateLimit,
+} from '@/lib/rateLimit';
 import * as Sentry from '@sentry/nextjs';
 
 export const GET = withRateLimit(
-  cartRateLimit,
+  cartReadRateLimit,
   async function GET(request: NextRequest) {
     try {
       const session = await auth();
@@ -68,7 +72,7 @@ export const GET = withRateLimit(
 );
 
 export const POST = withRateLimit(
-  cartRateLimit,
+  cartChangeRateLimit,
   withCSRF(async function (request: NextRequest) {
     try {
       const session = await auth();

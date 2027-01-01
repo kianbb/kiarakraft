@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import type { NextRequest } from 'next/server';
+import { loadRoute } from './helpers/load-route';
 
 type RateLimitModule = typeof import('../lib/rateLimit');
 type Entry = { identifier: string; count: number; resetTime: Date };
@@ -16,6 +17,7 @@ function harness() {
   const state = {
     now: Date.UTC(2026, 10, 9),
     auth: 'user' as 'user' | 'anonymous' | 'error',
+    userId: privateSentinel,
     databaseError: false,
     cleanupError: false,
     authCalls: 0,
@@ -89,7 +91,7 @@ function harness() {
       async auth() {
         state.authCalls++;
         if (state.auth === 'error') throw new Error(privateSentinel);
-        return state.auth === 'user' ? { user: { id: privateSentinel } } : null;
+        return state.auth === 'user' ? { user: { id: state.userId } } : null;
       },
     },
   };
@@ -158,7 +160,129 @@ function harness() {
   };
 }
 
+function shopperRequest(path: string, method = 'GET', ip = '192.0.2.1') {
+  return new Request(`http://127.0.0.1${path}`, {
+    method,
+    headers: { 'x-forwarded-for': ip },
+  }) as NextRequest;
+}
+
+async function checkShopperLimits() {
+  const h = harness();
+  const {
+    cartReadRateLimit,
+    cartChangeRateLimit,
+    orderRateLimit,
+    paymentRateLimit,
+  } = h.rateLimitModule;
+  for (const [limit, path, method, max, minutes, anonymousMax] of [
+    [cartReadRateLimit, '/api/cart', 'GET', 120, 1, 30],
+    [cartChangeRateLimit, '/api/cart', 'POST', 60, 1, 30],
+    [orderRateLimit, '/api/orders', 'POST', 10, 5, 10],
+    [paymentRateLimit, '/api/payments/create', 'POST', 5, 15, 5],
+    [paymentRateLimit, '/api/payments/callback', 'GET', 5, 15, 5],
+  ] as const) {
+    const shared = shopperRequest(path, method);
+    const moved = shopperRequest(path, method, '192.0.2.2');
+    h.state.userId = privateSentinel;
+    h.state.auth = 'user';
+    for (let count = 1; count <= max; count++) {
+      const result = await limit(shared);
+      assert.equal(result.allowed, true);
+      assert.equal(result.remainingRequests, max - count);
+      assert.equal(result.resetTime, h.state.now + minutes * 60_000);
+    }
+    assert.equal((await limit(shared)).allowed, false);
+    assert.equal((await limit(moved)).allowed, false);
+    h.state.userId = 'second-buyer';
+    assert.equal((await limit(shared)).remainingRequests, max - 1);
+
+    h.state.auth = 'anonymous';
+    for (let count = 1; count <= anonymousMax; count++) {
+      assert.equal(
+        (await limit(shared)).remainingRequests,
+        anonymousMax - count
+      );
+    }
+    assert.equal((await limit(shared)).allowed, false);
+    assert.equal((await limit(moved)).remainingRequests, anonymousMax - 1);
+    h.state.now += minutes * 60_000 + 1;
+    h.state.userId = privateSentinel;
+    h.state.auth = 'user';
+    assert.equal((await limit(shared)).remainingRequests, max - 1);
+  }
+  h.state.auth = 'user';
+  const before = h.state.authCalls;
+  await h.rateLimitModule.searchSuggestionsRateLimit(h.request);
+  assert.equal(h.state.authCalls, before, 'Search remains IP-only');
+  h.assertPrivateLogs();
+}
+
+async function checkCartRoutes() {
+  const h = harness();
+  // Reject mutations at CSRF so no handler can reach the application database.
+  const forbidden = () => Response.json({}, { status: 403 });
+  const dependencies = {
+    '@/lib/rateLimit': h.rateLimitModule,
+    '@/lib/csrf': { validateCSRF: () => false, withCSRF: () => forbidden },
+    'next/server': { NextResponse: Response },
+    '@/lib/auth': { auth: async () => null },
+    '@/lib/cart': {},
+    '@/lib/json-input': {},
+    '@/lib/listing-title': {},
+    '@/lib/log': {},
+    '@/lib/orderStock': {},
+    '@/lib/prisma': {},
+    '@sentry/nextjs': {},
+  };
+  const { GET, POST } = loadRoute<typeof import('../app/api/cart/route')>(
+    'app/api/cart/route.ts',
+    dependencies
+  );
+  const { PUT, DELETE } = loadRoute<
+    typeof import('../app/api/cart/[id]/route')
+  >('app/api/cart/[id]/route.ts', dependencies);
+  const change = (method: 'PUT' | 'DELETE', id: string) => {
+    const handler = method === 'PUT' ? PUT : DELETE;
+    return handler(shopperRequest(`/api/cart/${id}?locale=fa`, method), {
+      params: Promise.resolve({ id }),
+    });
+  };
+  const post = () => POST(shopperRequest('/api/cart', 'POST'));
+  const read = () => GET(shopperRequest('/api/cart?locale=en'));
+  for (let i = 0; i < 58; i++) assert.equal((await post()).status, 403);
+  assert.equal((await read()).headers.get('X-RateLimit-Remaining'), '119');
+  assert.equal(
+    (await change('PUT', 'one')).headers.get('X-RateLimit-Remaining'),
+    '1'
+  );
+  assert.equal(
+    (await change('DELETE', 'two')).headers.get('X-RateLimit-Remaining'),
+    '0'
+  );
+  assert.equal((await change('PUT', 'three')).status, 429);
+  assert.equal((await change('DELETE', 'four')).status, 429);
+  assert.equal((await post()).status, 429);
+  assert.equal((await read()).headers.get('X-RateLimit-Remaining'), '118');
+  assert.deepEqual([...h.entries.keys()].sort(), [
+    `user:${privateSentinel}:/api/cart:change`,
+    `user:${privateSentinel}:/api/cart:read`,
+  ]);
+  h.state.auth = 'anonymous';
+  for (let i = 0; i < 29; i++) assert.equal((await read()).status, 401);
+  assert.equal((await post()).status, 403);
+  assert.equal((await change('DELETE', 'five')).status, 429);
+  assert.equal((await change('PUT', 'six')).status, 429);
+  assert.equal((await read()).status, 429);
+  h.assertPrivateLogs();
+}
+
 async function run() {
+  await checkShopperLimits();
+  await checkCartRoutes();
+  console.log(
+    '✓ Shopper limits isolate users, share cart changes and retain anonymous IP limits'
+  );
   {
     const h = harness();
     const limiter = h.rateLimitModule.createRateLimiter({
