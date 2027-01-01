@@ -347,11 +347,22 @@ export default async function OrderDetailPage({
               />
             ) : (
               <>
-                <dl>
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 font-bold">
-                    <dt>{checkout('total')}</dt>
-                    <dd>{formatPrice(order.totalToman, locale)}</dd>
-                  </div>
+                <dl className="space-y-3">
+                  {(
+                    [
+                      ['subtotal', subtotal],
+                      ['shipping', shippingPrice],
+                      ['total', order.totalToman],
+                    ] as const
+                  ).map(([label, amount]) => (
+                    <div
+                      key={label}
+                      className="flex flex-wrap items-baseline justify-between gap-x-3 last:font-bold"
+                    >
+                      <dt>{checkout(label)}</dt>
+                      <dd>{formatPrice(amount, locale)}</dd>
+                    </div>
+                  ))}
                 </dl>
                 <p className="text-caption text-muted-foreground">
                   {t('breakdownUnavailable')}
@@ -389,14 +400,12 @@ export default async function OrderDetailPage({
                     {checkout(shippingLabels[shipping.method])}
                   </dd>
                 </div>
-                {reconciled && (
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <dt className="text-muted-foreground">
-                      {checkout('shipping')}
-                    </dt>
-                    <dd>{formatPrice(shipping.priceToman, locale)}</dd>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <dt className="text-muted-foreground">
+                    {checkout('shipping')}
+                  </dt>
+                  <dd>{formatPrice(shipping.priceToman, locale)}</dd>
+                </div>
                 {trackingNo && (
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                     <dt className="text-muted-foreground">

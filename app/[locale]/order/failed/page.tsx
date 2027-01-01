@@ -28,7 +28,11 @@ async function readOrder(candidate: unknown) {
   if (!userId) return null;
   return prisma.order.findFirst({
     where: { id: id.data, userId },
-    select: { id: true, status: true, payment: { select: { status: true } } },
+    select: {
+      id: true,
+      status: true,
+      payment: { select: { status: true, gateway: true } },
+    },
   });
 }
 
@@ -58,11 +62,15 @@ export default async function OrderResultPage({
   const pending =
     manual &&
     awaitingPayment &&
+    // Staff confirm only offline payments; a gateway confirms its own.
+    order.payment?.gateway === 'OFFLINE' &&
     order.status !== 'CANCELED' &&
     order.status !== 'CANCELLED';
 
   // A bookmarked result can outlive the payment state it originally described.
-  if (manual && receipt && !pending) redirect(receipt);
+  const settled =
+    order?.payment?.status === 'PAID' || order?.payment?.status === 'REFUNDED';
+  if (receipt && (settled || (manual && !pending))) redirect(receipt);
 
   const t = await getTranslations({ locale, namespace: 'order' });
   const Icon = pending ? CircleCheck : CircleAlert;

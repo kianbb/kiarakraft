@@ -26,6 +26,7 @@ async function main() {
     let userId: string | undefined = 'owner';
     let paymentStatus = 'PENDING';
     let orderStatus = 'PENDING';
+    let gateway = 'OFFLINE';
     const redirectTo = new Error('Page redirected');
     let redirected: string | undefined;
     const { default: OrderResultPage } = loadRoute<{ default: ResultPage }>(
@@ -67,7 +68,7 @@ async function main() {
                   ? {
                       id: orderId,
                       status: orderStatus,
-                      payment: { status: paymentStatus },
+                      payment: { status: paymentStatus, gateway },
                     }
                   : null,
             },
@@ -124,7 +125,20 @@ async function main() {
     paymentStatus = 'PAID';
     await assert.rejects(render('manual'), error => error === redirectTo);
     assert.equal(redirected, receipt);
+    // A later confirmation outranks an old failure link.
+    redirected = undefined;
+    await assert.rejects(
+      render('verification_failed'),
+      error => error === redirectTo
+    );
+    assert.equal(redirected, receipt);
     paymentStatus = 'PENDING';
+    // Staff never confirm a payment made through an online gateway.
+    gateway = 'ZARINPAL';
+    redirected = undefined;
+    await assert.rejects(render('manual'), error => error === redirectTo);
+    assert.equal(redirected, receipt);
+    gateway = 'OFFLINE';
     orderStatus = 'CANCELED';
     redirected = undefined;
     await assert.rejects(render('manual'), error => error === redirectTo);

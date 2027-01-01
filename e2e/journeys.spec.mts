@@ -847,15 +847,18 @@ for (const locale of locales) {
 
         await openPage(buyer, locale, '/account/orders');
         // Check the purchased thumbnail in history and on the receipt.
-        const orderLink = buyer.locator(
-          `a[href="/${locale}/account/orders/${orderId}"]`
-        );
+        // While the page streams, a hidden copy can sit outside the main area.
+        const card = buyer
+          .getByRole('main')
+          .getByRole('listitem')
+          .filter({
+            has: buyer.locator(
+              `a[href="/${locale}/account/orders/${orderId}"]`
+            ),
+          });
+        const orderLink = card.getByRole('link');
         const thumbnails = [
-          buyer
-            .getByRole('main')
-            .getByRole('listitem')
-            .filter({ has: orderLink })
-            .getByRole('img', { name: scenario.title, exact: true }),
+          card.getByRole('img', { name: scenario.title, exact: true }),
           buyer.getByRole('img', { name: scenario.title, exact: true }),
         ];
         for (const [index, thumbnail] of thumbnails.entries()) {
