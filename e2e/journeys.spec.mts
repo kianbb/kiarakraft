@@ -475,8 +475,11 @@ for (const locale of locales) {
           })
         ).toBeVisible();
         await expect(
-          buyer.getByRole('combobox', { name: t.checkout.paymentMethod })
-        ).toHaveText(t.checkout.cashOnDelivery);
+          buyer.getByRole('radio', {
+            name: t.checkout.cashOnDelivery,
+            exact: true,
+          })
+        ).toBeChecked();
         await expect(buyer.getByText(seedTitle, { exact: true })).toBeVisible();
         const cartTab = await buyer.context().newPage();
         await openPage(cartTab, locale, '/cart');

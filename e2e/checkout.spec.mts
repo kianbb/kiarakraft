@@ -1,0 +1,302 @@
+import type { Page } from '@playwright/test';
+import {
+  expect,
+  fillSeededCart,
+  locales,
+  messages,
+  openPage,
+  test,
+} from './support.mjs';
+
+const home = {
+  id: 'home',
+  fullName: 'Synthetic Buyer',
+  line1: 'Synthetic house',
+  city: 'Test city',
+  province: 'Test province',
+  country: 'IR',
+  phone: '00000000',
+  isDefault: true,
+};
+const office = {
+  ...home,
+  id: 'office',
+  line1: 'Synthetic office',
+  isDefault: false,
+};
+
+async function checkWidths(page: Page, isMobile: boolean) {
+  const main = page.getByRole('main');
+  for (const width of isMobile ? [360, 390] : [1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const size of [16, 32]) {
+      const style = await page.addStyleTag({
+        content: `html {font-size:${size}px}`,
+      });
+      expect(
+        await main.evaluate(
+          element => element.scrollWidth <= element.clientWidth
+        ),
+        `${width}px viewport with ${size}px text`
+      ).toBe(true);
+      await style.evaluate(element => element.parentNode?.removeChild(element));
+    }
+  }
+}
+
+for (const locale of locales) {
+  const { checkout: t, common, cart, product } = messages[locale];
+  const number = new Intl.NumberFormat(locale);
+
+  test(`${locale} failed cart edits roll back to the last confirmed quantity`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    const cartUrl = `**/api/cart?locale=${locale}`;
+    await page.route(
+      cartUrl,
+      route => route.fulfill({ status: 500, json: {} }),
+      { times: 1 }
+    );
+    await openPage(page, locale, '/cart');
+    await expect(
+      page.getByRole('alert').filter({ hasText: cart.loadFailed })
+    ).toBeFocused();
+    await page.getByRole('button', { name: cart.retry }).click();
+    const quantity = page.getByRole('spinbutton', { name: product.quantity });
+    const checkout = page.getByRole('link', { name: cart.proceedToCheckout });
+    await expect(quantity).toHaveValue(number.format(1));
+    const release = Promise.withResolvers<void>();
+    const requests: number[] = [];
+    await page.route('**/api/cart/*', async route => {
+      requests.push(route.request().postDataJSON().quantity);
+      if (requests.length === 1) {
+        await release.promise;
+        await route.fallback();
+      } else {
+        await route.fulfill({ status: 400, json: { error: 'Raw cart error' } });
+      }
+    });
+    const increase = page.getByRole('button', {
+      name: product.increaseQuantity,
+    });
+    await increase.click();
+    await expect.poll(() => requests).toEqual([2]);
+    await quantity.fill('٣');
+    await expect(checkout).toHaveCount(0);
+    await expect(quantity).toHaveValue(number.format(3));
+    release.resolve();
+    await expect(
+      page.locator('[data-sonner-toast]').filter({ hasText: cart.updateFailed })
+    ).toBeVisible();
+    await expect(quantity).toHaveValue(number.format(2));
+    await expect(checkout).toBeVisible();
+    expect(requests).toEqual([2, 3]);
+    await expect(page.getByText('Raw cart error')).toHaveCount(0);
+    const subtotal = page.getByRole('main').locator('dd').first();
+    const confirmed = await subtotal.innerText();
+    const [response] = await Promise.all([
+      page.waitForResponse(cartUrl),
+      openPage(page, locale, '/cart'),
+    ]);
+    await expect(quantity).toHaveValue(number.format(2));
+    await expect(subtotal).toHaveText(confirmed);
+    const longTitle =
+      locale === 'fa' ? 'کاسهٔ دست‌ساز' : 'Handmade ceramic bowl';
+    const [line] = await response.json();
+    line.product.title = longTitle.repeat(8);
+    line.product.priceToman = 1234567890;
+    await page.route(cartUrl, route => route.fulfill({ json: [line] }));
+    await openPage(page, locale, '/cart');
+    await expect(
+      page.getByRole('link', { name: longTitle.repeat(8) })
+    ).toBeVisible();
+    await checkWidths(page, isMobile);
+  });
+
+  test(`${locale} keyboard selection, deletion and delivery use the remaining address`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    await page.route('**/api/addresses', route =>
+      route.fulfill({ json: [home, office] })
+    );
+    await page.route('**/api/addresses/office', route =>
+      route.fulfill({ json: {} })
+    );
+    await openPage(page, locale, '/checkout');
+    const first = page.getByRole('radio', { name: /Synthetic house/ });
+    const second = page.getByRole('radio', { name: /Synthetic office/ });
+    const next = page.getByRole('button', { name: common.next, exact: true });
+    await expect(first).toBeChecked();
+    await expect(page.getByText(t.notChosen)).toBeVisible();
+    await expect(page.getByText(t.total, { exact: true })).toHaveCount(0);
+    await checkWidths(page, isMobile);
+    await first.press('ArrowDown');
+    await expect(second).toBeChecked();
+    await second.press('Tab');
+    await page.keyboard.press('Tab');
+    const remove = page.getByRole('button', {
+      name: new RegExp(t.deleteAddress + '.*Synthetic office'),
+    });
+    await expect(remove).toBeFocused();
+    await remove.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByRole('button', { name: t.deleteAddress, exact: true })
+      .press('Enter');
+    await expect(second).toHaveCount(0);
+    await expect(first).toBeChecked();
+    await expect(first).toBeFocused();
+    await next.press('Enter');
+    const heading = page.getByRole('heading', {
+      name: t.shippingMethod,
+      exact: true,
+    });
+    await expect(heading).toBeFocused();
+    await checkWidths(page, isMobile);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await expect(
+      page.getByRole('radio', { name: new RegExp(t.expressShipping) })
+    ).toBeChecked();
+    await next.press('Enter');
+    await expect(
+      page.getByRole('heading', { name: t.paymentReview })
+    ).toBeFocused();
+    await expect(page.getByText(home.line1)).toBeVisible();
+    await expect(page.getByText(office.line1)).toHaveCount(0);
+    await expect(
+      page.getByText(t.expressShipping, { exact: true })
+    ).toBeVisible();
+    await checkWidths(page, isMobile);
+  });
+
+  test(`${locale} a first address keeps its values through an error and submits Latin phone and postal digits`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    const attempts: unknown[] = [];
+    await page.route('**/api/addresses', route => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: [] });
+      attempts.push(route.request().postDataJSON());
+      return attempts.length === 1
+        ? route.fulfill({
+            status: 500,
+            json: { error: 'Internal server error' },
+          })
+        : route.fulfill({ status: 201, json: home });
+    });
+    await openPage(page, locale, '/checkout');
+    for (const [label, value] of [
+      [t.fullName, home.fullName],
+      [t.phone, '+۰۹ ١٢'],
+      [t.addressLine1, home.line1],
+      [t.city, home.city],
+      [t.province, home.province],
+      [t.postalCode, '۰١۲'],
+    ]) {
+      await page.getByLabel(label, { exact: true }).fill(value);
+    }
+    const submit = page.getByRole('button', {
+      name: t.addAddress,
+      exact: true,
+    });
+    await submit.click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: t.addressSaveFailed })
+    ).toBeFocused();
+    await expect(page.getByLabel(t.phone, { exact: true })).toHaveValue(
+      '+۰۹ ١٢'
+    );
+    await submit.click();
+    await expect(page.getByRole('radio')).toBeChecked();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toMatchObject({ phone: '+09 12', postal: '012' });
+
+    await page.route('**/api/addresses/home', route =>
+      route.fulfill({
+        json: { ...home, ...route.request().postDataJSON() },
+      })
+    );
+    await page.getByRole('button', { name: new RegExp(t.editAddress) }).click();
+    await page
+      .getByLabel(t.addressLine1, { exact: true })
+      .fill('Synthetic updated house');
+    await page
+      .getByRole('button', { name: t.updateAddress, exact: true })
+      .click();
+    await expect(
+      page.getByRole('radio', { name: /Synthetic updated house/ })
+    ).toBeChecked();
+  });
+
+  test(`${locale} payment setup failure opens the created order exactly once`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    const id = 'synthetic-pending';
+    const orders: unknown[] = [];
+    const payments: unknown[] = [];
+    const release = Promise.withResolvers<void>();
+    await page.route('**/api/orders?*', route => {
+      orders.push(route.request().postDataJSON());
+      return route.fulfill({ json: { id } });
+    });
+    await page.route('**/api/payments/create?*', async route => {
+      payments.push(route.request().postDataJSON());
+      await release.promise;
+      await route.fulfill({
+        status: 500,
+        json: { error: 'Raw payment failure' },
+      });
+    });
+    await page.route(`**/api/orders/${id}?*`, route =>
+      route.fulfill({
+        json: {
+          id,
+          status: 'PENDING',
+          createdAt: '2026-01-01T00:00:00Z',
+          totalToman: 100000,
+          address: home,
+          shipping: null,
+          items: [],
+        },
+      })
+    );
+    await openPage(page, locale, '/checkout');
+    const next = page.getByRole('button', { name: common.next, exact: true });
+    await next.click();
+    await page.getByText(t.standardShipping, { exact: true }).click();
+    await next.click();
+    const submit = page.getByRole('button', {
+      name: t.placeOrder,
+      exact: true,
+    });
+    await submit.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect.poll(() => payments).toEqual([{ orderId: id }]);
+    await expect(
+      page.getByRole('button', { name: t.placing, exact: true })
+    ).toBeDisabled();
+    release.resolve();
+    await expect(page).toHaveURL(`/${locale}/order/${id}`);
+    await expect(page.getByText(id, { exact: true })).toBeVisible();
+    await expect(page.getByText('Raw payment failure')).toHaveCount(0);
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({
+      paymentMethod: 'cash_on_delivery',
+      shippingMethod: 'STANDARD',
+    });
+  });
+}

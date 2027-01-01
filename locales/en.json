@@ -93,7 +93,7 @@
   "cart": {
     "title": "Shopping Cart",
     "empty": "Your cart is empty",
-    "emptyDescription": "You haven't added any products to your cart yet",
+    "emptyDescription": "Explore the collection and find something handmade.",
     "startShopping": "Start Shopping",
     "continueShopping": "Continue Shopping",
     "total": "Total",
@@ -108,7 +108,14 @@
     "available": "available",
     "orderSummary": "Order Summary",
     "proceedToCheckout": "Proceed to Checkout",
-    "calculateAtCheckout": "Calculated at checkout"
+    "calculateAtCheckout": "Calculated at checkout",
+    "unitPrice": "{price} each",
+    "loadFailed": "We couldn’t load your cart.",
+    "retry": "Try again",
+    "updateFailed": "We couldn’t update the quantity. Please try again.",
+    "removeFailed": "We couldn’t remove this item. Please try again.",
+    "removed": "{title} removed from your cart.",
+    "saving": "Saving changes…"
   },
   "checkout": {
     "title": "Checkout",
@@ -171,7 +178,18 @@
     "orderReview": "Order Review",
     "shippingTo": "Shipping to",
     "pleaseCompleteAllSteps": "Please complete all steps before placing your order",
-    "paymentFailed": "Payment failed"
+    "paymentFailed": "Payment failed",
+    "notChosen": "Not chosen yet",
+    "progress": "Checkout steps",
+    "change": "Change",
+    "orderDetailsUnavailable": "Your order was created. Check your orders for details.",
+    "addressLoadFailed": "We couldn’t load your addresses.",
+    "addressSaveFailed": "We couldn’t save this address. Check the fields and try again.",
+    "addressNetworkError": "We couldn’t reach the server. Check your connection and try again.",
+    "addressLimit": "You’ve reached the address limit. Delete an address before adding another.",
+    "savingAddress": "Saving address…",
+    "addressInUse": "This address is used by an existing order and can’t be deleted.",
+    "deleteFailed": "We couldn’t delete this address. Please try again."
   },
   "order": {
     "success": "Order Placed Successfully!",

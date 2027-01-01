@@ -14,6 +14,7 @@ interface QuantitySelectorProps {
   min?: number;
   disabled?: boolean;
   inputId?: string;
+  productName?: string;
 }
 
 export function QuantitySelector({
@@ -23,15 +24,17 @@ export function QuantitySelector({
   min = 1,
   disabled = false,
   inputId,
+  productName,
 }: QuantitySelectorProps) {
   const t = useTranslations('product');
+  const suffix = productName ? ' — ' + productName : '';
   const format = useFormatter();
   const [draft, setDraft] = useState<string | null>(null);
   const localizedValue = format.number(value, { useGrouping: false });
 
   const step = (offset: number) => {
     setDraft(null);
-    const nextValue = value + offset;
+    const nextValue = offset < 0 ? Math.min(value - 1, max) : value + 1;
     if (nextValue >= min && nextValue <= max) onChange(nextValue);
   };
 
@@ -58,7 +61,7 @@ export function QuantitySelector({
         onClick={() => step(-1)}
         disabled={disabled || value <= min}
         className="min-h-[44px] min-w-[44px] rounded-e-none focus-visible:z-10"
-        aria-label={t('decreaseQuantity')}
+        aria-label={t('decreaseQuantity') + suffix}
       >
         <Minus className="size-4" aria-hidden="true" />
       </Button>
@@ -74,7 +77,7 @@ export function QuantitySelector({
         onKeyDown={handleInputKeyDown}
         disabled={disabled}
         className="min-w-0 w-16 rounded-none border-y-0 px-1 py-0 text-center focus-visible:z-10"
-        aria-label={inputId ? undefined : t('quantity')}
+        aria-label={inputId ? undefined : t('quantity') + suffix}
         aria-invalid={draft ? true : undefined}
         role="spinbutton"
         aria-valuemin={min}
@@ -90,7 +93,7 @@ export function QuantitySelector({
         onClick={() => step(1)}
         disabled={disabled || value >= max}
         className="min-h-[44px] min-w-[44px] rounded-s-none focus-visible:z-10"
-        aria-label={t('increaseQuantity')}
+        aria-label={t('increaseQuantity') + suffix}
       >
         <Plus className="size-4" aria-hidden="true" />
       </Button>
