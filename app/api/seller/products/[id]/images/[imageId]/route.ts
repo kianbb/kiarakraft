@@ -1,3 +1,4 @@
+import { isListingText, PRODUCT_INPUT_LIMITS } from '@/lib/product-fields';
 import { readJsonObject } from '@/lib/json-input';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
@@ -5,7 +6,7 @@ import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
-import { removeListingImage } from '@/lib/product-image-delete';
+import { LastPhotoError, removeListingImage } from '@/lib/product-image-delete';
 import { withCSRF } from '@/lib/csrf';
 
 export const runtime = 'nodejs';
@@ -67,6 +68,8 @@ export const DELETE = withRateLimit(
       );
       return NextResponse.json({ success: true, cloudDeleted });
     } catch (error) {
+      if (error instanceof LastPhotoError)
+        return NextResponse.json({ error: 'LAST_PHOTO' }, { status: 409 });
       console.error('Delete image error:', error);
       return NextResponse.json({ error: 'Delete failed' }, { status: 500 });
     }
@@ -104,19 +107,18 @@ export const PATCH = withRateLimit(
       const json = await readJsonObject(request);
       if (!json.ok) return json.response;
       const { alt } = json.data;
-      if (alt != null && typeof alt !== 'string') {
+      if (
+        alt != null &&
+        (typeof alt !== 'string' ||
+          alt.length > PRODUCT_INPUT_LIMITS.imageAlt ||
+          !isListingText(alt))
+      ) {
         return NextResponse.json(
           { error: 'Invalid alt text' },
           { status: 400 }
         );
       }
       const trimmed = (alt ?? '').trim();
-      if (trimmed.length > 200)
-        return NextResponse.json(
-          { error: 'Alt text too long (max 200 chars)' },
-          { status: 400 }
-        );
-
       const product = await prisma.product.findUnique({
         where: { id: productId },
         select: { id: true, sellerId: true },

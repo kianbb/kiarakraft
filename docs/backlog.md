@@ -70,3 +70,8 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 ## Not-found pages
 
 - The product not-found page is old: hidden test markers, plain look, and the locale is read from a header. Rebuild it like the shop one.
+
+## Product form
+
+- `lib/actions/upload.ts` is no longer used by any page. Remove it together with the test that loads it.
+- Checkout and cart send a signed-in buyer to the login page when the session check fails because the connection dropped. Confirm first, as `SameUser` does.

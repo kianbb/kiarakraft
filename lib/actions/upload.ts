@@ -6,7 +6,12 @@ import { prisma } from '@/lib/prisma';
 import { removeListingImage } from '@/lib/product-image-delete';
 import { revalidateTag } from 'next/cache';
 import { isStagingDeployment } from '@/lib/deployment-policy';
-import { ProductImageInputError } from '@/lib/product-image-input';
+import { isListingText, PRODUCT_INPUT_LIMITS } from '@/lib/product-fields';
+import {
+  ProductImageInputError,
+  checkUploadAccount,
+  nextPhotoPosition,
+} from '@/lib/product-image-input';
 import { publishProductImages } from '@/lib/product-image-publish';
 import { log } from '@/lib/log';
 
@@ -31,6 +36,7 @@ export async function uploadProductImage(formData: FormData) {
     }
     const sellerId = user.sellerProfile.id;
 
+    checkUploadAccount(formData, session.user.id);
     const files = formData.getAll('file');
     const productIds = formData.getAll('productId');
     const productId = productIds[0];
@@ -57,17 +63,12 @@ export async function uploadProductImage(formData: FormData) {
 
     const listingImage = await publishProductImages(files, user.id, ([image]) =>
       withImageRevision(prisma, productId, sellerId, async tx => {
-        const maxSortOrder = await tx.listingImage.findFirst({
-          where: { productId },
-          orderBy: { sortOrder: 'desc' },
-          select: { sortOrder: true },
-        });
+        const sortOrder = await nextPhotoPosition(tx, productId, 1);
         return tx.listingImage.create({
           data: {
             productId,
             url: image.secure_url,
-            alt: `${product.title} image`,
-            sortOrder: (maxSortOrder?.sortOrder || 0) + 1,
+            sortOrder,
           },
         });
       })
@@ -230,9 +231,13 @@ export async function updateProductImageAlt(
       return { success: false, error: 'Seller profile required' };
 
     // Basic validation
-    const trimmed = (alt || '').trim();
-    if (trimmed.length > 200)
-      return { success: false, error: 'Alt text too long (max 200 chars)' };
+    if (
+      typeof alt !== 'string' ||
+      alt.length > PRODUCT_INPUT_LIMITS.imageAlt ||
+      !isListingText(alt)
+    )
+      return { success: false, error: 'Invalid alt text' };
+    const trimmed = alt.trim();
 
     // Ownership + existence
     const img = await prisma.listingImage.findFirst({

@@ -6,14 +6,15 @@ import {
 } from '../lib/deployment-policy';
 import * as moderation from '../lib/product-moderation';
 import { renderToStaticMarkup } from 'react-dom/server';
-import * as jsxRuntime from 'react/jsx-runtime';
-import { z } from 'zod';
-import { Button } from '../components/ui/button';
+import { jsx } from 'react/jsx-runtime';
+import * as intl from 'next-intl';
+import * as photos from '../app/[locale]/seller/products/product-photos';
+import { parseProductNumber, parseTags } from '../lib/product-fields';
+import { photoDimensions } from '../lib/product-photo';
 import en from '../locales/en.json';
 import fa from '../locales/fa.json';
 import crypto from 'node:crypto';
 import * as productInput from '../lib/product-input';
-import * as sanitization from '../lib/input-sanitization';
 import { loadRoute } from './helpers/load-route';
 
 const {
@@ -178,7 +179,11 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     },
     '@/lib/auth': {
       auth: async () => ({
-        user: { email: 'synthetic@example.test', role: 'SELLER' },
+        user: {
+          id: 'synthetic-user',
+          email: 'synthetic@example.test',
+          role: 'SELLER',
+        },
       }),
     },
     '@/lib/events': events,
@@ -195,7 +200,6 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
       withRateLimit: (_config: unknown, handler: Handler) => handler,
     },
     '@/lib/cache': { revalidateProduct: async () => {} },
-    '@/lib/input-sanitization': sanitization,
     '@sentry/nextjs': {
       captureException: () => {},
       addBreadcrumb: () => {},
@@ -304,71 +308,113 @@ async function rejected(
   assert.equal(test.state.providers, 0);
 }
 
-function checkSellerForms() {
+async function checkSellerForms() {
+  const { ProductForm } = loadRoute<
+    typeof import('../app/[locale]/seller/products/product-form')
+  >('app/[locale]/seller/products/product-form.tsx', {
+    react: await import('react'),
+    'react/jsx-runtime': await import('react/jsx-runtime'),
+    'next/navigation': { useRouter: () => ({}) },
+    'next-intl': intl,
+    '@/components/checkout/PurchasePage':
+      await import('../components/checkout/PurchasePage'),
+    '@/components/ui/button': await import('../components/ui/button'),
+    '@/components/ui/input': await import('../components/ui/input'),
+    '@/lib/use-hydrated': await import('../lib/use-hydrated'),
+    '@/lib/product-fields': await import('../lib/product-fields'),
+    '@/lib/utils': await import('../lib/utils'),
+    './product-photos': photos,
+  });
+  assert.equal(parseProductNumber('۱٬۲۰۰٬۰۰۰'), 1200000);
+  assert.equal(parseProductNumber('1,200،000'), 1200000);
+  assert.equal(parseProductNumber(' ١ ۲۰۰ '), 1200);
+  assert.equal(parseProductNumber('۰'), 0);
+  for (const input of [
+    '',
+    '   ',
+    ',',
+    '-1',
+    '1.2',
+    '۳٫۵',
+    '4e3',
+    '1,20',
+    '۲۱۴۷۴۸۳۶۴۸',
+  ])
+    assert.equal(parseProductNumber(input), null);
+  assert.deepEqual(parseTags(' سفال ، , handmade, blue، '), [
+    'سفال',
+    'handmade',
+    'blue',
+  ]);
+  assert.deepEqual(parseTags('، ,'), []);
+  const stored = ['clay, red', 'کاسه، لعاب', 'old'];
+  assert.equal(productInput.changedTags(stored, 'fa'), undefined);
+  assert.deepEqual(
+    productInput.changedTags(stored, 'fa', ['new'], stored.slice(0, 2)),
+    [...stored.slice(0, 2), 'new']
+  );
+  assert.throws(
+    () => productInput.changedTags(stored, 'fa', [], ['forged, tag']),
+    ProductInputError
+  );
+  const bilingual = { fa: ['سفال'], en: ['pottery'] };
+  assert.deepEqual(productInput.listingTags(bilingual, 'en'), ['pottery']);
+  assert.equal(productInput.changedTags(bilingual, 'fa', ['سفال']), undefined);
+  assert.deepEqual(productInput.changedTags(bilingual, 'en', []), {
+    fa: ['سفال'],
+    en: [],
+  });
+  assert.deepEqual(productInput.changedTags(null, 'fa', ['سفال']), ['سفال']);
+  assert.deepEqual(photoDimensions(4032, 3024), { width: 2000, height: 1500 });
+  assert.deepEqual(photoDimensions(3000, 4000), { width: 1500, height: 2000 });
+  assert.deepEqual(photoDimensions(400, 300), { width: 400, height: 300 });
+  assert.deepEqual(photoDimensions(1, 9000), { width: 1, height: 2000 });
+
   for (const [locale, messages] of Object.entries({ en, fa })) {
-    // The Playwright branch looks up this older key by accessible name.
-    assert.equal(
-      messages.seller.createProductNoAI,
-      messages.seller.createProduct
-    );
-    for (const [path, label] of [
-      ['new', messages.seller.createProduct],
-      ['[id]/edit', messages.seller.updateProduct],
+    for (const [id, label] of [
+      [undefined, messages.seller.createProduct],
+      ['listing', messages.seller.updateProduct],
     ] as const) {
-      const noop = () => null;
-      const page = loadRoute<{ default: () => React.ReactElement }>(
-        'app/[locale]/seller/products/' + path + '/page.tsx',
-        {
-          'react/jsx-runtime': jsxRuntime,
-          react: {
-            useState: (value: unknown) => [
-              value === true ? false : (value ?? { id: 'listing' }),
-              noop,
+      const html = renderToStaticMarkup(
+        jsx(intl.NextIntlClientProvider, {
+          locale,
+          messages,
+          timeZone: 'Asia/Tehran',
+          children: jsx(ProductForm, {
+            id,
+            userId: 'seller',
+            commaTags: id ? ['clay, red'] : [],
+            approved: !!id,
+            categories: [
+              { slug: 'ceramics', label: messages.categories.ceramics },
             ],
-            useEffect: noop,
-            useCallback: (fn: unknown) => fn,
-          },
-          'next-auth/react': {
-            useSession: () => ({
-              data: { user: { role: 'SELLER' } },
-              status: 'authenticated',
-            }),
-          },
-          'next-intl': {
-            useLocale: () => locale,
-            useTranslations: (name: 'seller' | 'categories') => (key: string) =>
-              (messages[name] as Record<string, unknown>)[key],
-          },
-          'next/navigation': {
-            useRouter: noop,
-            useParams: () => ({ id: 'listing' }),
-          },
-          'react-hook-form': {
-            useForm: () => ({
-              register: noop,
-              handleSubmit: noop,
-              formState: { errors: {} },
-            }),
-          },
-          '@hookform/resolvers/zod': { zodResolver: noop },
-          zod: { z },
-          'next/link': 'a',
-          '@/components/ui/button': { Button },
-          '@/components/ui/input': { Input: 'input' },
-          '@/components/ui/label': { Label: 'label' },
-          '@/components/ui/select': {
-            Select: noop,
-            SelectItem: noop,
-            SelectTrigger: noop,
-            SelectValue: noop,
-            SelectContent: noop,
-          },
-          '@/components/ui/image-upload': { ImageUpload: noop },
-          '@/components/seller/ImageUploadManager': noop,
-          'lucide-react': { ArrowLeft: noop, Package: noop, Edit: noop },
-        }
+            images: [],
+            initial: {
+              title: 'Bowl',
+              description: 'A handmade bowl',
+              category: 'ceramics',
+              price: '۱٬۲۰۰٬۰۰۰',
+              stock: '۳',
+              tags: '',
+            },
+          }),
+        })
       );
-      const html = renderToStaticMarkup(page.default());
+      assert.ok(
+        html.includes(locale === 'fa' ? '۱٬۲۰۰٬۰۰۰ تومان' : '1,200,000 TMN')
+      );
+      assert.equal(html.includes(messages.seller.approvedChanges), !!id);
+      assert.doesNotMatch(html, /type="number"/);
+      assert.match(html, /<form[^>]*method="post"/i);
+      assert.doesNotMatch(
+        html,
+        /name="(?:title|description|tags|stock|price)"/
+      );
+      assert.match(
+        html,
+        /<button(?=[^>]*type="submit")(?=[^>]*disabled)[^>]*>/
+      );
+      if (id) assert.match(html, /clay, red/);
       const actions = [
         ...html.matchAll(/<button[^>]*type="submit"[^>]*>([^<]*)<\/button>/g),
       ];
@@ -382,7 +428,19 @@ function checkSellerForms() {
 }
 
 async function run() {
-  checkSellerForms();
+  await checkSellerForms();
+  await rejected(
+    'create',
+    { ...createBody, expectedUserId: 'another-user' },
+    403
+  );
+  const sameUser = harness('create');
+  assert.equal(
+    (await sameUser.invoke({ ...createBody, expectedUserId: 'synthetic-user' }))
+      .status,
+    200
+  );
+  assert.equal('expectedUserId' in sameUser.state.writes[0], false);
   for (const env of [
     { KK_DEPLOYMENT_MODE: 'staging', VERCEL_ENV: 'production' },
     { VERCEL_ENV: 'preview' },
@@ -429,6 +487,11 @@ async function run() {
       { [titleKey]: ' '.repeat(201) + 'Bowl' },
       { description: {} },
       { description: 'short' },
+      { description: 'A <script>alert(1)</script> bowl' },
+      { [titleKey]: 'https://example.invalid' },
+      { tags: ['www.example.invalid'] },
+      { tags: ['one,two'] },
+      { tags: ['یک،دو'] },
       { description: 'x'.repeat(5001) },
       { description: ' '.repeat(5001) + 'Handmade ceramic bowl' },
       { category: 'x'.repeat(81) },
@@ -470,15 +533,17 @@ async function run() {
       headers: { 'content-length': '1' },
     });
     assert.equal(cancelled, true);
+    await rejected(mode, { ...base, [priceKey]: 0 });
     for (const value of [0, PRODUCT_INPUT_LIMITS.postgresIntMax]) {
+      const price = value || 1;
       const test = harness(mode);
       const response = await test.invoke({
         ...base,
-        [priceKey]: value,
+        [priceKey]: price,
         stock: value,
       });
       assert.equal(response.status, 200);
-      assert.equal(test.state.writes[0].priceToman, value);
+      assert.equal(test.state.writes[0].priceToman, price);
       assert.equal(test.state.writes[0].stock, value);
       assert.equal(test.state.scheduled, 1);
       assert.equal(
@@ -503,7 +568,14 @@ async function run() {
     const edit = harness('update');
     assert.equal((await edit.invoke(patch)).status, 200);
     assert.equal(edit.state.invalidations, 0);
-    assert.equal(edit.state.needsTranslation, false);
+    if ('category' in patch) {
+      assert.equal(edit.state.needsTranslation, false);
+      assert.equal(edit.state.jobs, 1);
+    } else {
+      assert.equal(edit.state.jobs, 0);
+      assert.equal(edit.state.scheduled, 0);
+      assert.equal(edit.state.writes[0].revision, undefined);
+    }
     assert.equal(edit.state.wakes, 1);
   }
   for (const patch of [
@@ -527,7 +599,10 @@ async function run() {
     'delete',
   ]);
   for (const images of [
+    Array(9).fill(createBody.images[0]),
     Array(11).fill(createBody.images[0]),
+    [{ ...createBody.images[0], alt: 'https://example.invalid' }],
+    [{ ...createBody.images[0], alt: '<script>bad()</script>' }],
     [{ url: 'javascript:alert(1)' }],
     [{ url: 'http://example.test/image.jpg' }],
     [{ url: 'https://user:pass@example.test/image.jpg' }],

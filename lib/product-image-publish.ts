@@ -27,7 +27,8 @@ function makePublicCopy(original: Buffer) {
 export async function publishProductImages<T>(
   files: FormDataEntryValue[],
   userId: string,
-  publish: (images: UploadResult[]) => T | Promise<T>
+  publish: (images: UploadResult[]) => T | Promise<T>,
+  uploadId?: string
 ): Promise<T> {
   // Validate the whole batch before any provider calls.
   const originals: Buffer[] = [];
@@ -81,7 +82,7 @@ export async function publishProductImages<T>(
     const prefix = productPhotoOwnerPrefix(userId);
     for (const original of originals) {
       const publicCopy = await makePublicCopy(original);
-      const publicId = `${prefix}${randomUUID()}`;
+      const publicId = prefix + (uploadId ? uploadId + '-' : '') + randomUUID();
       await upload(publicId, 'authenticated', original);
       const image = await upload(publicId, 'upload', publicCopy);
       if (!image) throw new Error('Image upload failed');

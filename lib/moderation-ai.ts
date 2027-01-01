@@ -13,6 +13,8 @@ export async function assessProductWithAI(input: {
   description: string;
   imageUrl?: string;
   categorySlug?: string;
+  categoryName?: string;
+  tags?: string[];
   price?: number;
   userId: string;
   signal?: AbortSignal;

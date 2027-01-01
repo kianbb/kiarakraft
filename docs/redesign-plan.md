@@ -153,6 +153,24 @@ Changes:
 - **Run the browser suite after the last change,** not only after the first version.
 - **Tests check the goal,** and a new check is shown to fail on the old fault.
 
+### Workflow review (2 January 2027)
+
+Third regular review, after five more merged PRs (#378 to #382).
+
+What works: all five merged in one evening, covering the whole buying journey, the shop page and the seller's daily pages. Each page needed one build, one or two fix rounds and one review. Each review found something the tests had not, such as private pages staying on screen after a sign-out. What does not:
+
+- Three of the five PRs touched 22 to 29 files, above the 10 to 15 agreed, because shared parts, tests and wording travel with each page.
+- A fix made after the review brought its own fault: hiding private pages after a sign-out also hid them when the connection dropped. It was found while reading the next task.
+- A chained command stopped early and left the previous test log in place, which looked like a fresh failure.
+- Sellers could lose edits without any message (category and tags). The old page reported success; only reading the save route showed it.
+
+Changes:
+
+- **Count product files, not all files.** A brief aims for about 15 files of product code; tests, wording and the brief come on top.
+- **A fix after the review gets the same questions as the first version,** including "what happens when the connection drops?".
+- **Start each test run with an empty log,** so an old result cannot be read as a new one.
+- **Check what is stored, not what the page says.** Every form gets a test that reads each field back after saving.
+
 ### Status
 
 - `STATUS.md` at the repo root, at most one page: current phase, done, in progress, blocked, next.

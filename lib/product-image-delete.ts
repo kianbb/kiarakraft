@@ -10,18 +10,23 @@ import {
   productPhotoOwnerPrefix,
 } from './product-image-id';
 
+export class LastPhotoError extends Error {}
+
 export async function removeListingImage(
   db: Pick<PrismaClient, '$transaction' | '$queryRaw'>,
   productId: string,
   imageId: string,
   { sellerId, userId }: { sellerId: string; userId: string }
 ) {
-  const { url } = await withImageRevision(db, productId, sellerId, tx =>
-    tx.listingImage.delete({
+  const { url } = await withImageRevision(db, productId, sellerId, async tx => {
+    // Concurrent removals must count after acquiring the product lock.
+    if ((await tx.listingImage.count({ where: { productId } })) <= 1)
+      throw new LastPhotoError();
+    return tx.listingImage.delete({
       where: { id: imageId, productId },
       select: { url: true },
-    })
-  );
+    });
+  });
 
   try {
     // Check after the gallery removal commits. Snapshot writers that read

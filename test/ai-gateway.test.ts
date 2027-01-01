@@ -351,6 +351,11 @@ async function run() {
   const imageUrl =
     'https://res.cloudinary.com/example/image/upload/synthetic.jpg';
   const requests: string[] = [];
+  const metadata = {
+    categorySlug: 'ceramics',
+    categoryName: 'Ceramics',
+    tags: ['آبی', 'changed "tag"'],
+  };
   const triage = fixture(undefined, {
     model: (config, amount) =>
       openAIModel(config, amount, async (url, init) => {
@@ -359,6 +364,11 @@ async function run() {
         const body = JSON.parse(String(init?.body));
         assert.equal(body.model, env.AI_MODEL_TRIAGE);
         assert.equal(body.text.format.type, 'json_schema');
+        assert.deepEqual(JSON.parse(body.input.at(-1).content[0].text), {
+          title: listing.title,
+          description: listing.description,
+          ...metadata,
+        });
         assert.equal(body.input.at(-1).content[1].image_url, imageUrl);
         assert.equal(body.input.at(-1).content[1].detail, 'low');
         if (path.endsWith('/input_tokens'))
@@ -390,7 +400,7 @@ async function run() {
       }),
   });
   assert.deepEqual(
-    await triage.gateway.triageListing({ ...listing, imageUrl }),
+    await triage.gateway.triageListing({ ...listing, ...metadata, imageUrl }),
     { ok: true, data: assessment }
   );
   assert.deepEqual(requests, ['/v1/responses/input_tokens', '/v1/responses']);
