@@ -18,12 +18,7 @@ import {
 } from '@/lib/password-reset';
 
 const forgotPasswordSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(254)
-    .email('Invalid email address'),
+  email: z.string().trim().max(254).email('Invalid email address'),
   locale: z.enum(['fa', 'en']).optional().default('fa'),
 });
 
@@ -35,8 +30,7 @@ const handleForgotPassword = withCSRF(async function (
     const body = await readResetBody(request);
     const { email, locale } = forgotPasswordSchema.parse(body);
 
-    // Normalize email
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = email.toLowerCase();
 
     // Validate email format
     if (!isValidEmail(normalizedEmail)) {
@@ -65,15 +59,25 @@ const handleForgotPassword = withCSRF(async function (
 
     // Failures below retain the same response as a nonexistent account.
     try {
-      const user = await prisma.user.findUnique({
-        where: { email: normalizedEmail },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          passwordChangedAt: true,
-        },
-      });
+      // One lookup, even for missing or ambiguous legacy addresses. Two
+      // rows suffice to distinguish a sole match from an ambiguous one.
+      const [first, second] = await prisma.$queryRaw<
+        Array<{
+          id: string;
+          name: string | null;
+          email: string;
+          passwordChangedAt: Date | null;
+        }>
+      >`
+        SELECT id, name, email, "passwordChangedAt" FROM "User"
+        WHERE lower(email COLLATE "C") = ${normalizedEmail}
+        ORDER BY (email = ${email}) DESC, (email = ${normalizedEmail}) DESC
+        LIMIT 2
+      `;
+      const user =
+        !second || first.email === email || first.email === normalizedEmail
+          ? first
+          : null;
 
       // Always return success to prevent email enumeration attacks
       // But only send email if user exists
@@ -95,7 +99,7 @@ const handleForgotPassword = withCSRF(async function (
               to: user.email,
               subject:
                 locale === 'fa'
-                  ? 'بازیابی رمز عبور - کیارا کرافت'
+                  ? 'بازیابی رمز عبور - کیارا کرفت'
                   : 'Password Reset - Kiara Kraft',
               react: PasswordResetEmail({
                 userName: user.name || user.email.split('@')[0],

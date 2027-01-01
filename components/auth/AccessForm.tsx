@@ -39,6 +39,7 @@ async function signIn(
     }),
   });
   if (response.status === 429) return 'tooManyAttempts';
+  if (response.status >= 500) return 'connectionFailed';
   const { url } = await response.json();
   const params = new URL(url).searchParams;
   if (params.get('error') === 'CredentialsSignin')
@@ -46,12 +47,12 @@ async function signIn(
       ? 'tooManyAttempts'
       : 'invalidCredentials';
   if (!response.ok || params.has('error')) return 'loginFailed';
-  const session = await getSession();
-  if (!session?.user || session.user.email !== email) return 'loginFailed';
-  window.location.assign(
-    destination ??
-      `/${locale}${session.user.role === 'SELLER' ? '/seller' : ''}`
-  );
+  // The credentials POST succeeded. Session data only refines the default destination.
+  const session = await getSession().catch(() => null);
+  const seller =
+    session?.user?.role === 'SELLER' &&
+    session.user.email?.toLowerCase() === email.toLowerCase();
+  window.location.assign(destination ?? `/${locale}${seller ? '/seller' : ''}`);
 }
 
 export default function AccessForm({
@@ -75,6 +76,7 @@ export default function AccessForm({
   const { register, setError } = form;
   const { errors } = useFormState({ control: form.control });
   const role = useWatch({ control: form.control, name: 'role' });
+  const [created, setCreated] = useState(false);
   const [failure, setFailure] = useState('');
   const hydrated = useHydrated();
   const destination =
@@ -142,10 +144,32 @@ export default function AccessForm({
       const error = await signIn(email, password, locale, destination);
       if (!error) return;
       if (!registering) return setFailure(t(error));
+      if (error === 'invalidCredentials' || error === 'tooManyAttempts') {
+        window.location.replace(login + (query ? '&' : '?') + 'registered=1');
+        return;
+      }
     } catch {
       if (!registering) return setFailure(t('connectionFailed'));
     }
-    window.location.replace(login + (query ? '&' : '?') + 'registered=1');
+    setCreated(true);
+  }
+
+  if (created) {
+    return (
+      <AccountPage title={t(mode)}>
+        <p
+          role="status"
+          tabIndex={-1}
+          ref={node => node?.focus()}
+          className="rounded-panel bg-success-surface p-4 text-success"
+        >
+          {t('accountReady')}
+        </p>
+        <Link className={accountLink} href={login}>
+          {t('login')}
+        </Link>
+      </AccountPage>
+    );
   }
 
   function textField(

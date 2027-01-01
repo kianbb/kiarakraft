@@ -10,7 +10,7 @@ import { verifyHumanUser } from '@/lib/captcha';
 
 const registerSchema = z
   .object({
-    email: z.string().trim().email(),
+    email: z.string().trim().email().toLowerCase(),
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters long')
@@ -128,11 +128,10 @@ export const POST = withRateLimit(
         );
       }
 
-      // Check if user already exists
-      const existingUser = await prisma.user.findUnique({
-        where: { email },
-        select: { id: true },
-      });
+      // Literal equality also handles addresses containing % or _.
+      const [existingUser] = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE lower(email COLLATE "C") = ${email} LIMIT 1
+      `;
       if (existingUser) return emailTaken();
 
       const hash = await bcrypt.hash(password, 10);

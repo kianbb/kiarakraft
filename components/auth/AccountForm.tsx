@@ -135,6 +135,8 @@ export function Field({
         <Input
           {...props}
           type={type}
+          autoCapitalize={type === 'email' ? 'none' : undefined}
+          spellCheck={type === 'email' ? false : undefined}
           dir={
             type === 'email' || autoComplete?.endsWith('password')
               ? 'ltr'

@@ -152,3 +152,145 @@ test('seller fields follow the selected role and focus the first error', async (
     main.getByLabel(t.confirmPassword, { exact: true })
   ).toHaveAttribute('type', 'text');
 });
+
+async function fillReset(page: Page) {
+  const t = messages.fa.auth;
+  const main = page.getByRole('main');
+  const password = randomBytes(18).toString('base64url') + 'Aa7!';
+  try {
+    await main.getByLabel(t.newPassword, { exact: true }).fill(password);
+    await main.getByLabel(t.confirmNewPassword, { exact: true }).fill(password);
+  } catch {
+    throw new Error('Could not fill synthetic reset fields.');
+  }
+  return main.getByRole('button', { name: t.resetPassword, exact: true });
+}
+
+test('reset survives a reload, failed check and language change in this tab', async ({
+  scenario,
+  isMobile,
+}) => {
+  const page = await scenario.newPage();
+  const main = page.getByRole('main');
+  const t = messages.fa.auth;
+  const tokenPath = '/reset-password?token=synthetic';
+  let unavailable = false;
+  await page.route('**/api/auth' + tokenPath, route =>
+    route.fulfill(
+      unavailable
+        ? { status: 503, json: { valid: false } }
+        : { json: { valid: true, email: scenario.sellerEmail } }
+    )
+  );
+  await openPage(page, 'fa', tokenPath);
+  await expect(main.getByLabel(t.newPassword, { exact: true })).toBeVisible();
+  await expect(page).toHaveURL('/fa/reset-password');
+  unavailable = true;
+  await page.reload();
+  await expect(main.getByRole('alert')).toHaveText(t.checkFailed);
+  unavailable = false;
+  await page.reload();
+  await expect(main.getByLabel(t.newPassword, { exact: true })).toBeVisible();
+  const nav = page.locator('[data-site-navbar]');
+  if (isMobile)
+    await nav
+      .getByRole('button', { name: messages.fa.navigation.toggleMenu })
+      .click();
+  await nav
+    .getByRole('combobox', { name: messages.fa.common.language })
+    .selectOption('en');
+  await expect(page).toHaveURL('/en/reset-password');
+  await expect(
+    main.getByLabel(messages.en.auth.newPassword, { exact: true })
+  ).toBeVisible();
+  await expect(page.locator('a[href*="token="]')).toHaveCount(0);
+
+  // A fresh email link replaces the first one. Success clears the tab's copy.
+  await page.route('**/api/auth/reset-password?token=second', route =>
+    route.fulfill({ json: { valid: true, email: 'second@example.invalid' } })
+  );
+  await openPage(page, 'fa', '/reset-password?token=second');
+  await page.reload();
+  await expect(main.getByText('second@example.invalid')).toBeVisible();
+  await page.route('**/api/auth/reset-password', route =>
+    route.fulfill({ json: { success: true } })
+  );
+  await (await fillReset(page)).click();
+  await expect(main.getByRole('status')).toHaveText(t.passwordResetSuccess);
+  await page.reload();
+  await expect(main.getByRole('alert')).toHaveText(t.invalidTokenDescription);
+});
+
+for (const loss of ['disconnect', 'server error']) {
+  test(`reset ${loss} and an invalid retry keep the sign-in option`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    const t = messages.fa.auth;
+    const main = page.getByRole('main');
+    await page.route('**/api/auth/reset-password?token=synthetic', route =>
+      route.fulfill({ json: { valid: true, email: scenario.sellerEmail } })
+    );
+    let attempts = 0;
+    await page.route('**/api/auth/reset-password', route => {
+      if (++attempts === 1)
+        return loss === 'disconnect'
+          ? route.abort('connectionreset')
+          : route.fulfill({ status: 500, json: { error: 'Server error' } });
+      return route.fulfill({ status: 400, json: { valid: false } });
+    });
+    await openPage(page, 'fa', '/reset-password?token=synthetic');
+    const submit = await fillReset(page);
+    await submit.click();
+    const login = main.getByRole('link', { name: t.signInNewPassword });
+    await expect(main.getByRole('alert')).toContainText(t.resetUncertain);
+    await expect(login).toHaveAttribute('href', '/fa/auth/login');
+    await submit.click();
+    await expect(main.getByRole('alert')).toHaveText(t.resetMayHaveWorked);
+    await expect(login).toHaveAttribute('href', '/fa/auth/login');
+    await expect(
+      main.getByRole('link', { name: t.requestNewResetLink })
+    ).toHaveAttribute('href', '/fa/forgot-password');
+    await page.reload();
+    await expect(main.getByRole('alert')).toHaveText(t.invalidTokenDescription);
+  });
+}
+
+test('a failed session read after successful credentials still goes home', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  const main = page.getByRole('main');
+  const t = messages.en.auth;
+  await openPage(page, 'en', '/auth/login');
+  await page.route('**/api/auth/callback/credentials', route =>
+    route.fulfill({ json: { url: new URL('/en', page.url()).href } })
+  );
+  await page.route('**/api/auth/session', route =>
+    route.abort('connectionreset')
+  );
+  await main.getByLabel(t.email, { exact: true }).fill(scenario.sellerEmail);
+  await main.getByLabel(t.password, { exact: true }).fill('synthetic');
+  await main.getByRole('button', { name: t.login, exact: true }).click();
+  await expect(page).toHaveURL('/en');
+});
+
+test('connection lost after registration leaves a focused confirmation and a safe login link', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  const callback = '?callbackUrl=' + encodeURIComponent('/fa/cart');
+  const t = messages.fa.auth;
+  await page.route('**/api/auth/callback/credentials', route =>
+    route.abort('connectionreset')
+  );
+  await openPage(page, 'fa', '/auth/register' + callback);
+  await fillBuyer(page, scenario.sellerEmail);
+  const main = page.getByRole('main');
+  await expect(main.getByText(t.accountReady)).toBeFocused();
+  await expect(page).toHaveURL('/fa/auth/register' + callback);
+  await expect(main.locator('form')).toHaveCount(0);
+  await expect(
+    main.getByRole('link', { name: t.login, exact: true })
+  ).toHaveAttribute('href', '/fa/auth/login' + callback);
+});

@@ -17,6 +17,8 @@ async function run() {
   const ip = 'registration-' + id;
   const email = (n: number) => `maker-${n}-${id}@example.invalid`;
   const emails = Array.from({ length: 8 }, (_, n) => email(n));
+  const legacy = email(0).toUpperCase();
+  emails.push(legacy);
   const rateLimit = loadRoute<typeof import('../lib/rateLimit')>(
     'lib/rateLimit.ts',
     {
@@ -30,16 +32,16 @@ async function run() {
   // Ensure both duplicate-email requests pass the initial lookup before either writes.
   const bothRead = Promise.withResolvers<void>();
   let reads = 0;
-  const user = {
-    async findUnique(args: { where: { email: string } }) {
-      const result = await prisma.user.findUnique(args);
-      if (args.where.email === email(6)) {
+  const db = {
+    user: prisma.user,
+    async $queryRaw(sql: TemplateStringsArray, address: string) {
+      const result = await prisma.$queryRaw(sql, address);
+      if (address === email(6)) {
         if (++reads === 2) bothRead.resolve();
         await bothRead.promise;
       }
       return result;
     },
-    create: prisma.user.create,
   };
   const { POST } = loadRoute<typeof import('../app/api/auth/register/route')>(
     'app/api/auth/register/route.ts',
@@ -48,25 +50,30 @@ async function run() {
       bcryptjs: bcrypt,
       zod: { z },
       '@/lib/json-input': jsonInput,
-      '@/lib/db': { prisma: { user } },
+      '@/lib/db': { prisma: db },
       '@/lib/auth-security': security,
       '@/lib/captcha': captcha,
       '@/lib/shop-handle': handles,
       '@/lib/rateLimit': rateLimit,
     }
   );
-  const register = (n: number, shopName?: string, displayName = '  مریم  ') =>
+  const register = (
+    n: number,
+    shopName?: string,
+    displayName = '  مریم  ',
+    address = email(n)
+  ) =>
     POST(
       new NextRequest('http://127.0.0.1/api/auth/register', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-forwarded-for': ip,
+          'x-forwarded-for': ip + '-' + n,
           'accept-language': 'fa',
           'accept-encoding': 'gzip',
         },
         body: JSON.stringify({
-          email: email(n),
+          email: address,
           password: 'Synthetic42!Clay',
           name: '  نام خصوصی  ',
           role: 'SELLER',
@@ -90,7 +97,12 @@ async function run() {
       concurrent,
       'Duplicate ' + id,
     ];
-    for (let i = 0; i < 4; i++)
+    assert.equal(
+      (await register(0, ' ' + names[0] + ' ', undefined, '  ' + legacy + '  '))
+        .status,
+      200
+    );
+    for (let i = 1; i < 4; i++)
       assert.equal((await register(i, ' ' + names[i] + ' ')).status, 200);
     const shops = await Promise.all([
       register(4, concurrent),
@@ -152,11 +164,23 @@ async function run() {
     assert.equal(addresses.size, 7);
     assert.ok(addresses.has(handles.shopHandle(latin)));
     assert.ok(addresses.has(handles.shopHandle(concurrent)));
+
+    await prisma.user.update({
+      where: { email: email(0) },
+      data: { email: legacy },
+    });
+    const duplicate = await register(0, 'New shop');
+    assert.equal(duplicate.status, 400);
+    assert.equal((await duplicate.json()).code, 'EMAIL_TAKEN');
   } finally {
     await prisma.sellerProfile.deleteMany({ where: { user: where } });
     await prisma.user.deleteMany({ where });
     await prisma.rateLimit.deleteMany({
-      where: { identifier: `ip:${ip}:/api/auth/register` },
+      where: {
+        identifier: {
+          in: emails.map((_, n) => `ip:${ip}-${n}:/api/auth/register`),
+        },
+      },
     });
     await prisma.$disconnect();
   }

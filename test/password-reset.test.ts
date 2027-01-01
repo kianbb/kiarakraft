@@ -114,6 +114,13 @@ function fixture() {
   });
   const database = {
     ...client(() => state),
+    async $queryRaw(sql: TemplateStringsArray, lower: string) {
+      if (lookupFailure) throw new Error('Synthetic lookup failure');
+      assert.match(sql.join('?'), /lower\(email/);
+      return state.user.email.toLowerCase() === lower
+        ? [{ ...state.user }]
+        : [];
+    },
     async $transaction<T>(callback: (tx: unknown) => Promise<T>) {
       const pending = structuredClone(state);
       const result = await callback(client(() => pending));
@@ -218,6 +225,7 @@ async function run() {
       })
     );
 
+  store.state().user.email = 'Reset@Example.invalid';
   const known = await forgotRequest('  RESET@EXAMPLE.INVALID  ');
   assert.equal(known.status, 200);
   const knownBody = await known.json();
@@ -232,8 +240,29 @@ async function run() {
     'Only digests may be stored'
   );
   assert.equal(sent[0].locale, 'en');
+  store.state().user.email = 'reset@example.invalid';
   const unknown = await forgotRequest('missing@example.invalid');
   assert.deepEqual(await unknown.json(), knownBody);
+  const ambiguous = loadRoute<{ POST: Handler }>(
+    'app/api/auth/forgot-password/route.ts',
+    {
+      ...dependencies,
+      '@/lib/prisma': {
+        prisma: {
+          ...store.database,
+          $queryRaw: async () => [
+            { ...store.state().user, email: 'Reset@example.invalid' },
+            { ...store.state().user, email: 'ReSET@example.invalid' },
+          ],
+        },
+      },
+    }
+  );
+  const ambiguousResult = await ambiguous.POST(
+    request('forgot-password', { email: 'reset@example.invalid', locale: 'en' })
+  );
+  assert.deepEqual(await ambiguousResult.json(), knownBody);
+  assert.equal(sent.length, 1);
   store.failLookup(true);
   assert.deepEqual(
     await (await forgotRequest('reset@example.invalid')).json(),

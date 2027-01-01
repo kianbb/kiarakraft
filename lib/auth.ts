@@ -30,11 +30,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials, req) {
-        if (!credentials?.email || !credentials?.password) {
+        if (typeof credentials?.email !== 'string' || !credentials.password) {
           return null;
         }
 
-        const email = credentials.email as string;
+        const email = credentials.email.trim();
         const password = credentials.password as string;
 
         // Validate email format
@@ -55,13 +55,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           throw error;
         }
 
-        // Find user
-        const user = await prisma.user.findUnique({
-          where: {
-            email: email,
-          },
-          select: { ...sessionUserSelect, password: true },
-        });
+        // Legacy accounts can differ only in case. Never try a second
+        // account after an exact match, even if its password is wrong.
+        const lookup = (email: string) =>
+          prisma.user.findUnique({
+            where: { email },
+            select: { ...sessionUserSelect, password: true },
+          });
+        const lower = email.toLowerCase();
+        const user =
+          (await lookup(email)) ??
+          (lower !== email ? await lookup(lower) : null);
 
         if (!user) {
           // Record failed attempt
