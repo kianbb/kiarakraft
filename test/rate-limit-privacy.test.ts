@@ -20,6 +20,7 @@ function harness() {
     auth: 'user' as 'user' | 'anonymous' | 'error',
     userId: privateSentinel,
     databaseError: false,
+    lookupError: false,
     cleanupError: false,
     authCalls: 0,
     cleanups: 0,
@@ -62,6 +63,7 @@ function harness() {
       }
     },
     async findUnique({ where }: { where: { identifier: string } }) {
+      if (state.lookupError) throw new Error(privateSentinel);
       return entries.get(where.identifier) || null;
     },
   };
@@ -228,6 +230,10 @@ async function checkShopperLimits() {
   for (let i = 0; i < 5; i++)
     assert.equal((await paymentRateLimit(create)).allowed, true);
   assert.equal((await paymentRateLimit(create)).allowed, false);
+  // The database refused it, so losing only the reset time cannot admit it.
+  h.state.lookupError = true;
+  assert.equal((await paymentRateLimit(create)).allowed, false);
+  h.state.lookupError = false;
   assert.equal((await paymentCallbackRateLimit(callback)).remainingRequests, 4);
 
   h.state.auth = 'user';

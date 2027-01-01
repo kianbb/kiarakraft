@@ -34,10 +34,10 @@ export async function consumeRateLimit(
     };
   }
 
-  const blocked = await prisma.rateLimit.findUnique({
-    where: { identifier },
-    select: { resetTime: true },
-  });
+  // The request is already refused; a failed lookup only loses the reset time.
+  const blocked = await prisma.rateLimit
+    .findUnique({ where: { identifier }, select: { resetTime: true } })
+    .catch(() => null);
   return {
     allowed: false,
     remainingRequests: 0,
