@@ -174,9 +174,7 @@ export default async function OrdersPage({ params }: OrdersPageProps) {
                         {formatDate(order.createdAt, isRTL ? 'fa-IR' : 'en-US')}
                       </p>
                     </div>
-                    <ChevronRight
-                      className={`h-5 w-5 text-gray-400 ${isRTL ? 'rotate-180' : ''}`}
-                    />
+                    <ChevronRight className="h-5 w-5 text-gray-400 rtl:rotate-180" />
                   </div>
 
                   {/* Order Items Preview */}

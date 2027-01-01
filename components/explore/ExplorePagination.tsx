@@ -77,6 +77,18 @@ export function ExplorePagination({
   if (totalPages <= 1) return null;
 
   const visiblePages = getVisiblePages();
+  const previous = (
+    <>
+      <ChevronLeft className="h-4 w-4 me-1 rtl:rotate-180" />
+      {t('previous')}
+    </>
+  );
+  const next = (
+    <>
+      {t('next')}
+      <ChevronRight className="h-4 w-4 ms-1 rtl:rotate-180" />
+    </>
+  );
 
   return (
     <div
@@ -87,22 +99,12 @@ export function ExplorePagination({
       {currentPage > 1 ? (
         <Link href={createPageUrl(currentPage - 1)}>
           <Button variant="outline" size="sm">
-            {isFa ? (
-              <ChevronRight className="h-4 w-4 ml-1" />
-            ) : (
-              <ChevronLeft className="h-4 w-4 mr-1" />
-            )}
-            {t('previous')}
+            {previous}
           </Button>
         </Link>
       ) : (
         <Button variant="outline" size="sm" disabled>
-          {isFa ? (
-            <ChevronRight className="h-4 w-4 ml-1" />
-          ) : (
-            <ChevronLeft className="h-4 w-4 mr-1" />
-          )}
-          {t('previous')}
+          {previous}
         </Button>
       )}
 
@@ -137,22 +139,12 @@ export function ExplorePagination({
       {currentPage < totalPages ? (
         <Link href={createPageUrl(currentPage + 1)}>
           <Button variant="outline" size="sm">
-            {t('next')}
-            {isFa ? (
-              <ChevronLeft className="h-4 w-4 mr-1" />
-            ) : (
-              <ChevronRight className="h-4 w-4 ml-1" />
-            )}
+            {next}
           </Button>
         </Link>
       ) : (
         <Button variant="outline" size="sm" disabled>
-          {t('next')}
-          {isFa ? (
-            <ChevronLeft className="h-4 w-4 mr-1" />
-          ) : (
-            <ChevronRight className="h-4 w-4 ml-1" />
-          )}
+          {next}
         </Button>
       )}
     </div>

@@ -531,6 +531,8 @@
     "totalOrders": "کل سفارشات",
     "totalRevenue": "کل درآمد",
     "averageRating": "میانگین امتیاز",
+    "ratingSummary": "{average} ({count, number} نظر)",
+    "noReviewsYet": "هنوز نظری ثبت نشده است",
     "recentOrders": "سفارشات اخیر",
     "recentProducts": "محصولات اخیر",
     "manageProducts": "مدیریت محصولات",

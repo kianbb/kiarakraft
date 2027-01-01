@@ -531,6 +531,8 @@
     "totalOrders": "Total Orders",
     "totalRevenue": "Total Revenue",
     "averageRating": "Average Rating",
+    "ratingSummary": "{average} ({count, plural, one {# review} other {# reviews}})",
+    "noReviewsYet": "No reviews yet",
     "recentOrders": "Recent Orders",
     "recentProducts": "Recent Products",
     "manageProducts": "Manage Products",
