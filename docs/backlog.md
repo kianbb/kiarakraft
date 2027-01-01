@@ -47,3 +47,7 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 ## CI
 
 - The browser job's Chromium install (`npx playwright install --with-deps chromium`) took 14 minutes on one run because of slow package mirrors. Cache the Playwright browsers keyed on the Playwright version, or use the official Playwright container image.
+
+## Photo uploads (from Codex review of PR #372)
+
+- Use the existing job queue for one photo cleanup job that handles originals from uploads never attached to a listing, private copies left behind when deletion failed after the listing row was removed, and uploads that finish at the provider after the request times out.
