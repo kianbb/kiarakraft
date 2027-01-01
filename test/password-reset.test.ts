@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import * as resets from '../lib/password-reset';
+import * as rateWindow from '../lib/rate-limit-window';
 import { loadRoute } from './helpers/load-route';
 
 type User = {
@@ -528,6 +529,7 @@ async function run() {
   const dependenciesForLimiter: Record<string, unknown> = {
     'next/server': { NextRequest },
     './prisma': { prisma: {} },
+    './rate-limit-window': rateWindow,
     '@/lib/auth': { auth: async () => null },
   };
   runInNewContext(

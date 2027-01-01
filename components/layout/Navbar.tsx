@@ -70,6 +70,7 @@ function CartBadge() {
           cache: 'no-store',
           signal: controller.signal,
         });
+        if (res.status === 401 && !controller.signal.aborted) setCartCount(0);
         if (!res.ok) return;
         const items = await res.json();
         if (

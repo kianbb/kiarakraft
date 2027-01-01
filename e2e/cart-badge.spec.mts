@@ -38,7 +38,7 @@ for (const locale of locales) {
     page,
   }) => {
     let id = 'first-buyer';
-    let fail = false;
+    let status = 200;
     await page.route('**/api/auth/session', route =>
       route.fulfill({
         json: {
@@ -47,9 +47,9 @@ for (const locale of locales) {
       })
     );
     await page.route('**/api/cart', route =>
-      fail
-        ? route.fulfill({ status: 429, json: { error: 'Rate limit exceeded' } })
-        : route.fulfill({ json: [{ quantity: 1 }, { quantity: 2 }] })
+      status === 200
+        ? route.fulfill({ json: [{ quantity: 1 }, { quantity: 2 }] })
+        : route.fulfill({ status, json: { error: 'Cart unavailable' } })
     );
     await openPage(page, locale);
     const cart = page.locator(cartLink);
@@ -58,14 +58,17 @@ for (const locale of locales) {
     });
     await expect(badge).toBeVisible();
 
-    fail = true;
-    const refresh = page.waitForResponse(
-      response =>
-        new URL(response.url()).pathname === '/api/cart' &&
-        response.status() === 429
-    );
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await (await refresh).finished();
+    const refresh = async (nextStatus: number) => {
+      status = nextStatus;
+      const response = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === '/api/cart' &&
+          response.status() === nextStatus
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await (await response).finished();
+    };
+    await refresh(429);
     // Allow React to render any change caused by the failed response.
     await page.evaluate(
       () =>
@@ -75,6 +78,12 @@ for (const locale of locales) {
     );
     await expect(badge).toBeVisible();
 
+    await refresh(401);
+    await expect(cart).toHaveAccessibleName(t.navigation.cart);
+    await refresh(200);
+    await expect(badge).toBeVisible();
+
+    status = 429;
     id = 'second-buyer';
     await page.evaluate(() =>
       document.dispatchEvent(new Event('visibilitychange'))

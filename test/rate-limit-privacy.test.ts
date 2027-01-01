@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import type { NextRequest } from 'next/server';
+import * as rateWindow from '../lib/rate-limit-window';
 import { loadRoute } from './helpers/load-route';
 
 type RateLimitModule = typeof import('../lib/rateLimit');
@@ -21,7 +22,6 @@ function harness() {
     databaseError: false,
     cleanupError: false,
     authCalls: 0,
-    transactions: 0,
     cleanups: 0,
     memoryDeletes: 0,
   };
@@ -64,26 +64,32 @@ function harness() {
     async findUnique({ where }: { where: { identifier: string } }) {
       return entries.get(where.identifier) || null;
     },
-    async create({ data }: { data: Entry }) {
-      entries.set(data.identifier, { ...data });
-      return data;
-    },
-    async update({ where }: { where: { identifier: string } }) {
-      const entry = entries.get(where.identifier)!;
-      entry.count++;
-      return entry;
-    },
   };
   const dependencies = {
+    './rate-limit-window': rateWindow,
     './prisma': {
       prisma: {
         rateLimit: database,
-        async $transaction<T>(
-          callback: (tx: { rateLimit: typeof database }) => T
+        async $queryRaw(
+          _sql: TemplateStringsArray,
+          _id: string,
+          identifier: string,
+          windowMs: number,
+          maxRequests: number
         ) {
-          state.transactions++;
           if (state.databaseError) throw new Error(privateSentinel);
-          return callback({ rateLimit: database });
+          let entry = entries.get(identifier);
+          if (!entry || entry.resetTime.getTime() <= state.now) {
+            entry = {
+              identifier,
+              count: 0,
+              resetTime: new Clock(state.now + windowMs),
+            };
+            entries.set(identifier, entry);
+          }
+          if (entry.count >= maxRequests) return [];
+          entry.count++;
+          return [{ ...entry }];
         },
       },
     },
@@ -174,15 +180,17 @@ async function checkShopperLimits() {
     cartChangeRateLimit,
     orderRateLimit,
     paymentRateLimit,
+    paymentCallbackRateLimit,
   } = h.rateLimitModule;
   for (const [limit, path, method, max, minutes, anonymousMax] of [
     [cartReadRateLimit, '/api/cart', 'GET', 120, 1, 30],
     [cartChangeRateLimit, '/api/cart', 'POST', 60, 1, 30],
     [orderRateLimit, '/api/orders', 'POST', 10, 5, 10],
     [paymentRateLimit, '/api/payments/create', 'POST', 5, 15, 5],
-    [paymentRateLimit, '/api/payments/callback', 'GET', 5, 15, 5],
+    [paymentCallbackRateLimit, '/api/payments/callback', 'GET', 5, 15, 5],
   ] as const) {
     const shared = shopperRequest(path, method);
+    const alternate = shopperRequest(`/_next/data/build${path}.json`, method);
     const moved = shopperRequest(path, method, '192.0.2.2');
     h.state.userId = privateSentinel;
     h.state.auth = 'user';
@@ -193,6 +201,7 @@ async function checkShopperLimits() {
       assert.equal(result.resetTime, h.state.now + minutes * 60_000);
     }
     assert.equal((await limit(shared)).allowed, false);
+    assert.equal((await limit(alternate)).allowed, false);
     assert.equal((await limit(moved)).allowed, false);
     h.state.userId = 'second-buyer';
     assert.equal((await limit(shared)).remainingRequests, max - 1);
@@ -205,12 +214,22 @@ async function checkShopperLimits() {
       );
     }
     assert.equal((await limit(shared)).allowed, false);
+    assert.equal((await limit(alternate)).allowed, false);
     assert.equal((await limit(moved)).remainingRequests, anonymousMax - 1);
     h.state.now += minutes * 60_000 + 1;
     h.state.userId = privateSentinel;
     h.state.auth = 'user';
     assert.equal((await limit(shared)).remainingRequests, max - 1);
   }
+  // Callback requests still have their full allowance after five attempts.
+  h.state.userId = 'payment-buyer';
+  const create = shopperRequest('/api/payments/create', 'POST');
+  const callback = shopperRequest('/api/payments/callback');
+  for (let i = 0; i < 5; i++)
+    assert.equal((await paymentRateLimit(create)).allowed, true);
+  assert.equal((await paymentRateLimit(create)).allowed, false);
+  assert.equal((await paymentCallbackRateLimit(callback)).remainingRequests, 4);
+
   h.state.auth = 'user';
   const before = h.state.authCalls;
   await h.rateLimitModule.searchSuggestionsRateLimit(h.request);
