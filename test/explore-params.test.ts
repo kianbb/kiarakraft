@@ -3,6 +3,7 @@ import {
   exploreHref,
   parseExploreParams,
   parseExplorePrice,
+  parsePageParam,
 } from '../lib/explore-params';
 
 for (const input of [
@@ -98,3 +99,10 @@ assert.equal(
   parseExploreParams({ page: '9'.repeat(400) }).page,
   Number.MAX_SAFE_INTEGER
 );
+
+for (const value of [undefined, 'abc', '-1', '1.5', ['2', '3']]) {
+  assert.equal(parsePageParam(value), 1, String(value));
+}
+assert.equal(parsePageParam(' ۲ '), 2);
+assert.equal(parsePageParam('٣'), 3);
+assert.equal(parsePageParam('9'.repeat(400)), Number.MAX_SAFE_INTEGER);

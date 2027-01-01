@@ -704,14 +704,22 @@
     "document": "مدرک"
   },
   "shop": {
-    "verified": "تایید شده",
-    "seller": "فروشنده",
-    "memberSince": "عضو از",
-    "products": "محصولات",
-    "productsFrom": "محصولات از",
-    "productsFound": "محصول یافت شد",
-    "noProducts": "محصولی موجود نیست",
-    "checkBackLater": "برای محصولات جدید بعداً مراجعه کنید"
+    "verified": "سازندهٔ تأییدشده",
+    "website": "وب‌سایت فروشگاه",
+    "productCount": "{count, number} محصول",
+    "since": "عضو کیارا کرفت از <date>{month}</date>",
+    "products": "محصولات فروشگاه",
+    "empty": "این سازنده هنوز محصولی به فروشگاهش اضافه نکرده است.",
+    "browse": "مشاهدهٔ همهٔ محصولات",
+    "metadata": {
+      "title": "فروشگاه {name}",
+      "description": "محصولات دست‌ساز {name} را در کیارا کرفت ببینید."
+    },
+    "notFound": {
+      "title": "فروشگاه یافت نشد",
+      "description": "ممکن است نشانی این فروشگاه تغییر کرده باشد یا فروشگاه بسته شده باشد.",
+      "home": "بازگشت به صفحهٔ اصلی"
+    }
   },
   "categories": {
     "ceramics": "سرامیک",

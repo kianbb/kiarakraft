@@ -279,7 +279,7 @@ export default async function ExplorePage(props: PageProps) {
           <ExplorePagination
             currentPage={pagination.page}
             totalPages={pagination.pages}
-            filters={filters}
+            pageHref={page => exploreHref(locale, filters, { page })}
             locale={locale}
           />
         </>
