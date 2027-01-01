@@ -7,6 +7,7 @@ import {
   recordEvents,
 } from '../lib/events';
 import type { Prisma } from '@prisma/client';
+import * as rateWindow from '../lib/rate-limit-window';
 import { loadRoute } from './helpers/load-route';
 
 const listing = {
@@ -150,7 +151,7 @@ async function run() {
   >(
     'lib/rateLimit-atomic.ts',
     {
-      'node:crypto': { randomUUID: () => sessionId },
+      './rate-limit-window': rateWindow,
       './prisma': {
         prisma: {
           $queryRaw: async () => {

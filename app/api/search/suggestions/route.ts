@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { publicProductWhere } from '@/lib/public-product';
 import { prisma } from '@/lib/prisma';
-import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
+import { withRateLimit, searchSuggestionsRateLimit } from '@/lib/rateLimit';
 
 async function getSearchSuggestions(request: NextRequest) {
   try {
@@ -81,4 +81,7 @@ async function getSearchSuggestions(request: NextRequest) {
   }
 }
 
-export const GET = withRateLimit(orderRateLimit, getSearchSuggestions);
+export const GET = withRateLimit(
+  searchSuggestionsRateLimit,
+  getSearchSuggestions
+);

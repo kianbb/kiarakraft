@@ -30,7 +30,14 @@ const orderFixture = {
 const clientIP = `127.${parseInt(nonce.slice(0, 2), 16)}.${parseInt(nonce.slice(2, 4), 16)}.${parseInt(nonce.slice(4, 6), 16)}`;
 const loginRateIdentifier = `ip_attempts:${clientIP}`;
 const paymentCallback = '/api/payments/callback';
-const paymentRateIdentifier = `ip:${clientIP}:${paymentCallback}`;
+const smokeRateIdentifiers = [
+  `ip:${clientIP}:${paymentCallback}`,
+  ...[fixture.buyer, fixture.seller].flatMap(id => [
+    `user:${id}:${paymentCallback}`,
+    `user:${id}:/api/cart:read`,
+    `user:${id}:/api/cart:change`,
+  ]),
+];
 const profileRateIdentifier = `user:${fixture.seller}:/api/seller/profile`;
 const privateKeys = [
   'password',
@@ -146,11 +153,6 @@ async function run() {
   let modified = false;
   try {
     await verifyIdentity(client, env.KK_DATABASE_KIND);
-    const previousPaymentRate = await client.query(
-      'SELECT id FROM "RateLimit" WHERE identifier=$1',
-      [paymentRateIdentifier]
-    );
-    assert.equal(previousPaymentRate.rowCount, 0);
     const users = (
       await client.query(
         'SELECT id, email, role FROM "User" WHERE id = ANY($1::text[]) ORDER BY id',
@@ -227,6 +229,11 @@ async function run() {
 
     await client.query('BEGIN');
     try {
+      // Only clear counters once the synthetic accounts and fixtures are verified.
+      await client.query(
+        'DELETE FROM "RateLimit" WHERE identifier = ANY($1::text[])',
+        [smokeRateIdentifiers]
+      );
       const changed = await client.query(
         'UPDATE "SellerProfile" SET "verificationNotes"=$1, "docsFolder"=$1, "nationalIdHash"=$1, "verifiedBy"=$1 WHERE id=$2 AND "userId"=$3',
         [privateSentinel, fixture.shop, fixture.seller]
@@ -521,13 +528,36 @@ async function run() {
     const receiptTitles = { fa: 'جزئیات سفارش', en: 'Order Details' };
     for (const locale of ['fa', 'en']) {
       const buyerOrderPage = `/${locale}/account/orders/${orderFixture.id}`;
+      const redirects = [
+        [`/${locale}/order/${orderFixture.id}`, buyerOrderPage],
+        [`/${locale}/order/success?orderId=${orderFixture.id}`, buyerOrderPage],
+        [`/${locale}/order/success`, `/${locale}/account/orders`],
+      ];
+      for (const [from, destination] of redirects) {
+        const result = await buyer(from, { redirect: 'manual' });
+        assert.equal(result.status, 307);
+        assert.equal(
+          new URL(result.headers.get('location'), origin).href,
+          origin + destination
+        );
+      }
+      const deniedReceipt = await seller(buyerOrderPage);
+      // A streamed page keeps status 200 and carries the not-found marker instead.
+      assert.ok(
+        deniedReceipt.status === 404 ||
+          deniedReceipt.text.includes('NEXT_HTTP_ERROR_FALLBACK;404')
+      );
+      for (const secret of [orderFixture.trackingNo, 'not deliverable'])
+        assert.ok(!deniedReceipt.text.includes(secret));
+
       const orderHtml = await buyer(buyerOrderPage);
       const orderMarkup = assertReceiptMarkup(
         orderHtml,
         locale,
         receiptTitles[locale]
       );
-      assert.ok(orderMarkup.includes(orderFixture.trackingNo));
+      for (const shown of [orderFixture.trackingNo, 'not deliverable'])
+        assert.ok(orderMarkup.includes(shown));
       const orderRsc = await buyer(`${buyerOrderPage}?_rsc=`, {
         headers: { RSC: '1' },
       });
@@ -712,9 +742,10 @@ async function run() {
           await client.query('DELETE FROM "RateLimit" WHERE identifier=$1', [
             loginRateIdentifier,
           ]);
-          await client.query('DELETE FROM "RateLimit" WHERE identifier=$1', [
-            paymentRateIdentifier,
-          ]);
+          await client.query(
+            'DELETE FROM "RateLimit" WHERE identifier = ANY($1::text[])',
+            [smokeRateIdentifiers]
+          );
           await client.query('DELETE FROM "RateLimit" WHERE identifier=$1', [
             profileRateIdentifier,
           ]);
@@ -754,11 +785,11 @@ async function run() {
             [[fixture.buyer, fixture.seller], fixture.product]
           )
         ).rows;
-        const callbackRate = await client.query(
-          'SELECT id FROM "RateLimit" WHERE identifier=$1',
-          [paymentRateIdentifier]
+        const smokeRates = await client.query(
+          'SELECT id FROM "RateLimit" WHERE identifier = ANY($1::text[])',
+          [smokeRateIdentifiers]
         );
-        assert.equal(callbackRate.rowCount, 0);
+        assert.equal(smokeRates.rowCount, 0);
         assert.ok(
           JSON.stringify({
             shop,

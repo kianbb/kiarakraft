@@ -79,9 +79,15 @@ export const test = base.extend<{ scenario: Scenario }>({
     const sellerEmail = `seller-${search}@kiarakraft.invalid`;
     const contexts: BrowserContext[] = [];
     let usesSeededCart = false;
-    const cartRates = cartRateIdentifiers(ip);
+    const cartRates = cartRateIdentifiers(ip, userIds);
+    const checkoutRates = [
+      `user:${buyer}:/api/orders`,
+      `user:${buyer}:/api/payments/create`,
+      `user:${buyer}:/api/payments/callback`,
+    ];
     const sharedRates = [
       ...cartRates,
+      ...checkoutRates,
       ...roles.flatMap(role => [
         `account_lock:${email(role)}`,
         `login_attempts:${email(role)}`,
@@ -120,7 +126,7 @@ export const test = base.extend<{ scenario: Scenario }>({
         ]);
       }
       try {
-        await resetCartRateLimits();
+        await clearRateLimits(db, [...cartRates, ...checkoutRates]);
         await runScenario({
           title,
           search,
@@ -550,7 +556,7 @@ export async function openPage(page: Page, locale: Locale, route = '') {
   );
   // The language switcher and cart render after the global navigation hydrates.
   await expect(
-    page.getByRole('link', {
+    page.locator('[data-site-navbar]').getByRole('link', {
       name: new RegExp(messages[locale].navigation.cart),
     })
   ).toBeVisible();

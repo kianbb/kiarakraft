@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { withRateLimit, paymentRateLimit } from '@/lib/rateLimit';
+import { withRateLimit, paymentCallbackRateLimit } from '@/lib/rateLimit';
 import { orderIdSchema } from '@/lib/validation';
 
 async function resolveLocale(request: NextRequest): Promise<'fa' | 'en'> {
@@ -19,7 +19,7 @@ async function resolveLocale(request: NextRequest): Promise<'fa' | 'en'> {
 }
 
 export const GET = withRateLimit(
-  paymentRateLimit,
+  paymentCallbackRateLimit,
   async function (request: NextRequest) {
     const locale = await resolveLocale(request);
     function redirect(

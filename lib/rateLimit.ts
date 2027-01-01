@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { prisma } from './prisma';
+import { consumeRateLimit } from './rate-limit-window';
 import { auth } from '@/lib/auth';
 
 interface RateLimitConfig {
@@ -8,6 +9,7 @@ interface RateLimitConfig {
   skipSuccessfulRequests?: boolean; // Don't count successful requests
   useUserRateLimit?: boolean; // Use user-based rate limiting for authenticated users
   userMaxRequests?: number; // Different limit for authenticated users (optional)
+  bucket?: (signedIn: boolean) => string; // Share a counter across paths or split one path by action
 }
 
 // In-memory fallback storage for when database is unavailable
@@ -68,7 +70,7 @@ export function createRateLimiter(config: RateLimitConfig) {
     }
 
     // Create a unique identifier
-    const endpoint = new URL(request.url).pathname;
+    const endpoint = config.bucket?.(!!userId) ?? new URL(request.url).pathname;
     const identifier = userId
       ? `user:${userId}:${endpoint}` // User-based identifier
       : `ip:${ip}:${endpoint}`; // IP-based identifier
@@ -79,76 +81,22 @@ export function createRateLimiter(config: RateLimitConfig) {
         ? config.userMaxRequests
         : config.maxRequests;
 
-    const now = new Date();
-    const windowEnd = new Date(now.getTime() + config.windowMs);
-
     try {
-      // Use database transaction for atomic operations
-      const result = await prisma.$transaction(async tx => {
-        // First, clean up expired entries for this identifier
-        await tx.rateLimit.deleteMany({
-          where: {
-            identifier,
-            resetTime: {
-              lt: now,
-            },
-          },
-        });
-
-        // Get or create rate limit entry
-        const existingEntry = await tx.rateLimit.findUnique({
-          where: { identifier },
-        });
-
-        if (!existingEntry) {
-          // First request - create new entry
-          await tx.rateLimit.create({
-            data: {
-              identifier,
-              count: 1,
-              resetTime: windowEnd,
-            },
-          });
-
-          return {
-            allowed: true,
-            remainingRequests: maxRequests - 1,
-            resetTime: windowEnd.getTime(),
-          };
-        }
-
-        if (existingEntry.count >= maxRequests) {
-          console.warn('Rate limit blocked a request.');
-          return {
-            allowed: false,
-            remainingRequests: 0,
-            resetTime: existingEntry.resetTime.getTime(),
-          };
-        }
-
-        // Increment count
-        const updatedEntry = await tx.rateLimit.update({
-          where: { identifier },
-          data: {
-            count: {
-              increment: 1,
-            },
-          },
-        });
-
-        return {
-          allowed: true,
-          remainingRequests: maxRequests - updatedEntry.count,
-          resetTime: existingEntry.resetTime.getTime(),
-        };
-      });
-
+      const result = await consumeRateLimit(
+        prisma,
+        identifier,
+        config.windowMs,
+        maxRequests
+      );
+      if (!result.allowed) console.warn('Rate limit blocked a request.');
       return result;
     } catch {
       console.error('Rate limit database unavailable; using memory fallback.');
 
       // Use in-memory fallback when database is unavailable
       // This provides basic protection without completely denying service
+      const now = new Date();
+      const windowEnd = new Date(now.getTime() + config.windowMs);
       const fallbackEntry = memoryFallback.get(identifier);
 
       if (!fallbackEntry || fallbackEntry.resetTime < now) {
@@ -193,9 +141,20 @@ export function createRateLimiter(config: RateLimitConfig) {
 }
 
 // Pre-configured rate limiters for different endpoint types
-export const paymentRateLimit = createRateLimiter({
+const paymentLimits = {
   windowMs: 15 * 60 * 1000, // 15 minutes
   maxRequests: 5, // 5 payment attempts per 15 minutes
+  useUserRateLimit: true, // Buyers can share an address
+};
+
+export const paymentRateLimit = createRateLimiter({
+  ...paymentLimits,
+  bucket: () => '/api/payments/create',
+});
+
+export const paymentCallbackRateLimit = createRateLimiter({
+  ...paymentLimits,
+  bucket: () => '/api/payments/callback',
 });
 
 export const adminRateLimit = createRateLimiter({
@@ -209,9 +168,16 @@ export const authRateLimit = createRateLimiter({
   useUserRateLimit: false, // Auth endpoints use IP-based only (no user session yet)
 });
 
+export const searchSuggestionsRateLimit = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  maxRequests: 10,
+});
+
 export const orderRateLimit = createRateLimiter({
   windowMs: 5 * 60 * 1000, // 5 minutes
-  maxRequests: 10, // 10 orders per 5 minutes (increased from 3 to prevent blocking normal usage)
+  maxRequests: 10,
+  useUserRateLimit: true,
+  bucket: () => '/api/orders',
 });
 
 export const uploadRateLimit = createRateLimiter({
@@ -281,7 +247,21 @@ export const sellerRateLimit = createRateLimiter({
   userMaxRequests: 120, // Increased: 120 for authenticated sellers
 });
 
-export const cartRateLimit = createRateLimiter({
-  windowMs: 60 * 1000, // 1 minute
-  maxRequests: 30, // 30 cart operations per minute
+// Anonymous requests retain one IP allowance. Never key a change by item ID.
+const cartLimits = {
+  windowMs: 60 * 1000,
+  maxRequests: 30,
+  useUserRateLimit: true,
+};
+
+export const cartReadRateLimit = createRateLimiter({
+  ...cartLimits,
+  userMaxRequests: 120,
+  bucket: signedIn => (signedIn ? '/api/cart:read' : '/api/cart'),
+});
+
+export const cartChangeRateLimit = createRateLimiter({
+  ...cartLimits,
+  userMaxRequests: 60,
+  bucket: signedIn => (signedIn ? '/api/cart:change' : '/api/cart'),
 });
