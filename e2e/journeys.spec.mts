@@ -705,7 +705,7 @@ for (const locale of locales) {
           1
         );
         await expect(
-          buyer.getByText(scenario.title, { exact: true })
+          buyer.getByRole('main').getByText(scenario.title, { exact: true })
         ).toBeVisible();
         await expect(buyer).toHaveURL(`/${locale}/checkout`);
       },
@@ -730,16 +730,18 @@ for (const locale of locales) {
             url.searchParams.get('reason') === 'manual'
         );
         await expect(
-          buyer.getByRole('heading', { name: t.order.paymentPending })
+          buyer.getByRole('heading', { name: t.order.success, exact: true })
         ).toBeVisible();
         await expect(
-          buyer.getByText(t.order.offlinePaymentInstructions)
+          buyer.getByRole('main').getByText(t.order.offlinePaymentInstructions)
         ).toBeVisible();
         const orderId = new URL(buyer.url()).searchParams.get('orderId');
         if (!orderId)
           throw new Error('Offline order confirmation omitted its order ID.');
-        await expect(buyer.getByText(orderId, { exact: true })).toBeVisible();
-        const receiptPath = `/${locale}/order/${orderId}`;
+        await expect(
+          buyer.getByRole('main').getByText(orderId, { exact: true })
+        ).toBeVisible();
+        const receiptPath = `/${locale}/account/orders/${orderId}`;
         const viewOrder = buyer.getByRole('link', {
           name: t.order.viewOrder,
           exact: true,
@@ -748,10 +750,13 @@ for (const locale of locales) {
         await viewOrder.click();
         await expect(buyer).toHaveURL(receiptPath);
         await expect(
-          buyer.getByRole('heading', { name: t.order.success })
+          buyer.getByRole('heading', {
+            name: t.orders.orderDetails,
+            exact: true,
+          })
         ).toBeVisible();
         await expect(
-          buyer.getByText(scenario.title, { exact: true })
+          buyer.getByRole('main').getByText(scenario.title, { exact: true })
         ).toBeVisible();
         return orderId;
       },
@@ -814,7 +819,7 @@ for (const locale of locales) {
         }
         await openPage(buyer, locale, `/order/${orderId}`);
         await expect(
-          buyer.getByText(t.order.status_delivered, { exact: true }).first()
+          buyer.getByText(t.orders.delivered, { exact: true }).first()
         ).toBeVisible();
         await expect(
           buyer.getByText(tracking, { exact: true }).first()
@@ -841,12 +846,16 @@ for (const locale of locales) {
         await scenario.waitForReview(slug);
 
         await openPage(buyer, locale, '/account/orders');
-        // The thumbnail and the title both link to the order.
-        const orderLink = buyer
-          .locator(`a[href="/${locale}/account/orders/${orderId}"]`)
-          .first();
+        // Check the purchased thumbnail in history and on the receipt.
+        const orderLink = buyer.locator(
+          `a[href="/${locale}/account/orders/${orderId}"]`
+        );
         const thumbnails = [
-          orderLink.getByRole('img', { name: scenario.title, exact: true }),
+          buyer
+            .getByRole('main')
+            .getByRole('listitem')
+            .filter({ has: orderLink })
+            .getByRole('img', { name: scenario.title, exact: true }),
           buyer.getByRole('img', { name: scenario.title, exact: true }),
         ];
         for (const [index, thumbnail] of thumbnails.entries()) {

@@ -1,252 +1,194 @@
-import { buyerOrderListingSelect, toBuyerOrderListing } from '@/lib/order-read';
-import { auth } from '@/lib/auth';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { redirect } from 'next/navigation';
-import { prisma } from '@/lib/db';
-import { formatPrice, formatDate } from '@/lib/utils';
-import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
-import { Package, ChevronRight, Truck, CheckCircle, Clock } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { ArrowRight, ShoppingBag } from 'lucide-react';
+import { purchasePage, Thumbnail } from '@/components/checkout/PurchaseSummary';
+import {
+  OrderCode,
+  OrderDate,
+  OrderStatus,
+} from '@/components/order/OrderMeta';
 import { Button } from '@/components/ui/button';
-import Image from 'next/image';
+import { chooseLocale } from '@/i18n/request';
+import { auth } from '@/lib/auth';
+import { prisma } from '@/lib/db';
+import { displayDigits } from '@/lib/digits';
+import { buyerOrderListingSelect, toBuyerOrderListing } from '@/lib/order-read';
+import { formatPrice } from '@/lib/utils';
 
-interface OrdersPageProps {
-  params: Promise<{ locale: string }>;
+const pageSize = 12;
+
+function ordersUrl(locale: string, page: number) {
+  const path = `/${locale}/account/orders`;
+  return page === 1 ? path : `${path}?page=${page}`;
 }
 
-async function getUserOrders(userId: string, locale: string) {
-  const orders = await prisma.$transaction(
-    tx =>
-      tx.order.findMany({
-        where: { userId },
-        include: {
+async function readOrders(
+  userId: string,
+  request: string | string[] | undefined
+) {
+  const requested =
+    typeof request === 'string' && /^[1-9][0-9]*$/.test(request)
+      ? Number(request)
+      : 1;
+
+  return prisma.$transaction(
+    async tx => {
+      const where = { userId };
+      const count = await tx.order.count({ where });
+      const last = Math.max(1, Math.ceil(count / pageSize));
+      const current = Math.min(requested, last);
+      const orders = await tx.order.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (current - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          createdAt: true,
+          status: true,
+          totalToman: true,
           items: {
-            include: {
+            orderBy: { id: 'asc' },
+            take: 3,
+            select: {
+              id: true,
+              productId: true,
+              snapshotTitle: true,
+              snapshotTitleEn: true,
+              snapshotImageUrl: true,
               product: { select: buyerOrderListingSelect },
             },
           },
-          payment: true,
-          shipping: { select: { status: true, trackingNo: true } },
-          address: true,
         },
-        orderBy: { createdAt: 'desc' },
-      }),
+      });
+      return { count, current, last, orders };
+    },
     { isolationLevel: 'RepeatableRead' }
   );
-  return orders.map(order => ({
-    ...order,
-    items: order.items.map(item => ({
-      ...item,
-      product: toBuyerOrderListing(item, locale),
-    })),
-  }));
 }
 
-function getStatusBadge(status: string, t: (key: string) => string) {
-  const statusConfig = {
-    PENDING: {
-      label: t('pending'),
-      variant: 'secondary' as const,
-      icon: Clock,
-    },
-    PAID: { label: t('paid'), variant: 'default' as const, icon: CheckCircle },
-    PROCESSING: {
-      label: t('processing'),
-      variant: 'outline' as const,
-      icon: Package,
-    },
-    SHIPPED: { label: t('shipped'), variant: 'default' as const, icon: Truck },
-    DELIVERED: {
-      label: t('delivered'),
-      variant: 'default' as const,
-      icon: CheckCircle,
-    },
-    CANCELLED: {
-      label: t('cancelled'),
-      variant: 'destructive' as const,
-      icon: Clock,
-    },
-  };
-
-  const config =
-    statusConfig[status as keyof typeof statusConfig] || statusConfig.PENDING;
-  const Icon = config.icon;
-
-  return (
-    <Badge variant={config.variant} className="flex items-center gap-1">
-      <Icon className="h-3 w-3" />
-      {config.label}
-    </Badge>
-  );
-}
-
-interface ShippingInfo {
-  status: string;
-  trackingNo?: string | null;
-}
-
-function getShippingStatus(
-  shipping: ShippingInfo | null,
-  t: (key: string) => string
-) {
-  if (!shipping) return null;
-
-  const statusConfig = {
-    PROCESSING: { label: t('preparingShipment'), color: 'text-yellow-600' },
-    SHIPPED: { label: t('inTransit'), color: 'text-blue-600' },
-    DELIVERED: { label: t('delivered'), color: 'text-green-600' },
-    RETURNED: { label: t('returned'), color: 'text-red-600' },
-  };
-
-  const config = statusConfig[shipping.status as keyof typeof statusConfig];
-  if (!config) return null;
-
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      <Truck className={`h-4 w-4 ${config.color}`} />
-      <span className={config.color}>{config.label}</span>
-      {shipping.trackingNo && (
-        <span className="text-gray-500">#{shipping.trackingNo}</span>
-      )}
-    </div>
-  );
-}
-
-export default async function OrdersPage({ params }: OrdersPageProps) {
-  const { locale } = await params;
-  const session = await auth();
-
-  if (!session) {
-    redirect('/auth/login');
+export default async function OrdersPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
+  const [{ locale: requestedLocale }, { page }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
+  const locale = chooseLocale(requestedLocale);
+  setRequestLocale(locale);
+  const userId = (await auth())?.user?.id;
+  if (!userId) {
+    const callback = new URLSearchParams({ callbackUrl: ordersUrl(locale, 1) });
+    redirect(`/${locale}/auth/login?${callback}`);
   }
 
-  const t = await getTranslations('orders');
-  const orders = await getUserOrders(session.user.id, locale);
-  const isRTL = locale === 'fa';
+  const [t, common, { count, current, last, orders }] = await Promise.all([
+    getTranslations({ locale, namespace: 'orders' }),
+    getTranslations({ locale, namespace: 'common' }),
+    readOrders(userId, page),
+  ]);
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-5xl">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">{t('myOrders')}</h1>
-        <p className="text-muted-foreground">
-          {t('totalOrders', { count: orders.length })}
-        </p>
-      </div>
+    <div className={purchasePage}>
+      <header className="mb-7 space-y-2 lg:mb-9">
+        <h1 className="text-section font-extrabold">{t('myOrders')}</h1>
+        {count > 0 && (
+          <p className="text-muted-foreground">{t('totalOrders', { count })}</p>
+        )}
+      </header>
 
       {orders.length === 0 ? (
-        <div className="text-center py-12">
-          <Package className="h-16 w-16 mx-auto mb-6 text-muted-foreground opacity-50" />
-          <h2 className="text-xl font-semibold mb-2">{t('noOrders')}</h2>
-          <p className="text-muted-foreground mb-6">
-            {t('noOrdersDescription')}
-          </p>
-          <Link href="/explore">
-            <Button size="lg">{t('startShopping')}</Button>
-          </Link>
+        <div className="flex flex-col items-center gap-4 rounded-panel bg-muted px-4 py-12 text-center">
+          <ShoppingBag aria-hidden="true" className="size-10 text-primary" />
+          <h2 className="text-intro font-bold">{t('noOrders')}</h2>
+          <p className="text-muted-foreground">{t('noOrdersDescription')}</p>
+          <Button asChild className="mt-2 max-w-full">
+            <Link href={`/${locale}/explore`}>{t('startShopping')}</Link>
+          </Button>
         </div>
       ) : (
-        <div className="space-y-4">
-          {orders.map(order => {
-            const itemCount = order.items.reduce(
-              (sum, item) => sum + item.quantity,
-              0
-            );
-
-            return (
-              <Link
-                key={order.id}
-                href={`/${locale}/account/orders/${order.id}`}
-                className="block"
-              >
-                <div className="bg-white rounded-lg border p-6 hover:shadow-md transition-shadow cursor-pointer">
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <div className="flex items-center gap-3 mb-2">
-                        <p className="text-sm text-gray-500">
-                          {t('orderNumber')}:{' '}
-                          <span className="font-mono">
-                            #{order.id.slice(-8)}
-                          </span>
-                        </p>
-                        {getStatusBadge(order.status, t)}
-                      </div>
-                      <p className="text-sm text-gray-600">
-                        {formatDate(order.createdAt, isRTL ? 'fa-IR' : 'en-US')}
-                      </p>
-                    </div>
-                    <ChevronRight className="h-5 w-5 text-gray-400 rtl:rotate-180" />
+        <ul role="list" className="grid gap-4 lg:grid-cols-2">
+          {orders.map(order => (
+            <li key={order.id} className="min-w-0">
+              <article className="relative flex h-full flex-col gap-4 rounded-panel border bg-card p-4 hover:border-primary motion-safe:transition-colors sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 id={`order-number-${order.id}`} className="font-bold">
+                      {t('orderNumber')} <OrderCode value={order.id} />
+                    </h2>
+                    <p className="text-caption text-muted-foreground">
+                      <OrderDate date={order.createdAt} />
+                    </p>
                   </div>
-
-                  {/* Order Items Preview */}
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="flex -space-x-2">
-                      {order.items.slice(0, 3).map((item, index) => (
-                        <div
-                          key={item.id}
-                          className="relative grid size-12 place-items-center overflow-hidden rounded-full border-2 border-white bg-gray-100"
-                          style={{ zIndex: 3 - index }}
-                        >
-                          {item.product.images[0] ? (
-                            <Image
-                              src={item.product.images[0].url}
-                              alt={item.product.title}
-                              fill
-                              className="object-cover"
-                              sizes="48px"
-                            />
-                          ) : (
-                            <Package
-                              className="size-4 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </div>
-                      ))}
-                      {order.items.length > 3 && (
-                        <div className="w-12 h-12 rounded-full border-2 border-white bg-gray-200 flex items-center justify-center text-sm font-medium">
-                          +{order.items.length - 3}
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium">
-                        {itemCount} {t(itemCount === 1 ? 'item' : 'items')}
-                      </p>
-                      <p className="text-sm text-gray-500">
-                        {order.items
-                          .slice(0, 2)
-                          .map(item => item.product.title)
-                          .join(', ')}
-                        {order.items.length > 2 && '...'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Shipping Status */}
-                  {order.shipping && getShippingStatus(order.shipping, t)}
-
-                  {/* Footer */}
-                  <div className="flex justify-between items-center mt-4 pt-4 border-t">
-                    <div>
-                      <p className="text-sm text-gray-500">{t('total')}</p>
-                      <p className="text-lg font-semibold">
-                        {formatPrice(order.totalToman, locale)}
-                      </p>
-                    </div>
-
-                    {/* Delivery Address */}
-                    <div className="text-right">
-                      <p className="text-sm text-gray-500">{t('deliveryTo')}</p>
-                      <p className="text-sm font-medium">
-                        {order.address.city}, {order.address.province}
-                      </p>
-                    </div>
-                  </div>
+                  <OrderStatus status={order.status} />
                 </div>
+                <div className="flex flex-wrap gap-2">
+                  {order.items.map(item => {
+                    const product = toBuyerOrderListing(item, locale);
+                    return (
+                      <Thumbnail
+                        key={item.id}
+                        src={product.images[0]?.url}
+                        alt={displayDigits(product.title, locale)}
+                        small
+                      />
+                    );
+                  })}
+                </div>
+                <div className="mt-auto flex flex-wrap items-end justify-between gap-3 border-t pt-3">
+                  <dl>
+                    <dt className="text-caption text-muted-foreground">
+                      {t('total')}
+                    </dt>
+                    <dd className="font-bold">
+                      {formatPrice(order.totalToman, locale)}
+                    </dd>
+                  </dl>
+                  <Link
+                    href={`/${locale}/account/orders/${encodeURIComponent(order.id)}`}
+                    id={`order-action-${order.id}`}
+                    aria-labelledby={`order-action-${order.id} order-number-${order.id}`}
+                    className="inline-flex min-h-control min-w-0 items-center gap-2 font-semibold text-primary underline underline-offset-4 after:absolute after:inset-0 after:rounded-panel"
+                  >
+                    {t('viewOrder')}
+                    <ArrowRight
+                      aria-hidden="true"
+                      className="size-4 shrink-0 rtl:rotate-180"
+                    />
+                  </Link>
+                </div>
+              </article>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {last > 1 && (
+        <nav
+          aria-label={t('pagination')}
+          className="mt-7 flex flex-wrap items-center gap-3"
+        >
+          {current > 1 && (
+            <Button asChild variant="outline">
+              <Link href={ordersUrl(locale, current - 1)}>
+                {common('previous')}
               </Link>
-            );
-          })}
-        </div>
+            </Button>
+          )}
+          <p>{t('pageOf', { current, last })}</p>
+          {current < last && (
+            <Button asChild variant="outline">
+              <Link href={ordersUrl(locale, current + 1)}>
+                {common('next')}
+              </Link>
+            </Button>
+          )}
+        </nav>
       )}
     </div>
   );

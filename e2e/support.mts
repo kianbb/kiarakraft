@@ -444,9 +444,11 @@ export async function openPage(page: Page, locale: Locale, route = '') {
   );
   // The language switcher and cart render after the global navigation hydrates.
   await expect(
-    page.getByRole('link', {
-      name: new RegExp(messages[locale].navigation.cart),
-    })
+    page
+      .getByRole('link', {
+        name: new RegExp(messages[locale].navigation.cart),
+      })
+      .first()
   ).toBeVisible();
 }
 

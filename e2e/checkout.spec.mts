@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import {
   addToCart,
@@ -46,8 +47,29 @@ async function checkWidths(page: Page, isMobile: boolean) {
   }
 }
 
+async function checkOrderLayout(page: Page, isMobile: boolean) {
+  await checkWidths(page, isMobile);
+  const { violations } = await new AxeBuilder({ page })
+    .include('main')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(
+    violations.map(({ id, nodes }) => ({
+      id,
+      targets: nodes.map(node => node.target),
+    }))
+  ).toEqual([]);
+}
+
 for (const locale of locales) {
-  const { checkout: t, common, cart, product } = messages[locale];
+  const {
+    checkout: t,
+    common,
+    cart,
+    product,
+    order,
+    orders: orderText,
+  } = messages[locale];
   const number = new Intl.NumberFormat(locale);
 
   test(`${locale} failed cart edits roll back to the last confirmed quantity`, async ({
@@ -312,6 +334,7 @@ for (const locale of locales) {
 
   test(`${locale} a changed price requires a fresh review before placing exactly one order`, async ({
     scenario,
+    isMobile,
   }) => {
     const page = await scenario.newPage();
     const slug = await scenario.addBowlListing(4);
@@ -320,13 +343,20 @@ for (const locale of locales) {
     await openPage(page, locale, '/checkout');
     const next = page.getByRole('button', { name: common.next, exact: true });
     await next.click();
-    await page.getByText(t.standardShipping, { exact: true }).click();
+    const formatAmount = (amount: number) =>
+      `${number.format(amount)} ${common.currency}`;
+    const deliveryCost = 120000;
+    const express = page.locator('label').filter({
+      has: page.getByText(t.expressShipping, { exact: true }),
+    });
+    const deliveryPrice = await express
+      .getByText(formatAmount(deliveryCost), { exact: true })
+      .innerText();
+    await express.getByText(t.expressShipping, { exact: true }).click();
     await next.click();
     const summary = page.getByRole('region', { name: t.orderSummary });
     const total = summary.locator('dd').last();
-    await expect(total).toHaveText(
-      `${number.format(150000)} ${common.currency}`
-    );
+    await expect(total).toHaveText(formatAmount(100000 + deliveryCost));
     await scenario.changeBowlPrice(135000);
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     const statuses: number[] = [];
@@ -343,9 +373,7 @@ for (const locale of locales) {
     const changed = page.getByRole('alert').filter({ hasText: t.cartChanged });
     await expect(changed).toBeFocused();
     await expect(changed).toContainText(scenario.title);
-    await expect(total).toHaveText(
-      `${number.format(185000)} ${common.currency}`
-    );
+    await expect(total).toHaveText(formatAmount(135000 + deliveryCost));
     const confirm = page.getByRole('button', {
       name: t.confirmRevisedOrder,
       exact: true,
@@ -361,21 +389,123 @@ for (const locale of locales) {
         url.searchParams.get('reason') === 'manual'
     );
     expect(statuses).toEqual([409, 200]);
-    expect(await scenario.bowlOrderTotals()).toEqual([185000]);
+    expect(await scenario.bowlOrderTotals()).toEqual([135000 + deliveryCost]);
+
+    const orderId = new URL(page.url()).searchParams.get('orderId');
+    if (!orderId)
+      throw new Error('The order result must include its order number.');
+    const receiptPath = `/${locale}/account/orders/${orderId}`;
+    const main = page.getByRole('main');
+    await expect(
+      main.getByRole('heading', { name: order.success })
+    ).toBeVisible();
+    await expect(main.getByText(order.paymentPendingManual)).toBeVisible();
+    await expect(
+      main.getByText(order.offlinePaymentInstructions)
+    ).toBeVisible();
+    await expect(main.getByText(orderId, { exact: true })).toHaveAttribute(
+      'dir',
+      'ltr'
+    );
+    await expect(
+      main.getByRole('link', { name: order.continueShopping })
+    ).toHaveAttribute('href', `/${locale}/explore`);
+    const viewOrder = main.getByRole('link', {
+      name: order.viewOrder,
+      exact: true,
+    });
+    await expect(viewOrder).toHaveAttribute('href', receiptPath);
+    await checkOrderLayout(page, isMobile);
+    await viewOrder.click();
+    await expect(page).toHaveURL(receiptPath);
+    const receiptSummary = main.getByRole('region', {
+      name: orderText.paymentSummary,
+    });
+    await expect(receiptSummary.locator('dd')).toHaveText([
+      formatAmount(135000),
+      deliveryPrice,
+      formatAmount(135000 + deliveryCost),
+      orderText.pending,
+    ]);
+    const delivery = main.getByRole('region', { name: orderText.shippingInfo });
+    await expect(
+      delivery.getByText(t.expressShipping, { exact: true })
+    ).toBeVisible();
+    await expect(
+      delivery.getByText(deliveryPrice, { exact: true })
+    ).toBeVisible();
+    const items = main.getByRole('region', { name: orderText.orderItems });
+    await expect(items.locator('dd')).toHaveText([
+      number.format(1),
+      formatAmount(135000),
+      formatAmount(135000),
+    ]);
+    await checkOrderLayout(page, isMobile);
+
+    await scenario.changeBowlPrice(145000);
+    const oldPath = `/${locale}/order/${orderId}`;
+    const redirected = await page.goto(oldPath);
+    await expect(page).toHaveURL(receiptPath);
+    const redirectSource = redirected?.request().redirectedFrom();
+    expect(redirectSource && new URL(redirectSource.url()).pathname).toBe(
+      oldPath
+    );
+    await expect(
+      main.getByRole('heading', { name: orderText.orderDetails })
+    ).toBeVisible();
+    await expect(items.locator('dd')).toHaveText([
+      number.format(1),
+      formatAmount(135000),
+      formatAmount(135000),
+    ]);
+
+    await openPage(
+      page,
+      locale,
+      `/order/failed?reason=verification_failed&orderId=${orderId}`
+    );
+    await expect(
+      main.getByRole('heading', { name: order.paymentFailed })
+    ).toBeVisible();
+    await expect(main.getByText(order.paymentVerificationFailed)).toBeVisible();
+    await expect(viewOrder).toHaveAttribute('href', receiptPath);
+    await expect(
+      main.locator(`a[href="/${locale}/checkout"], a[href="/${locale}/cart"]`)
+    ).toHaveCount(0);
+    await checkOrderLayout(page, isMobile);
+    await viewOrder.click();
+    await expect(page).toHaveURL(receiptPath);
+    await expect(
+      receiptSummary.getByText(orderText.pending, { exact: true })
+    ).toBeVisible();
+
+    await openPage(page, locale, '/order/failed?reason=payment_not_found');
+    await expect(
+      main.getByRole('link', { name: order.backToCart })
+    ).toHaveAttribute('href', `/${locale}/cart`);
+    await expect(viewOrder).toHaveCount(0);
+
+    await openPage(page, locale, '/account/orders');
+    await expect(
+      main.getByRole('link', { name: new RegExp(orderId) })
+    ).toHaveAttribute('href', receiptPath);
+    await checkOrderLayout(page, isMobile);
+    expect(await scenario.bowlOrderTotals()).toEqual([135000 + deliveryCost]);
   });
 
   test(`${locale} payment setup failure opens the created order exactly once`, async ({
     scenario,
   }) => {
     const page = await scenario.newPage();
-    await fillSeededCart(page, scenario, locale);
-    const id = 'synthetic-pending';
+    const slug = await scenario.addBowlListing(4);
+    await signIn(page, locale, 'buyer', `/${locale}/product/${slug}`);
+    await addToCart(page, locale);
     const orders: unknown[] = [];
     const payments: unknown[] = [];
     const release = Promise.withResolvers<void>();
     await page.route('**/api/orders?*', route => {
       orders.push(route.request().postDataJSON());
-      return route.fulfill({ json: { id } });
+      return route.fallback();
     });
     await page.route('**/api/payments/create?*', async route => {
       payments.push(route.request().postDataJSON());
@@ -385,19 +515,6 @@ for (const locale of locales) {
         json: { error: 'Raw payment failure' },
       });
     });
-    await page.route(`**/api/orders/${id}?*`, route =>
-      route.fulfill({
-        json: {
-          id,
-          status: 'PENDING',
-          createdAt: '2026-01-01T00:00:00Z',
-          totalToman: 100000,
-          address: home,
-          shipping: null,
-          items: [],
-        },
-      })
-    );
     await openPage(page, locale, '/checkout');
     const next = page.getByRole('button', { name: common.next, exact: true });
     await next.click();
@@ -407,17 +524,32 @@ for (const locale of locales) {
       name: t.placeOrder,
       exact: true,
     });
-    await submit.evaluate((button: HTMLButtonElement) => {
-      button.click();
-      button.click();
-    });
+    const [created] = await Promise.all([
+      page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === '/api/orders' &&
+          response.request().method() === 'POST'
+      ),
+      submit.evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+      }),
+    ]);
+    expect(created.ok()).toBe(true);
+    const { id } = await created.json();
+    expect(typeof id).toBe('string');
     await expect.poll(() => payments).toEqual([{ orderId: id }]);
     await expect(
       page.getByRole('button', { name: t.placing, exact: true })
     ).toBeDisabled();
     release.resolve();
-    await expect(page).toHaveURL(`/${locale}/order/${id}`);
+    await expect(page).toHaveURL(`/${locale}/account/orders/${id}`);
     await expect(page.getByText(id, { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: orderText.paymentSummary })
+        .getByText(orderText.noPaymentRecord)
+    ).toBeVisible();
     await expect(page.getByText('Raw payment failure')).toHaveCount(0);
     expect(orders).toHaveLength(1);
     expect(orders[0]).toMatchObject({

@@ -2,17 +2,14 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { formatPrice } from '@/lib/utils';
+import { shippingLabels } from './PurchaseSummary';
 import {
   SHIPPING_METHODS,
   SHIPPING_PRICES,
   type ShippingMethod,
 } from '@/lib/shipping';
 
-export const shippingLabels = {
-  STANDARD: 'standardShipping',
-  EXPRESS: 'expressShipping',
-  PICKUP: 'pickup',
-} as const;
+export { shippingLabels } from './PurchaseSummary';
 
 const descriptions = {
   STANDARD: 'standardShippingDesc',

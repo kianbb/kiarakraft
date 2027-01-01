@@ -521,13 +521,36 @@ async function run() {
     const receiptTitles = { fa: 'جزئیات سفارش', en: 'Order Details' };
     for (const locale of ['fa', 'en']) {
       const buyerOrderPage = `/${locale}/account/orders/${orderFixture.id}`;
+      const redirects = [
+        [`/${locale}/order/${orderFixture.id}`, buyerOrderPage],
+        [`/${locale}/order/success?orderId=${orderFixture.id}`, buyerOrderPage],
+        [`/${locale}/order/success`, `/${locale}/account/orders`],
+      ];
+      for (const [from, destination] of redirects) {
+        const result = await buyer(from, { redirect: 'manual' });
+        assert.equal(result.status, 307);
+        assert.equal(
+          new URL(result.headers.get('location'), origin).href,
+          origin + destination
+        );
+      }
+      const deniedReceipt = await seller(buyerOrderPage);
+      // A streamed page keeps status 200 and carries the not-found marker instead.
+      assert.ok(
+        deniedReceipt.status === 404 ||
+          deniedReceipt.text.includes('NEXT_HTTP_ERROR_FALLBACK;404')
+      );
+      for (const secret of [orderFixture.trackingNo, 'not deliverable'])
+        assert.ok(!deniedReceipt.text.includes(secret));
+
       const orderHtml = await buyer(buyerOrderPage);
       const orderMarkup = assertReceiptMarkup(
         orderHtml,
         locale,
         receiptTitles[locale]
       );
-      assert.ok(orderMarkup.includes(orderFixture.trackingNo));
+      for (const shown of [orderFixture.trackingNo, 'not deliverable'])
+        assert.ok(orderMarkup.includes(shown));
       const orderRsc = await buyer(`${buyerOrderPage}?_rsc=`, {
         headers: { RSC: '1' },
       });
