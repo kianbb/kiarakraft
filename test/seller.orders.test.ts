@@ -4,6 +4,14 @@ import * as orderRead from '../lib/order-read';
 import * as orderStatus from '../lib/orderStatus';
 import * as fulfillment from '../lib/fulfillment';
 import { loadRoute } from './helpers/load-route';
+import { jsx } from 'react/jsx-runtime';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as intl from 'next-intl';
+import { SessionProvider } from 'next-auth/react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { SellerList } from '../app/[locale]/seller/list';
+import en from '../locales/en.json';
+import fa from '../locales/fa.json';
 
 type Response = {
   status: number;
@@ -271,7 +279,108 @@ function setup(
   };
 }
 
+async function sellerPageChecks() {
+  const { readSellerPage } = loadRoute<
+    typeof import('../app/[locale]/seller/read-page')
+  >(
+    'app/[locale]/seller/read-page.ts',
+    {
+      'next/navigation': { redirect: () => assert.fail('unexpected redirect') },
+      'next-intl/server': { setRequestLocale() {} },
+      '@/i18n/request': { chooseLocale: (locale: string) => locale },
+      '@/lib/auth': {
+        auth: async () => ({ user: { role: 'SELLER', id: 'seller' } }),
+      },
+      '@/lib/db': {
+        prisma: {
+          $transaction: async () => {
+            throw new Error('private database details');
+          },
+        },
+      },
+      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+    },
+    { console: { ...console, error() {} } }
+  );
+  for (const [locale, messages] of [
+    ['fa', fa],
+    ['en', en],
+  ] as const) {
+    for (const section of ['products', 'orders'] as const) {
+      const { data } = await readSellerPage(
+        Promise.resolve({ locale }),
+        '/' + section,
+        async () => ({ current: 1, last: 1 })
+      );
+      assert.equal(data, null);
+      const render = (signedInAs: string) =>
+        renderToStaticMarkup(
+          jsx(SessionProvider, {
+            session: {
+              user: { id: signedInAs, role: 'SELLER' },
+              expires: '2100-01-01',
+            },
+            children: jsx(AppRouterContext.Provider, {
+              value: {},
+              children: jsx(intl.NextIntlClientProvider, {
+                locale,
+                messages,
+                timeZone: 'Asia/Tehran',
+                children: jsx(SellerList, {
+                  userId: 'seller',
+                  section,
+                  query: { page: 1, status: '', q: '' },
+                  result: data,
+                  children: null,
+                }),
+              }),
+            }),
+          })
+        );
+      // Another account in the same browser must not see this page.
+      assert.equal(render('someone-else'), '');
+      const html = render('seller');
+      assert.ok(html.includes('role="alert"'));
+      assert.ok(html.includes(messages.seller.loadFailed));
+      assert.ok(html.includes(messages.cart.retry));
+      assert.ok(!html.includes('private database details'));
+      assert.ok(!html.includes(messages.seller.noProductsYet));
+      assert.ok(!html.includes(messages.seller.noOrdersYet));
+    }
+    const badge = loadRoute<
+      typeof import('../components/products/ProductStatusBadge')
+    >('components/products/ProductStatusBadge.tsx', {
+      'react/jsx-runtime': await import('react/jsx-runtime'),
+      react: await import('react'),
+      'next-intl': intl,
+      'next/navigation': { useRouter: () => ({}) },
+      '@/components/ui/badge': await import('../components/ui/badge'),
+      '@/components/ui/button': await import('../components/ui/button'),
+      '@/components/ui/dialog': await import('../components/ui/dialog'),
+      '@/lib/persian-text': await import('../lib/persian-text'),
+      '@/lib/digits': await import('../lib/digits'),
+    });
+    const html = renderToStaticMarkup(
+      jsx(intl.NextIntlClientProvider, {
+        locale,
+        messages,
+        timeZone: 'Asia/Tehran',
+        children: jsx(badge.ProductStatusBadge, {
+          id: 'item',
+          status: 'PENDING',
+          description: messages.seller.pendingDescription,
+          reason: null,
+        }),
+      })
+    );
+    assert.ok(html.includes(messages.seller.eligibility_pending));
+    assert.ok(html.includes(messages.seller.pendingDescription));
+    assert.ok(!html.includes('%'));
+  }
+}
+
 async function run() {
+  await sellerPageChecks();
   const owner = setup();
   const list = await owner.list();
   assert.equal(list.status, 200);

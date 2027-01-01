@@ -49,6 +49,18 @@ export function legacyOrderStatusTime(
   return order.updatedAt;
 }
 
+// An unreadable history needs support to reconcile it before the next change.
+export function readableHistory(
+  history: Prisma.JsonValue
+): history is Prisma.JsonObject & { events?: Prisma.JsonArray } {
+  return (
+    typeof history === 'object' &&
+    history !== null &&
+    !Array.isArray(history) &&
+    (history.events === undefined || Array.isArray(history.events))
+  );
+}
+
 export async function writeShipment(
   tx: Prisma.TransactionClient,
   shipping: OrderShipping,
@@ -64,11 +76,7 @@ export async function writeShipment(
   }
 
   const history = shipping.history ?? {};
-  if (
-    typeof history !== 'object' ||
-    Array.isArray(history) ||
-    (history.events !== undefined && !Array.isArray(history.events))
-  ) {
+  if (!readableHistory(history)) {
     throw new FulfillmentConflict('Shipping history needs review');
   }
   const updatedAt = new Date(

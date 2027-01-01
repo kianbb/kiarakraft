@@ -46,6 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
+  addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
   addShop: (populated: boolean) => Promise<{
     handle: string;
@@ -94,6 +95,7 @@ export const test = base.extend<{ scenario: Scenario }>({
       ]),
       'user:kk_local_seller:/api/seller/products',
       'jobs:opportunistic',
+      `user:kk_local_seller:/api/seller/orders/${search}/status`,
     ];
 
     const db = await connectLocal(env.DATABASE_URL, env.KK_DATABASE_KIND);
@@ -261,6 +263,33 @@ export const test = base.extend<{ scenario: Scenario }>({
               [search, buyer, 'kk_local_admin']
             );
             return search;
+          },
+          addSellerOrders: async productId => {
+            // The scenario cleanup owns this synthetic second shop by email.
+            await db.query(
+              `WITH account AS (
+                 INSERT INTO "User" (id,email,password,role,"updatedAt")
+                 VALUES ($1,$2,'synthetic-only','SELLER',now()) RETURNING id
+               ), shop AS (
+                 INSERT INTO "SellerProfile" (id,"userId",handle,"shopName","displayName","updatedAt")
+                 SELECT id,id,id,'Second shop','Second maker',now() FROM account RETURNING id
+               )
+               INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman","updatedAt")
+               SELECT id || '-other',id,'Other maker item',id || '-other','Second item',50000,now() FROM shop`,
+              [search, sellerEmail]
+            );
+            await db.query(
+              `WITH orders AS (
+                INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","updatedAt")
+                VALUES ($1,$2,'kk_local_address','PAID',80000,now()),
+                       ($1 || '-mixed',$2,'kk_local_address','PAID',130000,now()) RETURNING id
+               )
+               INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman","snapshotTitle","snapshotTitleEn")
+               SELECT id,id,$3::text,2,40000,'کاسهٔ آبی','Blue bowl' FROM orders
+               UNION ALL SELECT id || '-other',id,$1 || '-other',1,50000,'Other maker item','Other maker item'
+               FROM orders WHERE id=$1 || '-mixed'`,
+              [search, buyer, productId]
+            );
           },
           changeBowlPrice: async price => {
             const updated = await db.query(
@@ -882,17 +911,8 @@ export async function createListing(
     has: page.getByRole('heading', { name: scenario.title, exact: true }),
   });
   const view = listing.getByRole('link', { name: t.seller.view, exact: true });
-  await expect(view).toBeVisible();
-  const href = await view.getAttribute('href');
-  const productPrefix = `/${locale}/product/`;
-  if (!href || !href.startsWith(productPrefix)) {
-    throw new Error(
-      'The seller listing did not link to its localized product page.'
-    );
-  }
-  const slug = href.slice(productPrefix.length);
-  expect(slug).toContain(scenario.search);
-  await scenario.waitForReview(slug);
+  await expect(listing).toBeVisible();
+  await expect(view).toHaveCount(0);
   const editLink = listing.getByRole('link', {
     name: t.seller.edit,
     exact: true,
@@ -903,5 +923,11 @@ export async function createListing(
   )?.[1];
   if (!editPath || !productId)
     throw new Error('The seller listing did not link to its editor.');
+  // The form navigates without reading its response, so ask the API instead.
+  const saved = await page.request.get(`/api/seller/products/${productId}/get`);
+  expect(saved.ok()).toBe(true);
+  const { slug } = await saved.json();
+  expect(slug).toContain(scenario.search);
+  await scenario.waitForReview(slug);
   return { slug, editPath, productId };
 }

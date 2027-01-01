@@ -61,6 +61,15 @@ export default async function proxy(req: NextRequest) {
     const isAdminPath = pathSegments[1].toLowerCase() === 'admin';
 
     if (isSellerPath && session.user.role !== 'SELLER') {
+      // Browser navigation to the seller's daily pages has a way home.
+      // Keep the JSON denial for other clients and protected routes.
+      if (
+        /^\/(fa|en)\/seller(?:\/(products|orders))?\/?$/.test(pathname) &&
+        (req.headers.get('accept')?.includes('text/html') ||
+          req.headers.get('rsc') === '1')
+      ) {
+        return NextResponse.redirect(new URL(`/${pathSegments[0]}`, req.url));
+      }
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 

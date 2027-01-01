@@ -1,414 +1,192 @@
-'use client';
-
-import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
-import { useFormatter, useLocale, useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { formatPrice } from '@/lib/utils';
-import type { ProductWithRelations, SellerStats } from '@/types/database';
-import type { SellerOrder } from '@/lib/order-read';
+import { getTranslations } from 'next-intl/server';
 import {
-  Package,
-  ShoppingCart,
-  DollarSign,
-  Star,
-  Plus,
-  Eye,
-  Edit,
-  Users,
-} from 'lucide-react';
+  purchasePage,
+  summaryPanel,
+} from '@/components/checkout/PurchaseSummary';
+import {
+  OrderCode,
+  OrderDate,
+  OrderStatus,
+} from '@/components/order/OrderMeta';
+import { SameUser } from '@/components/SameUser';
+import { Button } from '@/components/ui/button';
+import { readDashboard, shownStatus } from '@/lib/seller-read';
+import { formatPrice } from '@/lib/utils';
+import { AddProduct, textLink } from './list';
+import { ProductRow } from './product-row';
+import { readSellerPage, type SellerPageProps } from './read-page';
+import { LoadError } from './seller-actions';
 
-export default function SellerDashboard({
+export default async function SellerDashboard({
+  params,
   identityCollectionEnabled,
 }: {
+  params: SellerPageProps['params'];
   identityCollectionEnabled: boolean;
 }) {
-  const { data: session, status } = useSession();
-  const router = useRouter();
-  const locale = useLocale();
-  const format = useFormatter();
-  const t = useTranslations('seller');
-  const [stats, setStats] = useState<SellerStats | null>(null);
-  const [recentOrders, setRecentOrders] = useState<SellerOrder[]>([]);
-  const [recentProducts, setRecentProducts] = useState<ProductWithRelations[]>(
-    []
+  const { locale, home, userId, data } = await readSellerPage(
+    params,
+    '',
+    readDashboard
   );
-  const [loading, setLoading] = useState(true);
-  const [isVerified, setIsVerified] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    if (status === 'loading') return;
-
-    if (!session) {
-      router.push(`/${locale}/auth/login`);
-      return;
-    }
-
-    if (session.user?.role !== 'SELLER') {
-      router.push(`/${locale}`);
-      return;
-    }
-
-    const controller = new AbortController();
-    const { signal } = controller;
-    const fetchOptions: RequestInit = {
-      credentials: 'include',
-      cache: 'no-store',
-      signal,
-    };
-    void Promise.all([
-      fetch('/api/seller/stats', fetchOptions),
-      fetch('/api/seller/orders?limit=5', fetchOptions),
-      fetch('/api/seller/products/list?limit=5', fetchOptions),
-    ])
-      .then(async ([statsRes, ordersRes, productsRes]) => {
-        if (signal.aborted) return;
-        if (statsRes.ok) {
-          const statsData = await statsRes.json();
-          if (signal.aborted) return;
-          setStats(statsData);
-        }
-
-        if (ordersRes.ok) {
-          const ordersData = await ordersRes.json();
-          if (signal.aborted) return;
-          setRecentOrders(ordersData);
-        }
-
-        if (productsRes.ok) {
-          const productsData = await productsRes.json();
-          if (signal.aborted) return;
-          setRecentProducts(productsData);
-        } else {
-          console.error('Dashboard product request failed', productsRes.status);
-        }
-
-        // Fetch seller profile for verification state
-        const profileRes = await fetch('/api/seller/profile', { signal });
-        if (profileRes.ok) {
-          const profileData: { sellerProfile?: { verified?: boolean } } =
-            await profileRes.json();
-          if (signal.aborted) return;
-          setIsVerified(Boolean(profileData?.sellerProfile?.verified));
-        }
-      })
-      .catch(() => {
-        if (!signal.aborted) console.error('Error fetching dashboard data');
-      })
-      .finally(() => {
-        if (!signal.aborted) setLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [session, status, router, locale]);
-
-  if (status === 'loading' || loading) {
+  const t = await getTranslations({ locale, namespace: 'seller' });
+  const orders = await getTranslations({ locale, namespace: 'orders' });
+  const header = (
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-section font-extrabold">{t('dashboard')}</h1>
+      <AddProduct />
+    </header>
+  );
+  if (!data)
     return (
-      <div className="min-h-screen py-8">
-        <div className="container mx-auto px-4">
-          <div className="animate-pulse space-y-8">
-            <div className="bg-gray-200 h-8 rounded mb-8"></div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {[...Array(4)].map((_, i) => (
-                <div key={i} className="bg-gray-200 h-24 rounded"></div>
-              ))}
-            </div>
-          </div>
-        </div>
+      <div className={`${purchasePage} space-y-7`}>
+        {header}
+        <LoadError />
       </div>
     );
-  }
 
-  if (!session || session.user?.role !== 'SELLER') {
-    return null;
-  }
-
-  const rating =
-    stats?.averageRating != null
-      ? t('ratingSummary', {
-          average: format.number(stats.averageRating, {
-            minimumFractionDigits: 1,
-            maximumFractionDigits: 1,
+  const { result, verified } = data;
+  const attention = (
+    [
+      [result.paid, 'readyToShip', 'orders?status=PAID'],
+      [result.rejected, 'needsChanges', 'products?status=rejected'],
+      [result.waiting, 'inReview', 'products?status=waiting'],
+    ] as const
+  ).filter(([count]) => count > 0);
+  const number = new Intl.NumberFormat(locale);
+  const figures = [
+    ['products', number.format(result.totalProducts)],
+    ['orders', number.format(result.totalOrders)],
+    ['totalRevenue', formatPrice(result.income, locale)],
+    [
+      'averageRating',
+      result.rating === null
+        ? t('noReviewsYet')
+        : t('ratingSummary', {
+            average: result.rating.toLocaleString(locale, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+            }),
+            count: result.reviewCount,
           }),
-          count: stats.reviewCount,
-        })
-      : t('noReviewsYet');
-
+    ],
+  ] as const;
   return (
-    <div className="min-h-screen py-8">
-      <div className="container mx-auto px-4">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2">{t('dashboard')}</h1>
-          <p className="text-muted-foreground">
-            {t('welcome')}, {session.user.name}!
-          </p>
-        </div>
-
-        {isVerified === false && (
-          <div className="mb-8 p-4 border rounded-lg bg-yellow-50 border-yellow-200">
-            <p className="text-sm text-yellow-900">
-              {t(
-                identityCollectionEnabled
-                  ? 'verificationPendingMessage'
-                  : 'manualVerificationDescription'
-              )}
-            </p>
-            <div className="mt-3 flex gap-2">
-              {identityCollectionEnabled && (
-                <Link href={`/${locale}/seller/onboarding`}>
-                  <Button size="sm">
-                    {t('completeOnboarding') || 'Complete onboarding'}
+    <SameUser userId={userId}>
+      <div className={`${purchasePage} space-y-7 lg:space-y-9`}>
+        {header}
+        {(attention.length > 0 || !verified) && (
+          <section className={summaryPanel}>
+            <h2 className="text-intro font-bold">{t('attention')}</h2>
+            {attention.length > 0 && (
+              <ul role="list" className="flex flex-wrap gap-x-6 gap-y-1">
+                {attention.map(([count, label, path]) => (
+                  <li key={label}>
+                    <Link className={textLink} href={`${home}/${path}`}>
+                      {t(label, { count })}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!verified && (
+              <div className="space-y-3">
+                <p>
+                  {t(
+                    identityCollectionEnabled
+                      ? 'verificationPendingMessage'
+                      : 'manualVerificationDescription'
+                  )}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {identityCollectionEnabled && (
+                    <Button asChild className="max-w-full text-center">
+                      <Link href={`${home}/onboarding`}>
+                        {t('completeOnboarding')}
+                      </Link>
+                    </Button>
+                  )}
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="max-w-full text-center"
+                  >
+                    <Link href={`${home}/profile`}>{t('updateProfile')}</Link>
                   </Button>
-                </Link>
-              )}
-              <Link href={`/${locale}/seller/profile`}>
-                <Button variant="outline" size="sm">
-                  {t('updateProfile') || 'Update Profile'}
-                </Button>
-              </Link>
-            </div>
-          </div>
+                </div>
+              </div>
+            )}
+          </section>
         )}
-
-        {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <div className="bg-white p-6 rounded-lg border">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">
-                  {t('totalProducts')}
-                </h3>
-                <p className="text-2xl font-bold">
-                  {stats ? format.number(stats.totalProducts) : '—'}
-                </p>
-              </div>
-              <Package className="h-8 w-8 text-blue-600" />
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 border-y py-5">
+          {figures.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-caption text-muted-foreground">{t(label)}</dt>
+              <dd className="text-intro font-extrabold">{value}</dd>
             </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-lg border">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">
-                  {t('totalOrders')}
-                </h3>
-                <p className="text-2xl font-bold">
-                  {stats ? format.number(stats.totalOrders) : '—'}
-                </p>
-              </div>
-              <ShoppingCart className="h-8 w-8 text-green-600" />
-            </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-lg border">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">
-                  {t('totalRevenue')}
-                </h3>
-                <p className="text-2xl font-bold">
-                  {stats ? formatPrice(stats.totalRevenue, locale) : '—'}
-                </p>
-              </div>
-              <DollarSign className="h-8 w-8 text-purple-600" />
-            </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-lg border">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">
-                  {t('averageRating')}
-                </h3>
-                <p className="text-2xl font-bold">{stats ? rating : '—'}</p>
-              </div>
-              <Star className="h-8 w-8 text-yellow-600" />
-            </div>
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <Link href={`/${locale}/seller/products`}>
-            <div className="bg-white p-6 rounded-lg border hover:shadow-lg transition-shadow cursor-pointer">
-              <div className="flex items-center gap-3 mb-3">
-                <Package className="h-6 w-6 text-blue-600" />
-                <h3 className="font-semibold">{t('manageProducts')}</h3>
-              </div>
-              <p className="text-sm text-muted-foreground mb-4">
-                {t('addEditProducts')}
-              </p>
-              <Button variant="outline" size="sm">
-                {t('viewProducts')}
-              </Button>
-            </div>
+          ))}
+        </dl>
+        <nav
+          aria-label={t('dashboard')}
+          className="flex flex-wrap gap-x-6 gap-y-2"
+        >
+          <Link className={textLink} href={`${home}/orders`}>
+            {t('manageOrders')}
           </Link>
-
-          <Link href={`/${locale}/seller/orders`}>
-            <div className="bg-white p-6 rounded-lg border hover:shadow-lg transition-shadow cursor-pointer">
-              <div className="flex items-center gap-3 mb-3">
-                <ShoppingCart className="h-6 w-6 text-green-600" />
-                <h3 className="font-semibold">{t('viewOrders')}</h3>
-              </div>
-              <p className="text-sm text-muted-foreground mb-4">
-                {t('manageCustomerOrders')}
-              </p>
-              <Button variant="outline" size="sm">
-                {t('viewOrders')}
-              </Button>
-            </div>
+          <Link className={textLink} href={`${home}/products`}>
+            {t('manageProducts')}
           </Link>
-
-          <Link href={`/${locale}/seller/profile`}>
-            <div className="bg-white p-6 rounded-lg border hover:shadow-lg transition-shadow cursor-pointer">
-              <div className="flex items-center gap-3 mb-3">
-                <Users className="h-6 w-6 text-purple-600" />
-                <h3 className="font-semibold">{t('updateProfile')}</h3>
-              </div>
-              <p className="text-sm text-muted-foreground mb-4">
-                {t('editShopInfo')}
-              </p>
-              <Button variant="outline" size="sm">
-                {t('editProfile')}
-              </Button>
-            </div>
+          <Link className={textLink} href={`${home}/profile`}>
+            {t('manageProfile')}
           </Link>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Recent Orders */}
-          <div className="bg-white p-6 rounded-lg border">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-semibold">{t('recentOrders')}</h2>
-              <Link href={`/${locale}/seller/orders`}>
-                <Button variant="outline" size="sm">
-                  {t('viewAll')}
-                </Button>
-              </Link>
-            </div>
-
-            {recentOrders.length > 0 ? (
-              <div className="space-y-4">
-                {recentOrders.map(order => (
-                  <div
-                    key={order.id}
-                    className="flex items-center justify-between p-3 border rounded"
-                  >
-                    <div>
-                      <div className="font-medium">#{order.id.slice(-8)}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {new Date(order.createdAt).toLocaleDateString(locale)}
-                      </div>
+        </nav>
+        <div className="grid gap-8 lg:grid-cols-2">
+          {result.orders.length > 0 && (
+            <section className="min-w-0">
+              <h2 className="mb-3 text-intro font-bold">{t('recentOrders')}</h2>
+              <ul role="list" className="divide-y border-y">
+                {result.orders.map(order => (
+                  <li key={order.id} className="space-y-2 py-5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <h3 className="min-w-0 font-bold">
+                        <Link
+                          href={`${home}/orders?q=${encodeURIComponent(order.id)}`}
+                          className="text-primary underline underline-offset-4"
+                        >
+                          {orders('orderNumber')} <OrderCode value={order.id} />
+                        </Link>
+                      </h3>
+                      <OrderStatus status={shownStatus(order)} />
                     </div>
-                    <div className="text-right">
-                      <div className="font-semibold">
-                        {formatPrice(
-                          order.items.reduce(
-                            (sum, item) =>
-                              sum + item.unitPriceToman * item.quantity,
-                            0
-                          ),
-                          locale
-                        )}
-                      </div>
-                      <Badge
-                        variant={
-                          order.status === 'PENDING' ? 'secondary' : 'default'
-                        }
-                      >
-                        {t(`status_${order.status.toLowerCase()}`)}
-                      </Badge>
-                    </div>
-                  </div>
+                    <p className="text-caption text-muted-foreground">
+                      <OrderDate date={order.createdAt} />
+                    </p>
+                    <p>
+                      {t('ownSubtotal')}{' '}
+                      <strong>{formatPrice(order.subtotal, locale)}</strong>
+                    </p>
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                {t('noOrders')}
-              </p>
-            )}
-          </div>
-
-          {/* Recent Products */}
-          <div className="bg-white p-6 rounded-lg border">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-semibold">{t('recentProducts')}</h2>
-              <div className="flex gap-2">
-                <Link href={`/${locale}/seller/products/new`}>
-                  <Button size="sm">
-                    <Plus className="h-4 w-4 mr-1" />
-                    {t('addProduct')}
-                  </Button>
-                </Link>
-                <Link href={`/${locale}/seller/products`}>
-                  <Button variant="outline" size="sm">
-                    {t('viewAll')}
-                  </Button>
-                </Link>
-              </div>
-            </div>
-
-            {recentProducts.length > 0 ? (
-              <div className="space-y-4">
-                {recentProducts.map((product: ProductWithRelations) => (
-                  <div
-                    key={product.id}
-                    className="flex items-center gap-3 p-3 border rounded"
-                  >
-                    <div className="relative w-12 h-12 rounded overflow-hidden bg-gray-100">
-                      <Image
-                        src={
-                          product.images?.[0]?.url || '/placeholder-product.jpg'
-                        }
-                        alt={product.title}
-                        width={48}
-                        height={48}
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-medium">{product.title}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {formatPrice(product.priceToman, locale)} •{' '}
-                        {format.number(product.stock)} {t('inStock')}
-                      </div>
-                    </div>
-                    <div className="flex gap-1">
-                      <Link href={`/${locale}/product/${product.slug}`}>
-                        <Button variant="ghost" size="sm">
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                      </Link>
-                      <Link
-                        href={`/${locale}/seller/products/${product.id}/edit`}
-                      >
-                        <Button variant="ghost" size="sm">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                      </Link>
-                    </div>
-                  </div>
+              </ul>
+            </section>
+          )}
+          {result.products.length > 0 && (
+            <section className="min-w-0">
+              <h2 className="mb-3 text-intro font-bold">
+                {t('recentProducts')}
+              </h2>
+              <ul role="list" className="divide-y border-y">
+                {result.products.map(product => (
+                  <li key={product.id}>
+                    <ProductRow product={product} verified={verified} compact />
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground opacity-50" />
-                <p className="text-muted-foreground mb-4">{t('noProducts')}</p>
-                <Link href={`/${locale}/seller/products/new`}>
-                  <Button>
-                    <Plus className="h-4 w-4 mr-2" />
-                    {t('addFirstProduct')}
-                  </Button>
-                </Link>
-              </div>
-            )}
-          </div>
+              </ul>
+            </section>
+          )}
         </div>
-      </div>
-    </div>
+      </div>{' '}
+    </SameUser>
   );
 }

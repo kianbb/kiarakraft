@@ -63,6 +63,10 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Reuse one verified session for rate limiting and authorization so the two checks cannot disagree.
 - A blocked request can be told to wait for the next window if another request renews the counter at that moment. Return the deadline from the same statement.
 
+## Forms (from the seller pages walk-through)
+
+- The arrow in every native dropdown touches the edge of the field. Style all of them together (language, sort, status, registration).
+
 ## Not-found pages
 
 - The product not-found page is old: hidden test markers, plain look, and the locale is read from a header. Rebuild it like the shop one.

@@ -1,5 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import { checkLayout, checkWidths } from './layout.mjs';
 import {
   addToCart,
   expect,
@@ -29,39 +28,6 @@ const office = {
   line1: 'Synthetic office',
   isDefault: false,
 };
-
-async function checkWidths(page: Page, isMobile: boolean) {
-  const main = page.getByRole('main');
-  for (const width of isMobile ? [360, 390] : [1280]) {
-    await page.setViewportSize({ width, height: 844 });
-    for (const size of [16, 32]) {
-      const style = await page.addStyleTag({
-        content: `html {font-size:${size}px}`,
-      });
-      expect(
-        await main.evaluate(
-          element => element.scrollWidth <= element.clientWidth
-        ),
-        `${width}px viewport with ${size}px text`
-      ).toBe(true);
-      await style.evaluate(element => element.parentNode?.removeChild(element));
-    }
-  }
-}
-
-async function checkOrderLayout(page: Page, isMobile: boolean) {
-  await checkWidths(page, isMobile);
-  const { violations } = await new AxeBuilder({ page })
-    .include('main')
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  expect(
-    violations.map(({ id, nodes }) => ({
-      id,
-      targets: nodes.map(node => node.target),
-    }))
-  ).toEqual([]);
-}
 
 for (const locale of locales) {
   const {
@@ -417,7 +383,7 @@ for (const locale of locales) {
       exact: true,
     });
     await expect(viewOrder).toHaveAttribute('href', receiptPath);
-    await checkOrderLayout(page, isMobile);
+    await checkLayout(page, isMobile);
     await viewOrder.click();
     await expect(page).toHaveURL(receiptPath);
     const receiptSummary = main.getByRole('region', {
@@ -442,7 +408,7 @@ for (const locale of locales) {
       formatAmount(135000),
       formatAmount(135000),
     ]);
-    await checkOrderLayout(page, isMobile);
+    await checkLayout(page, isMobile);
 
     await scenario.changeBowlPrice(145000);
     const oldPath = `/${locale}/order/${orderId}`;
@@ -474,7 +440,7 @@ for (const locale of locales) {
     await expect(
       main.locator(`a[href="/${locale}/checkout"], a[href="/${locale}/cart"]`)
     ).toHaveCount(0);
-    await checkOrderLayout(page, isMobile);
+    await checkLayout(page, isMobile);
     await viewOrder.click();
     await expect(page).toHaveURL(receiptPath);
     await expect(
@@ -491,7 +457,7 @@ for (const locale of locales) {
     await expect(
       main.getByRole('link', { name: new RegExp(orderId) })
     ).toHaveAttribute('href', receiptPath);
-    await checkOrderLayout(page, isMobile);
+    await checkLayout(page, isMobile);
     expect(await scenario.bowlOrderTotals()).toEqual([135000 + deliveryCost]);
   });
 

@@ -184,10 +184,16 @@ export default function Navbar() {
     </>
   );
 
+  // Someone who already sells needs their shop, not an invitation to join.
+  const isSeller = session?.user?.role === 'SELLER';
   const sellerLink = (
     <Button asChild className="min-h-[46px] px-5.5">
-      <Link href={`${home}/sell`} prefetch={false} onClick={closeMenu}>
-        {t('sellOnKiaraKraft')}
+      <Link
+        href={isSeller ? `${home}/seller` : `${home}/sell`}
+        prefetch={false}
+        onClick={closeMenu}
+      >
+        {t(isSeller ? 'dashboard' : 'sellOnKiaraKraft')}
       </Link>
     </Button>
   );
