@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
 import { loadRoute } from './helpers/load-route';
-import { mainlyPersian } from '../lib/persian-text';
+import * as persianText from '../lib/persian-text';
 import { prisma } from '../lib/prisma';
 import { ProductJsonLd } from '../components/seo/JsonLd';
 import { GET as listProducts } from '../app/api/products/route';
@@ -165,7 +165,7 @@ async function checkSavedTranslations() {
       },
     },
     '@/lib/public-product': { publicProductSelect, publicProductWhere },
-    '@/lib/persian-text': { mainlyPersian },
+    '@/lib/persian-text': persianText,
     '@/lib/product-ratings': { getApprovedProductRatings: () => new Map() },
     '@/lib/translator': {
       savedTranslationsOnly: true,

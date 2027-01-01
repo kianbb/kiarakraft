@@ -117,6 +117,13 @@ for (const locale of locales) {
     await expectProductToFit(page, isMobile);
   });
 
+  test(`${locale} product title uses the page language`, async ({ page }) => {
+    await openPage(page, locale, `/product/${seededBowl}`);
+    await expect(page).toHaveTitle(
+      locale === 'fa' ? /کاسه سفالی نمونه/ : /Synthetic Ceramic Bowl/
+    );
+  });
+
   test(`${locale} typed quantity reaches the cart with localized feedback`, async ({
     scenario,
     isMobile,

@@ -209,6 +209,11 @@ html:has([data-site-navbar]) {
   font-family: var(--font-inter), 'system-ui', 'Arial', sans-serif;
 }
 
+/* Persian content on an English page. */
+[lang='en'] [lang='fa'] {
+  font-family: var(--font-vazirmatn), 'Tahoma', 'Arial', sans-serif;
+}
+
 /* Default font fallback */
 body {
   font-family:

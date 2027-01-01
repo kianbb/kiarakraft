@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
-import { mainlyPersian } from '@/lib/persian-text';
+import { contentLang, mainlyPersian, makerName } from '@/lib/persian-text';
 import {
   savedTranslationsOnly,
   translateProductFields,
@@ -83,9 +83,7 @@ export async function generateMetadata({
           take: 1,
         },
         translations:
-          locale === 'en' && savedTranslationsOnly
-            ? publicProductSelect.translations
-            : false,
+          locale === 'en' ? publicProductSelect.translations : false,
       },
     }),
     getTranslations({ locale, namespace: 'product' }),
@@ -285,7 +283,11 @@ export default async function Page({ params }: { params: Params }) {
   const rating = ratings.get(product.id);
   const { title, description } = localized;
   const { category, seller } = product;
-  const makerName = seller.displayName || seller.shopName;
+  const maker = makerName(
+    seller,
+    locale,
+    seller.displayName || seller.shopName
+  );
   const region =
     locale === 'en' && seller.region === 'تهران' ? 'Tehran' : seller.region;
   const categoryName =
@@ -444,16 +446,16 @@ export default async function Page({ params }: { params: Params }) {
                     className="inline-flex min-h-6 items-center rounded-sm font-bold underline underline-offset-4 hover:text-primary"
                     dir="auto"
                   >
-                    {makerName}
+                    {maker}
                   </Link>
                 ) : (
                   <p className="font-bold" dir="auto">
-                    {makerName}
+                    {maker}
                   </p>
                 )}
                 {region && (
-                  <p className="text-caption text-muted-foreground" dir="auto">
-                    {region}
+                  <p className="text-caption text-muted-foreground">
+                    <bdi lang={contentLang(region)}>{region}</bdi>
                   </p>
                 )}
                 {seller.verified && (
@@ -509,6 +511,7 @@ export default async function Page({ params }: { params: Params }) {
                       href={`${explore}?q=${encodeURIComponent(tag)}`}
                       className="inline-flex min-h-6 items-center rounded-full bg-secondary px-2.5 py-1 text-caption font-medium wrap-anywhere hover:underline"
                       dir="auto"
+                      lang={contentLang(tag)}
                     >
                       {tag}
                     </Link>
@@ -555,12 +558,20 @@ export default async function Page({ params }: { params: Params }) {
                     </time>
                   </div>
                   {review.title && (
-                    <h3 className="font-bold" dir="auto">
+                    <h3
+                      className="font-bold"
+                      dir="auto"
+                      lang={contentLang(review.title)}
+                    >
                       {review.title}
                     </h3>
                   )}
                   {review.body && (
-                    <p className="whitespace-pre-line" dir="auto">
+                    <p
+                      className="whitespace-pre-line"
+                      dir="auto"
+                      lang={contentLang(review.body)}
+                    >
                       {review.body}
                     </p>
                   )}
@@ -599,7 +610,6 @@ export default async function Page({ params }: { params: Params }) {
                     rating: ratings.get(item.id),
                   }}
                   compact
-                  cartFeedback="toast"
                   sizes="(min-width: 77.5rem) 282px, (min-width: 64rem) calc(25vw - 28.5px), calc(50vw - 28px)"
                 />
               ))}
