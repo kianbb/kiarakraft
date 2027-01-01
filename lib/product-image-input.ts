@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { PRODUCT_INPUT_LIMITS } from './product-fields';
+import { photoUploadId } from './product-photo';
 import sharp from 'sharp';
 import { performSecurityChecks } from './file-validation';
 
@@ -27,6 +29,36 @@ export function checkUploadAccount(data: FormData, userId?: string) {
   const expected = data.getAll('expectedUserId');
   if (expected.length && (expected.length !== 1 || expected[0] !== userId))
     throw new ProductImageInputError('ACCOUNT_CHANGED', 403);
+}
+
+export function readUploadId(data: FormData) {
+  const ids = data.getAll('uploadId');
+  if (!ids.length) return;
+  const id = z.uuid().safeParse(ids[0]);
+  const files = Array.from(data.values()).filter(
+    value => value instanceof File
+  );
+  if (
+    !id.success ||
+    ids.length !== 1 ||
+    files.length !== 1 ||
+    data.getAll('files').length !== 1 ||
+    data.get('files') !== files[0]
+  )
+    throw new ProductImageInputError('Expected one UUID and one file', 400);
+  return id.data.toLowerCase();
+}
+
+export async function savedUpload(
+  tx: Pick<Prisma.TransactionClient, 'listingImage'>,
+  productId: string,
+  uploadId: string
+) {
+  const matches = await tx.listingImage.findMany({
+    where: { productId, url: { contains: '/' + uploadId + '-' } },
+    select: { id: true, url: true, sortOrder: true, alt: true },
+  });
+  return matches.find(image => photoUploadId(image.url) === uploadId);
 }
 
 // Call inside withImageRevision, after the owned product is locked.

@@ -1,5 +1,11 @@
 const maxBytes = 1_800_000;
 
+// Only the final asset name identifies a choice. Ignore directories and queries.
+export function photoUploadId(url: string) {
+  const path = url.split(/[?#]/, 1)[0];
+  return /\/([a-f0-9-]{36})-[a-f0-9-]{36}(?:\.\w+)?$/i.exec(path)?.[1];
+}
+
 export function photoDimensions(width: number, height: number, limit = 2000) {
   const scale = Math.min(1, limit / Math.max(width, height));
   return {

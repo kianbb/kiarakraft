@@ -15,10 +15,11 @@ import {
   isListingText,
   PRODUCT_INPUT_LIMITS as limits,
 } from '@/lib/product-fields';
-import { preparePhoto } from '@/lib/product-photo';
+import { photoUploadId, preparePhoto } from '@/lib/product-photo';
 
 export type Photo = { id: string; url: string; alt: string | null };
-type Failure = { file: File; message: string };
+type ChoiceFile = { file: File; uploadId: string };
+type Failure = ChoiceFile & { message: string };
 type Choice = {
   photo: Photo;
   action: 'removePhoto' | 'describePhoto';
@@ -29,6 +30,7 @@ export function usePhotos(images: Photo[]) {
   const [items, setItems] = useState(images);
   const [failures, setFailures] = useState<Failure[]>([]);
   const [busy, setBusy] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [dialog, setDialog] = useState<Choice | null>(null);
   const pending =
     busy ||
@@ -42,6 +44,8 @@ export function usePhotos(images: Photo[]) {
     setFailures,
     busy,
     setBusy,
+    accessDenied,
+    setAccessDenied,
     dialog,
     setDialog,
     pending,
@@ -51,6 +55,11 @@ export function usePhotos(images: Photo[]) {
 const max = limits.images;
 const button = 'max-w-full min-w-0';
 const warning = 'text-destructive font-semibold';
+
+function unresolved(failures: Failure[], gallery: Photo[]) {
+  const saved = new Set(gallery.map(photo => photoUploadId(photo.url)));
+  return failures.filter(failure => !saved.has(failure.uploadId));
+}
 
 export function ProductPhotos({
   id,
@@ -114,24 +123,30 @@ export function ProductPhotos({
     }
   }
 
-  // Only a definite refusal is safe to retry directly. If an edit may have
-  // committed, read the owned gallery before deciding what still needs saving.
-  async function write(url: string, init: RequestInit, signal: AbortSignal) {
+  // If an edit may have committed, read the owned gallery before retrying.
+  async function write(
+    url: string,
+    init: RequestInit,
+    signal: AbortSignal,
+    uploadId?: string
+  ) {
     try {
       const response = await fetch(url, { ...init, signal });
       if (response.status >= 500) throw new Error();
       if (!response.ok)
         return { kind: 'refused', status: response.status } as const;
       const result = await response.json();
-      const photo: Photo | undefined =
-        init.method !== 'POST'
-          ? undefined
-          : id
-            ? result.images?.[0]
-            : { id: crypto.randomUUID(), url: result.url, alt: null };
+      const photo: Photo | undefined = !uploadId
+        ? undefined
+        : id
+          ? result.images?.[0]
+          : { id: uploadId, url: result.url, alt: null };
       if (
         (id && !result.success) ||
-        (init.method === 'POST' && (!photo?.id || !photo.url))
+        (uploadId &&
+          (!photo?.id ||
+            !photo.url ||
+            (id && photoUploadId(photo.url) !== uploadId)))
       )
         throw new Error();
       return { kind: 'confirmed', photo } as const;
@@ -166,25 +181,26 @@ export function ProductPhotos({
       return { kind: 'read', gallery } as const;
     } catch {
       signal.throwIfAborted();
-      setBlocked(t('photoUnknown'));
+      if (!uploadId) setBlocked(t('photoUnknown'));
       return { kind: 'unknown' } as const;
     }
   }
 
-  function upload(files: File[], retry?: Failure) {
+  function upload(files: ChoiceFile[], retry?: Failure) {
     if (!files.length) return;
     if (files.length > space) {
       setProblem(t('photoSpace', { count: space }));
       return;
     }
     void run(async signal => {
-      const remaining = failures.filter(failure => failure !== retry);
+      let remaining = failures.filter(failure => failure !== retry);
       let current = items;
       let added = 0;
-      for (const [index, file] of files.entries()) {
+      for (const [index, choice] of files.entries()) {
+        const { file, uploadId } = choice;
         signal.throwIfAborted();
         if (current.length >= max) {
-          remaining.push({ file, message: t('photoSpace', { count: 0 }) });
+          remaining.push({ ...choice, message: t('photoSpace', { count: 0 }) });
           continue;
         }
         setStatus(
@@ -194,22 +210,29 @@ export function ProductPhotos({
         try {
           reduced = await preparePhoto(file);
         } catch {
-          remaining.push({ file, message: t('unreadablePhoto') });
+          remaining.push({ ...choice, message: t('unreadablePhoto') });
           continue;
         }
         signal.throwIfAborted();
         const body = new FormData();
         body.append(id ? 'files' : 'file', reduced);
         body.append('expectedUserId', userId);
+        if (id) body.append('uploadId', uploadId);
         const result = await write(
           path || '/api/upload/image',
           { method: 'POST', body },
-          signal
+          signal,
+          uploadId
         );
         signal.throwIfAborted();
-        if (result.kind === 'unknown') break;
+        if (result.kind === 'unknown') {
+          for (const pending of files.slice(index))
+            remaining.push({ ...pending, message: t('photoSaveFailed') });
+          break;
+        }
         if (result.kind === 'refused') {
           if ([401, 403, 404].includes(result.status)) {
+            if (result.status !== 404) photos.setAccessDenied(true);
             setBlocked(t('uploadAccessDenied'));
             break;
           }
@@ -221,16 +244,15 @@ export function ProductPhotos({
                 : [400, 413, 415].includes(result.status)
                   ? t('invalidPhoto')
                   : t('uploadFailed');
-          remaining.push({ file, message });
+          remaining.push({ ...choice, message });
           continue;
         }
         if (result.kind === 'read') {
-          const hasNew = result.gallery.some(
-            photo => !current.some(old => old.id === photo.id)
-          );
           current = result.gallery;
-          if (!hasNew) remaining.push({ file, message: t('uploadFailed') });
-          else added++;
+          remaining.push({ ...choice, message: t('uploadFailed') });
+          const before = remaining.length;
+          remaining = unresolved(remaining, current);
+          added += before - remaining.length;
         } else {
           current = [...current, result.photo!];
           added++;
@@ -297,6 +319,7 @@ export function ProductPhotos({
         }
         if (result.kind === 'read') {
           gallery = result.gallery;
+          setFailures(unresolved(failures, gallery));
           setItems(gallery);
           const saved = mutation
             ? gallery.find(photo => photo.id === mutation.id)
@@ -399,7 +422,14 @@ export function ProductPhotos({
           onClick={event => {
             event.currentTarget.value = '';
           }}
-          onChange={event => upload(Array.from(event.target.files ?? []))}
+          onChange={event =>
+            upload(
+              Array.from(event.target.files ?? [], file => ({
+                file,
+                uploadId: crypto.randomUUID(),
+              }))
+            )
+          }
         />
         <span className="text-caption">
           {t('photoCount', { count: items.length, max })}
@@ -424,9 +454,9 @@ export function ProductPhotos({
           {problem}
         </p>
       )}
-      {failures.map((failure, index) => (
+      {failures.map(failure => (
         <div
-          key={index}
+          key={failure.uploadId}
           className="space-y-2 rounded-control bg-warning-surface p-3 text-warning"
         >
           <p role="alert">
@@ -440,7 +470,7 @@ export function ProductPhotos({
                 className={button}
                 variant="outline"
                 disabled={disabled || space <= 0}
-                onClick={() => upload([failure.file], failure)}
+                onClick={() => upload([failure], failure)}
               >
                 {cart('retry')}
               </Button>
@@ -449,7 +479,7 @@ export function ProductPhotos({
               type="button"
               className={button}
               variant="outline"
-              disabled={disabled}
+              disabled={saving || busy}
               onClick={() => {
                 clearError();
                 setFailures(failures.filter(entry => entry !== failure));

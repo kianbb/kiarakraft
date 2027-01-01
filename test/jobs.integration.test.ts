@@ -2,6 +2,10 @@ import '../scripts/dev/guard-test.mjs';
 import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { PassThrough } from 'node:stream';
+import sharp from 'sharp';
+import * as photoId from '../lib/product-image-id';
+import * as imageInput from '../lib/product-image-input';
 import { prisma } from '../lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { loadRoute } from './helpers/load-route';
@@ -39,7 +43,11 @@ async function checkListingWrites() {
           'next/server': { NextResponse: Response },
           '@/lib/auth': {
             auth: async () => ({
-              user: { role: 'SELLER', email: 'seller@example.invalid' },
+              user: {
+                id: 'kk_local_seller',
+                role: 'SELLER',
+                email: 'seller@example.invalid',
+              },
             }),
           },
           '@/lib/prisma': {
@@ -106,7 +114,26 @@ async function checkListingWrites() {
           assert.equal(response.status, expected);
           return response.json();
         }
-        id = (await write(POST, original)).id;
+        const counts = async () => [
+          await tx.product.count(),
+          await tx.listingImage.count(),
+          await tx.event.count(),
+        ];
+        const beforeCreate = await counts();
+        await write(
+          POST,
+          {
+            ...original,
+            expectedUserId: 'another-seller',
+            images: [{ url: 'https://images.invalid/draft.png' }],
+          },
+          403
+        );
+        assert.deepEqual(await counts(), beforeCreate);
+        await write(POST, { ...original, slug: slug + '-legacy' });
+        id = (
+          await write(POST, { ...original, expectedUserId: 'kk_local_seller' })
+        ).id;
         const where = { id };
         const read = () => tx.product.findUniqueOrThrow({ where });
         const jobs = () =>
@@ -337,6 +364,155 @@ async function checkListingWrites() {
     ),
     rollback
   );
+}
+
+async function checkUploadRetries(productId: string) {
+  const assets = new Set<string>();
+  const deleted: string[] = [];
+  const raceId = randomUUID();
+  const waiting: (() => void)[] = [];
+  const publish = loadRoute<typeof import('../lib/product-image-publish')>(
+    'lib/product-image-publish.ts',
+    {
+      'node:crypto': { randomUUID },
+      sharp,
+      './log': { log: console },
+      './product-image-id': photoId,
+      './product-image-input': imageInput,
+      './cloudinary': {
+        cloudinary: {
+          uploader: {
+            upload_stream(
+              { public_id, type }: { public_id: string; type: string },
+              done: (error: null, result: unknown) => void
+            ) {
+              const stream = new PassThrough();
+              stream.on('data', () => {
+                assets.add(type + ':' + public_id);
+                const finish = () =>
+                  done(null, {
+                    public_id,
+                    type,
+                    secure_url:
+                      'https://res.cloudinary.com/test/image/upload/v1/' +
+                      public_id +
+                      '.png',
+                  });
+                // Both requests must pass the early lookup before either can commit.
+                if (type === 'upload' && public_id.includes(raceId)) {
+                  waiting.push(finish);
+                  if (waiting.length === 2)
+                    waiting.forEach(release => release());
+                } else finish();
+              });
+              return stream;
+            },
+          },
+        },
+        deleteImageFromCloudinary: async (id: string, type: string) => {
+          deleted.push(type + ':' + id);
+          return assets.delete(type + ':' + id);
+        },
+      },
+    }
+  );
+  const { POST } = loadRoute<{
+    POST(
+      request: Request,
+      context: { params: Promise<{ id: string }> }
+    ): Promise<Response>;
+  }>('app/api/seller/products/[id]/images/route.ts', {
+    'next/server': { NextResponse: Response },
+    '@/lib/json-input': {},
+    '@/lib/product-image-order': {},
+    '@/lib/product-image-input': imageInput,
+    '@/lib/product-image-publish': publish,
+    '@/lib/jobs/product-enqueue': productJobs,
+    '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+    '@/lib/prisma': { prisma },
+    '@/lib/log': { log: console },
+    '@/lib/deployment-policy': { isStagingDeployment: () => false },
+    '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
+    '@/lib/rateLimit': { withRateLimit: (_: unknown, fn: unknown) => fn },
+    '@/lib/auth': {
+      auth: async () => ({
+        user: {
+          id: 'kk_local_seller',
+          email: 'seller@kiarakraft.invalid',
+          role: 'SELLER',
+        },
+      }),
+    },
+  });
+  const file = new File(
+    [
+      await sharp({
+        create: { width: 8, height: 8, channels: 3, background: '#286153' },
+      })
+        .png()
+        .toBuffer(),
+    ],
+    'bowl.png',
+    { type: 'image/png' }
+  );
+  async function upload(id: string, status = 200) {
+    const body = new FormData();
+    body.append('files', file);
+    body.append('uploadId', id);
+    const response = await POST(
+      new Request('http://localhost', { method: 'POST', body }),
+      { params: Promise.resolve({ id: productId }) }
+    );
+    assert.equal(response.status, status);
+    return (await response.json()).images?.[0];
+  }
+  const count = () => prisma.listingImage.count({ where: { productId } });
+  const read = () =>
+    prisma.product.findUniqueOrThrow({ where: { id: productId } });
+  const start = await count();
+  const { revision } = await read();
+  await upload('bad-id', 400);
+  assert.equal(assets.size, 0);
+  const firstId = randomUUID();
+  const first = await upload(firstId);
+  assert.deepEqual(await upload(firstId), first);
+  assert.equal(await count(), start + 1);
+  assert.equal(assets.size, 2);
+  assert.equal(deleted.length, 0);
+  const [a, b] = await Promise.all([upload(raceId), upload(raceId)]);
+  assert.deepEqual(a, b);
+  assert.equal(await count(), start + 2);
+  assert.equal((await read()).revision, revision + 2);
+  const winner = a.url.split('/v1/')[1].slice(0, -4);
+  assert.ok(
+    winner.startsWith(
+      photoId.productPhotoOwnerPrefix('kk_local_seller') + raceId + '-'
+    )
+  );
+  const loser = deleted[0].split(':')[1];
+  assert.ok(loser.includes(raceId));
+  assert.notEqual(loser, winner);
+  assert.deepEqual(deleted.sort(), [
+    'authenticated:' + loser,
+    'upload:' + loser,
+  ]);
+  assert.ok(
+    assets.has('authenticated:' + winner) && assets.has('upload:' + winner)
+  );
+  await prisma.listingImage.createMany({
+    data: Array.from({ length: 8 - (await count()) }, (_, i) => ({
+      productId,
+      url: '/filler-' + i + '.png',
+    })),
+  });
+  const approved = await prisma.product.update({
+    where: { id: productId },
+    data: { eligibilityStatus: 'APPROVED' },
+  });
+  assert.deepEqual(await upload(firstId), first);
+  assert.equal(await count(), 8);
+  assert.deepEqual(await read(), approved);
+  assert.equal(deleted.length, 2);
 }
 
 async function run() {
@@ -1196,6 +1372,7 @@ async function run() {
       );
       assert.equal((await visible())?.revision, saved.revision);
     }
+    await checkUploadRetries(productId);
     console.log(
       'Job concurrency, rollback, retries, timeout, lease recovery and fencing, dedupe, superseded revisions, mock translation, seller copy preservation, disabled enhancement, invalid payloads, UTC and retention passed'
     );

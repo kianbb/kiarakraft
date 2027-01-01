@@ -105,6 +105,9 @@ for (const locale of locales) {
       await main.getByLabel(t.productTags).fill('سفال، bowl');
       let saves = 0;
       await page.route('**/api/seller/products', route => {
+        expect(route.request().postDataJSON().expectedUserId).toBe(
+          'kk_local_seller'
+        );
         saves++;
         return route.fulfill({ status: 500, json: { error: 'Private error' } });
       });
@@ -122,6 +125,23 @@ for (const locale of locales) {
       await expect(main.getByLabel(t.productTags)).toHaveValue('سفال، bowl');
       await expect(gallery).toHaveCount(3);
       await checkLayout(page, isMobile);
+      // Even with a valid draft and three photos, losing access must block
+      // both the Save button and implicit submission from a text field.
+      await page.route('**/api/upload/image', route =>
+        route.fulfill({ status: 403 })
+      );
+      await main.locator('input[type=file]').setInputFiles({
+        name: 'denied.png',
+        mimeType: 'image/png',
+        buffer: small,
+      });
+      await expect(main).toContainText(t.uploadAccessDenied);
+      await expect(submit).toBeDisabled();
+      await title.evaluate((input: HTMLInputElement) =>
+        input.form!.requestSubmit()
+      );
+      await expect(submit).toBeDisabled();
+      expect(saves).toBe(1);
     }
   );
 
@@ -215,7 +235,7 @@ for (const locale of locales) {
   );
 
   test(
-    locale + ' edit upload checks the saved photos before retrying',
+    locale + ' a late first upload does not clear the second failure',
     async ({ scenario }) => {
       const page = await scenario.newPage();
       const id = await scenario.addBowlListing(3);
@@ -237,37 +257,78 @@ for (const locale of locales) {
           .png()
           .toBuffer(),
       };
-      let uploads = 0;
+      const ids = await page.evaluateHandle(() => {
+        const sent: string[] = [];
+        const send = window.fetch.bind(window);
+        window.fetch = (url, init) => {
+          if (init?.body instanceof FormData)
+            sent.push(String(init.body.get('uploadId')));
+          return send(url, init);
+        };
+        return sent;
+      });
       let reads = 0;
       await page.route('**' + api + '/images', route => {
-        uploads++;
-        return uploads === 1
+        if (route.request().method() === 'PATCH') return route.abort('failed');
+        return reads === 0
           ? route.abort('failed')
           : route.fulfill({ status: 503 });
       });
       await page.route('**' + api + '/get', async route => {
         reads++;
-        if (reads === 3) return route.abort('failed');
+        if (reads > 3) return route.abort('failed');
         const product = await (await route.fetch()).json();
-        product.images.push({
-          id: 'committed',
-          url: imageUrl,
-          alt: 'Recovered',
-        });
+        const sent = await ids.jsonValue();
+        // Neither is visible on read one. Only the first has committed on
+        // read two. The third read follows a retry of the second file.
+        for (let i = 0; i < reads - 1; i++)
+          product.images.push({
+            id: 'committed-' + i,
+            url: imageUrl.replace(
+              'synthetic-bowl',
+              sent[i] + '-' + crypto.randomUUID()
+            ),
+            alt: 'Recovered ' + i,
+          });
         return route.fulfill({ json: product });
       });
-      await input.setInputFiles(file);
-      await expect(main.getByRole('img', { name: 'Recovered' })).toBeVisible();
+      await input.setInputFiles([file, { ...file, name: 'second.png' }]);
       const retry = main.getByRole('button', { name: cart.retry });
-      await expect(retry).toHaveCount(0);
       await expect(main.getByRole('listitem')).toHaveCount(4);
-      await input.setInputFiles({ ...file, name: 'second.png' });
+      await expect(main.getByRole('alert')).toContainText('second.png');
+      await expect(main).not.toContainText('test.png');
       await expect(retry).toBeEnabled();
       await retry.click();
-      await expect(main.getByRole('alert')).toHaveText(t.photoUnknown);
+      await expect(main.getByRole('listitem')).toHaveCount(5);
       await expect(retry).toHaveCount(0);
-      await expect(input).toBeDisabled();
-      expect([uploads, reads]).toEqual([3, 3]);
+      const [first, second, retried] = await ids.jsonValue();
+      expect(first).not.toBe(second);
+      expect(retried).toBe(second);
+
+      // A failed re-read stops the queue but retains even the unsent file.
+      await input.setInputFiles([file, { ...file, name: 'unsent.png' }]);
+      await expect(retry).toHaveCount(2);
+      await expect(main).toContainText('unsent.png');
+      expect(await ids.jsonValue()).toHaveLength(4);
+      await main.getByRole('button', { name: t.moveLater }).first().click();
+      await expect(main).toContainText(t.photoUnknown);
+      const skip = main.getByRole('button', { name: t.skipPhoto });
+      await skip.first().click();
+      await skip.click();
+      await main.getByLabel(t.productStock).fill('7');
+      const [saved] = await Promise.all([
+        page.waitForResponse(
+          response =>
+            response.url().endsWith(api) &&
+            response.request().method() === 'PUT'
+        ),
+        main
+          .getByRole('button', { name: t.updateProduct, exact: true })
+          .click(),
+      ]);
+      expect(saved.ok()).toBe(true);
+      expect(saved.request().postDataJSON().stock).toBe(7);
+      await expect(page).toHaveURL('/' + locale + '/seller/products');
     }
   );
 }

@@ -179,7 +179,11 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     },
     '@/lib/auth': {
       auth: async () => ({
-        user: { email: 'synthetic@example.test', role: 'SELLER' },
+        user: {
+          id: 'synthetic-user',
+          email: 'synthetic@example.test',
+          role: 'SELLER',
+        },
       }),
     },
     '@/lib/events': events,
@@ -425,6 +429,18 @@ async function checkSellerForms() {
 
 async function run() {
   await checkSellerForms();
+  await rejected(
+    'create',
+    { ...createBody, expectedUserId: 'another-user' },
+    403
+  );
+  const sameUser = harness('create');
+  assert.equal(
+    (await sameUser.invoke({ ...createBody, expectedUserId: 'synthetic-user' }))
+      .status,
+    200
+  );
+  assert.equal('expectedUserId' in sameUser.state.writes[0], false);
   for (const env of [
     { KK_DEPLOYMENT_MODE: 'staging', VERCEL_ENV: 'production' },
     { VERCEL_ENV: 'preview' },

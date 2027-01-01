@@ -138,6 +138,7 @@ const image = z
 
 export const createProductSchema = z
   .object({
+    expectedUserId: z.string().optional(),
     name: title,
     description,
     price,

@@ -108,7 +108,14 @@ export function ProductForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || writing.current || photos.busy || photos.dialog) return;
+    if (
+      !ready ||
+      writing.current ||
+      photos.busy ||
+      photos.dialog ||
+      photos.accessDenied
+    )
+      return;
     setMessage('');
     const next: Errors = {};
     const tags = parseTags(values.tags);
@@ -156,6 +163,7 @@ export function ProductForm({
           stock: changed('stock') ? stock : undefined,
         }
       : {
+          expectedUserId: userId,
           name: values.title,
           description: values.description,
           category: values.category,
@@ -364,7 +372,7 @@ export function ProductForm({
         {message && <Notice>{message}</Notice>}
         <Button
           type="submit"
-          disabled={!ready || saving || photos.busy}
+          disabled={!ready || saving || photos.busy || photos.accessDenied}
           className="w-full"
         >
           {t(saving ? 'saving' : id ? 'updateProduct' : 'createProduct')}

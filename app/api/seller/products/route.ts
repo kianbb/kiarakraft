@@ -76,7 +76,6 @@ export const POST = withRateLimit(
   withCSRF(async function (request: NextRequest) {
     try {
       const session = await auth();
-      if (session?.user?.role === 'SELLER') scheduleDueJobs();
 
       if (!session?.user?.email || session.user.role !== 'SELLER') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -92,6 +91,13 @@ export const POST = withRateLimit(
       }
 
       const data = await readProductInput(request, createProductSchema);
+      if (
+        data.expectedUserId !== undefined &&
+        (data.expectedUserId !== session.user.id ||
+          data.expectedUserId !== user.id)
+      )
+        return NextResponse.json({ error: 'ACCOUNT_CHANGED' }, { status: 403 });
+      scheduleDueJobs();
       const manualReview = isStagingDeployment();
       const sellerProfile = user.sellerProfile;
 

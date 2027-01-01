@@ -154,6 +154,7 @@ function entryPoints(
     failCleanup?: boolean;
     blockedRate?: boolean;
     photoCount?: number;
+    committedDuringUpload?: string;
   } = {}
 ) {
   const calls = {
@@ -350,6 +351,10 @@ function entryPoints(
         },
         listingImage: {
           count: async () => options.photoCount ?? 0,
+          findMany: async () =>
+            calls.sent.length && options.committedDuringUpload
+              ? [{ id: 'winner', url: options.committedDuringUpload }]
+              : [],
           findFirst: async () => null,
           async create({ data }: { data: Record<string, unknown> }) {
             assert.equal(data.productId, 'product-test');
@@ -553,6 +558,42 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   }
   assert.equal(entry.stored.size, 8);
   assert.deepEqual(entry.calls.deleted, []);
+
+  const keyed = entryPoints();
+  const uploadId = randomUUID();
+  for (const [ids, files] of [
+    [[''], [jpeg]],
+    [['not-a-uuid'], [jpeg]],
+    [[uploadId, uploadId], [jpeg]],
+    [[uploadId], [jpeg, jpeg]],
+  ] as [string[], File[]][]) {
+    const data = multipart('files', files);
+    for (const id of ids) data.append('uploadId', id);
+    assert.equal((await keyed.batch(request(data))).status, 400);
+  }
+  assert.equal(keyed.calls.sent.length, 0);
+  const single = multipart('files', [jpeg]);
+  single.append('uploadId', uploadId);
+  assert.equal((await keyed.batch(request(single))).status, 200);
+  const [originalId, copyId] = keyed.calls.sent.map(item => item.publicId);
+  assert.match(
+    originalId,
+    new RegExp(`^kiarakraft/photos/${sellerOwner}/${uploadId}-[0-9a-f-]{36}$`)
+  );
+  assert.equal(originalId, copyId);
+
+  // The last slot was taken by the original attempt during this retry.
+  const winner = url + originalId + '.jpg';
+  const late = entryPoints({ photoCount: 8, committedDuringUpload: winner });
+  const repeated = await late.batch(request(single));
+  assert.equal(repeated.status, 200);
+  assert.deepEqual((await repeated.json()).images, [
+    { id: 'winner', url: winner },
+  ]);
+  assert.equal(late.calls.persist, 0);
+  assert.notEqual(late.calls.sent[0].publicId, originalId);
+  assert.equal(late.calls.deleted.length, 2);
+  assert.equal(late.stored.size, 0);
 
   const admin = entryPoints({ role: 'ADMIN' });
   const adminResponse = await admin.create(request(multipart('file', [jpeg])));
