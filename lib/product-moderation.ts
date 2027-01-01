@@ -149,6 +149,15 @@ const reviewPageSchema = z
 export const moderationPageNumber = (value: unknown) =>
   reviewPageSchema.safeParse(value).data ?? 1;
 
+// Review all languages, regardless of the reviewer’s display locale.
+export function reviewTags(tags: Prisma.JsonValue): string[] {
+  const groups =
+    tags && typeof tags === 'object' && !Array.isArray(tags)
+      ? Object.values(tags)
+      : [tags];
+  return groups.flat().filter((tag): tag is string => typeof tag === 'string');
+}
+
 export function reviewPageQuery(page: number) {
   return {
     where: reviewQueue,
@@ -161,6 +170,8 @@ export function reviewPageQuery(page: number) {
       eligibilityReasons: true,
       title: true,
       description: true,
+      category: { select: { slug: true, name: true } },
+      tags: true,
       images: {
         orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         select: { id: true, url: true, alt: true },

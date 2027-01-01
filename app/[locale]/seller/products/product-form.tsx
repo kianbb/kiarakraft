@@ -1,0 +1,383 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { Notice } from '@/components/checkout/PurchasePage';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  isListingText,
+  parseProductNumber,
+  parseTags,
+  PRODUCT_INPUT_LIMITS as limits,
+} from '@/lib/product-fields';
+import { useHydrated } from '@/lib/use-hydrated';
+import { formatPrice } from '@/lib/utils';
+import { ProductPhotos, usePhotos, type Photo } from './product-photos';
+
+const labels = {
+  title: 'productTitle',
+  description: 'productDescription',
+  category: 'category',
+  price: 'productPrice',
+  stock: 'productStock',
+  tags: 'productTags',
+} as const;
+type Field = keyof typeof labels;
+type Values = Record<Field, string>;
+type Errors = Partial<Record<Field | 'images', string>>;
+
+export function ProductForm({
+  id,
+  userId,
+  commaTags,
+  approved,
+  categories,
+  initial,
+  images,
+}: {
+  id?: string;
+  userId: string;
+  commaTags: string[];
+  approved: boolean;
+  categories: { slug: string; label: string }[];
+  initial: Values;
+  images: Photo[];
+}) {
+  const t = useTranslations('seller');
+  const locale = useLocale();
+  const router = useRouter();
+  const ready = useHydrated();
+  const [removed, setRemoved] = useState<number[]>([]);
+  const [values, setValues] = useState(initial);
+  const [errors, setErrors] = useState<Errors>({});
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
+  const saved = useRef(false);
+  const photos = usePhotos(images);
+  const price = parseProductNumber(values.price);
+  const stock = parseProductNumber(values.stock);
+  const changed = (field: Field) =>
+    values[field] !== initial[field] ||
+    (field === 'tags' && removed.length > 0);
+  const fieldsChanged = (Object.keys(labels) as Field[]).some(changed);
+  const dirty =
+    fieldsChanged || (!id && photos.items.length > 0) || photos.pending;
+
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      if (!saved.current) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const invalid = {
+    images: photos.failures.length ? t('resolveUploads') : t('photoRequired'),
+    title: t('nameError', { max: limits.title }),
+    description: t('descriptionError', {
+      min: limits.descriptionMin,
+      max: limits.description,
+    }),
+    category: t('selectCategory'),
+    price: t('priceError'),
+    stock: t('stockError'),
+    tags: t('tagsError', { count: limits.tags, max: limits.tag }),
+  };
+
+  function showErrors(next: Errors) {
+    setErrors(next);
+    const first = ['images', ...Object.keys(labels)].find(
+      key => next[key as keyof Errors]
+    );
+    if (first)
+      requestAnimationFrame(() => {
+        const control = document.getElementById(first);
+        if (control?.matches(':disabled'))
+          document.getElementById('photo-error')?.focus();
+        else control?.focus();
+      });
+    return !!first;
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (
+      !ready ||
+      writing.current ||
+      photos.busy ||
+      photos.dialog ||
+      photos.accessDenied
+    )
+      return;
+    setMessage('');
+    const next: Errors = {};
+    const tags = parseTags(values.tags);
+    const keepCommaTags = commaTags.filter(
+      (_, index) => !removed.includes(index)
+    );
+    if (!photos.items.length || photos.failures.length)
+      next.images = invalid.images;
+    if (!values.title.trim() || values.title.length > limits.title)
+      next.title = invalid.title;
+    if (
+      values.description.trim().length < limits.descriptionMin ||
+      values.description.length > limits.description
+    )
+      next.description = invalid.description;
+    if (!values.category) next.category = invalid.category;
+    if (price === null || price < limits.priceMin) next.price = invalid.price;
+    if (stock === null) next.stock = invalid.stock;
+    if (
+      (!id || changed('tags')) &&
+      (values.tags.length > limits.tagsText ||
+        tags.length + keepCommaTags.length > limits.tags ||
+        tags.some(tag => tag.length > limits.tag))
+    )
+      next.tags = invalid.tags;
+    for (const field of ['title', 'description', 'tags'] as const)
+      // An older listing may hold text this check would refuse today.
+      if ((!id || changed(field)) && !isListingText(values[field]))
+        next[field] = t('plainText');
+    if (showErrors(next)) return;
+
+    writing.current = true;
+    setSaving(true);
+    const body = id
+      ? {
+          title: changed('title') || !fieldsChanged ? values.title : undefined,
+          description: changed('description') ? values.description : undefined,
+          category: changed('category') ? values.category : undefined,
+          tags: changed('tags') ? tags : undefined,
+          keepCommaTags:
+            changed('tags') && commaTags.length ? keepCommaTags : undefined,
+          tagLocale: locale,
+          // Avoid overwriting sales that happened while editing another field.
+          priceToman: changed('price') ? price : undefined,
+          stock: changed('stock') ? stock : undefined,
+        }
+      : {
+          expectedUserId: userId,
+          name: values.title,
+          description: values.description,
+          category: values.category,
+          tags,
+          price,
+          stock,
+          images: photos.items.map(({ url, alt }, sortOrder) => ({
+            url,
+            alt: alt || undefined,
+            sortOrder,
+          })),
+        };
+    try {
+      const response = await fetch(
+        '/api/seller/products' + (id ? '/' + encodeURIComponent(id) : ''),
+        {
+          method: id ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...body, useAI: false }),
+        }
+      );
+      if (response.status === 400) {
+        const { fields } = await response.json();
+        for (const path of Object.keys(fields ?? {})) {
+          const key = path.split('.')[0];
+          const field =
+            key === 'name' ? 'title' : key === 'priceToman' ? 'price' : key;
+          if (Object.hasOwn(invalid, field))
+            next[field as keyof Errors] = invalid[field as keyof Errors];
+        }
+        if (showErrors(next)) return;
+      }
+      if (!response.ok) {
+        setMessage(
+          t(
+            response.status === 429
+              ? 'tryLater'
+              : [401, 403].includes(response.status)
+                ? 'notAllowed'
+                : response.status === 404
+                  ? 'productMissing'
+                  : 'productSaveFailed'
+          )
+        );
+        return;
+      }
+      const result = await response.json();
+      if (!result.id || (id && result.id !== id)) throw new Error();
+      saved.current = true;
+      router.push('/' + locale + '/seller/products');
+      router.refresh();
+    } catch {
+      // The answer was lost, so a new product may already exist.
+      setMessage(t(id ? 'productSaveFailed' : 'productMaybeCreated'));
+    } finally {
+      if (!saved.current) {
+        writing.current = false;
+        setSaving(false);
+      }
+    }
+  }
+
+  function change(field: Field, value: string) {
+    setValues(current => ({ ...current, [field]: value }));
+    setErrors(current => ({ ...current, [field]: undefined }));
+  }
+
+  function field(name: Exclude<Field, 'category'>, help: string) {
+    const numeric = name === 'price' || name === 'stock';
+    const props = {
+      id: name,
+      value: values[name],
+      required: name !== 'tags',
+      disabled: saving,
+      'aria-invalid': !!errors[name],
+      'aria-describedby': name + '-hint',
+      dir: numeric ? 'ltr' : 'auto',
+    };
+    return (
+      <div className="min-w-0 space-y-1">
+        <label className="block font-semibold" htmlFor={name}>
+          {t(labels[name])}
+        </label>
+        {name === 'description' ? (
+          <textarea
+            {...props}
+            rows={5}
+            onChange={event => change(name, event.target.value)}
+            className="block w-full rounded-control border border-input bg-background px-3 py-2 aria-invalid:border-destructive"
+          />
+        ) : (
+          <Input
+            {...props}
+            type="text"
+            inputMode={numeric ? 'numeric' : undefined}
+            onChange={event => change(name, event.target.value)}
+          />
+        )}
+        <div id={name + '-hint'} className="text-caption">
+          <p className="text-muted-foreground">{help}</p>
+          {errors[name] && (
+            <p className="font-semibold text-destructive">{errors[name]}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      method="post"
+      noValidate
+      onSubmit={submit}
+      className="grid grid-cols-1 gap-6"
+    >
+      <ProductPhotos
+        id={id}
+        userId={userId}
+        photos={photos}
+        saving={saving}
+        error={errors.images}
+        clearError={() =>
+          setErrors(current => ({ ...current, images: undefined }))
+        }
+      />
+      {field('title', t('nameHelp'))}
+      {field(
+        'description',
+        t('descriptionHelp', { min: limits.descriptionMin })
+      )}
+      <fieldset
+        className="min-w-0"
+        aria-describedby={errors.category ? 'category-error' : undefined}
+      >
+        <legend className="mb-2 font-semibold">{t('category')}</legend>
+        <div className="flex flex-wrap gap-2">
+          {categories.map(({ slug, label }, index) => (
+            <label
+              key={slug}
+              className="flex min-h-control max-w-full items-center gap-2 rounded-control border border-input px-3 py-2 has-checked:border-primary has-checked:bg-muted"
+            >
+              <input
+                type="radio"
+                name="category"
+                id={index === 0 ? 'category' : undefined}
+                value={slug}
+                checked={values.category === slug}
+                required
+                disabled={saving}
+                aria-describedby={
+                  errors.category ? 'category-error' : undefined
+                }
+                onChange={() => change('category', slug)}
+                className="size-5 shrink-0 accent-primary"
+              />
+              <span className="min-w-0">{label}</span>
+            </label>
+          ))}
+        </div>
+        {errors.category && (
+          <p
+            id="category-error"
+            className="mt-1 text-caption font-semibold text-destructive"
+          >
+            {errors.category}
+          </p>
+        )}
+      </fieldset>
+      <div className="flex flex-wrap gap-5 [&>*]:grow [&>*]:basis-56">
+        {field('price', price ? formatPrice(price, locale) : t('priceHelp'))}
+        {field('stock', t('stockHelp'))}
+      </div>
+      <div className="min-w-0 space-y-2">
+        {field('tags', t('tagsHelpText'))}
+        {commaTags.length > 0 && (
+          <fieldset className="min-w-0">
+            <legend className="text-caption">{t('keepCommaTags')}</legend>
+            {commaTags.map((tag, index) => (
+              <label
+                key={index}
+                className="flex min-h-control items-center gap-2"
+              >
+                <input
+                  type="checkbox"
+                  disabled={saving}
+                  checked={!removed.includes(index)}
+                  onChange={event => {
+                    setRemoved(
+                      event.target.checked
+                        ? removed.filter(i => i !== index)
+                        : [...removed, index]
+                    );
+                    setErrors(current => ({ ...current, tags: undefined }));
+                  }}
+                />
+                <bdi>{tag}</bdi>
+              </label>
+            ))}
+          </fieldset>
+        )}
+      </div>
+      <div className="space-y-4 border-t pt-5">
+        {approved && (
+          <p className="rounded-panel bg-muted p-4">{t('approvedChanges')}</p>
+        )}
+        {message && <Notice>{message}</Notice>}
+        <Button
+          type="submit"
+          disabled={!ready || saving || photos.busy || photos.accessDenied}
+          className="w-full"
+        >
+          {t(saving ? 'saving' : id ? 'updateProduct' : 'createProduct')}
+        </Button>
+      </div>
+    </form>
+  );
+}

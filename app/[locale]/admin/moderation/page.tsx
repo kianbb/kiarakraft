@@ -8,6 +8,7 @@ import {
   MODERATION_PAGE_SIZE,
   moderationPageNumber,
   reviewPageQuery,
+  reviewTags,
 } from '@/lib/product-moderation';
 import { prisma } from '@/lib/prisma';
 import { Button } from '@/components/ui/button';
@@ -26,8 +27,9 @@ export default async function ProductModerationPage({
 
   const query = await searchParams;
   const page = moderationPageNumber(query.page);
-  const [t, entries] = await Promise.all([
+  const [t, categories, entries] = await Promise.all([
     getTranslations({ locale, namespace: 'admin' }),
+    getTranslations({ locale, namespace: 'categories' }),
     // Keep the gallery and the submitted revision on the same snapshot.
     prisma.$transaction(tx => tx.product.findMany(reviewPageQuery(page)), {
       isolationLevel: 'RepeatableRead',
@@ -55,6 +57,8 @@ export default async function ProductModerationPage({
       ) : (
         <div className="space-y-4">
           {products.map(product => {
+            const tags = reviewTags(product.tags);
+            const category = product.category;
             const fields = (
               <>
                 <input type="hidden" name="productId" value={product.id} />
@@ -90,6 +94,39 @@ export default async function ProductModerationPage({
                   </ul>
                 )}
                 <p className="whitespace-pre-wrap">{product.description}</p>
+                <dl className="space-y-2">
+                  <div>
+                    <dt className="font-semibold">{t('reviewCategory')}</dt>
+                    <dd>
+                      <bdi>
+                        {category
+                          ? categories.has(category.slug)
+                            ? categories(category.slug)
+                            : category.name
+                          : t('reviewNone')}
+                      </bdi>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">{t('reviewTags')}</dt>
+                    <dd>
+                      {tags.length ? (
+                        <ul role="list" className="flex flex-wrap gap-2">
+                          {tags.map((tag, index) => (
+                            <li
+                              key={index}
+                              className="rounded-control bg-muted px-2"
+                            >
+                              <bdi>{tag}</bdi>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        t('reviewNone')
+                      )}
+                    </dd>
+                  </div>
+                </dl>
                 <form action={submitDecision}>
                   {fields}
                   <input type="hidden" name="decision" value="approve" />

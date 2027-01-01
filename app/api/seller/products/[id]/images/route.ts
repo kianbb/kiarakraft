@@ -12,13 +12,25 @@ import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import {
+  nextPhotoPosition,
+  checkUploadAccount,
   ProductImageInputError,
   readImageMultipart,
+  readUploadId,
+  savedUpload,
 } from '@/lib/product-image-input';
 import { publishProductImages } from '@/lib/product-image-publish';
 import { log } from '@/lib/log';
 
 const MAX_BATCH_FILES = 5;
+
+class RepeatUpload extends Error {
+  constructor(
+    readonly image: NonNullable<Awaited<ReturnType<typeof savedUpload>>>
+  ) {
+    super('Photo already saved');
+  }
+}
 
 export const runtime = 'nodejs';
 
@@ -61,6 +73,8 @@ const limitedUpload = withRateLimit(
       }
 
       const formData = await readImageMultipart(request);
+      checkUploadAccount(formData, session.user.id);
+      const uploadId = readUploadId(formData);
       const files = formData.getAll('files');
       if (files.length === 0 || files.length > MAX_BATCH_FILES) {
         return NextResponse.json(
@@ -68,30 +82,53 @@ const limitedUpload = withRateLimit(
           { status: 400 }
         );
       }
-      const results = await publishProductImages(files, user.id, images =>
-        withImageRevision(prisma, productId, product.sellerId, async tx => {
-          let nextSort = await tx.listingImage.count({
-            where: { productId },
-          });
-          const created = [];
-          for (const image of images) {
-            created.push(
-              await tx.listingImage.create({
-                data: {
-                  productId,
-                  url: image.secure_url,
-                  sortOrder: nextSort++,
-                },
-                select: { id: true, url: true, sortOrder: true },
-              })
+      if (uploadId) {
+        const saved = await savedUpload(prisma, productId, uploadId);
+        if (saved) return NextResponse.json({ success: true, images: [saved] });
+      }
+      const results = await publishProductImages(
+        files,
+        user.id,
+        images =>
+          withImageRevision(prisma, productId, product.sellerId, async tx => {
+            if (uploadId) {
+              const saved = await savedUpload(tx, productId, uploadId);
+              // Roll back this revision and clean up both new assets if another
+              // attempt committed while we were uploading.
+              if (saved) throw new RepeatUpload(saved);
+            }
+            let nextSort = await nextPhotoPosition(
+              tx,
+              productId,
+              images.length
             );
-          }
-          return created;
-        })
+            const created = [];
+            for (const image of images) {
+              created.push(
+                await tx.listingImage.create({
+                  data: {
+                    productId,
+                    url: image.secure_url,
+                    sortOrder: nextSort++,
+                  },
+                  select: {
+                    id: true,
+                    url: true,
+                    sortOrder: true,
+                    alt: !!uploadId,
+                  },
+                })
+              );
+            }
+            return created;
+          }),
+        uploadId
       );
 
       return NextResponse.json({ success: true, images: results });
     } catch (error) {
+      if (error instanceof RepeatUpload)
+        return NextResponse.json({ success: true, images: [error.image] });
       if (error instanceof ProductImageInputError) {
         return NextResponse.json(
           { error: error.message },

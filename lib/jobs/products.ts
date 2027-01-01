@@ -9,6 +9,7 @@ import {
   canAssess,
   canPurchase,
   pendingAssessment,
+  reviewTags,
   transitionListing,
   type ListingEvent,
 } from '@/lib/product-moderation';
@@ -24,7 +25,7 @@ function currentProduct(id: string, revision: number) {
     where: { id, revision },
     include: {
       images: { orderBy: { sortOrder: 'asc' }, select: { url: true }, take: 1 },
-      category: { select: { slug: true } },
+      category: { select: { slug: true, name: true } },
       seller: { select: { userId: true } },
     },
   });
@@ -179,6 +180,8 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
         description: product.description,
         imageUrl: product.images[0]?.url,
         categorySlug: product.category?.slug,
+        categoryName: product.category?.name,
+        tags: reviewTags(product.tags),
         price: product.priceToman,
         userId: product.seller.userId,
         signal,

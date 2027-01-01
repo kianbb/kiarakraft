@@ -38,7 +38,7 @@ const email = (role: Role) => `${role}@kiarakraft.invalid`;
 const userIds = roles.map(role => `kk_local_${role}`);
 const imagePath = path.join(root, 'e2e/fixtures/synthetic-bowl.png');
 const fixtureImage = readFileSync(imagePath);
-const imageUrl =
+export const imageUrl =
   'https://res.cloudinary.com/kiarakraft-e2e/image/upload/synthetic-bowl.png';
 
 type Scenario = {
@@ -96,6 +96,15 @@ export const test = base.extend<{ scenario: Scenario }>({
       'user:kk_local_seller:/api/seller/products',
       'jobs:opportunistic',
       `user:kk_local_seller:/api/seller/orders/${search}/status`,
+      ...[
+        '',
+        '/' + search + '-cover',
+        '/' + search + '-detail',
+        '/' + search + '-missing',
+      ].map(
+        suffix =>
+          `user:kk_local_seller:/api/seller/products/${search}/images${suffix}`
+      ),
     ];
 
     const db = await connectLocal(env.DATABASE_URL, env.KK_DATABASE_KIND);
@@ -845,10 +854,9 @@ export async function createListing(
     .fill('A synthetic handmade bowl for local browser testing.');
   await page.getByLabel(t.seller.productPrice).fill('100000');
   await page.getByLabel(t.seller.productStock).fill('3');
-  await page.getByRole('main').getByRole('combobox').click();
   await page
-    .getByRole('option', { name: t.categories.ceramics, exact: true })
-    .click();
+    .getByRole('radio', { name: t.categories.ceramics, exact: true })
+    .check();
 
   // Cloudinary is disabled locally. DevTools can omit disk-backed file bytes
   // from multipart request data, so verify the selected file on the input.
@@ -897,12 +905,20 @@ export async function createListing(
     type: 'image/png',
     bytes: Array.from(fixtureImage),
   });
-  await expect(
-    page.getByRole('img', { name: imageName, exact: true })
-  ).toBeVisible();
-  await expect(
-    page.getByRole('img', { name: 'synthetic-bowl-detail.png', exact: true })
-  ).toBeVisible();
+  // File names never become descriptions; the maker writes them.
+  const dialog = page.getByRole('dialog');
+  for (const [index, { name }] of files.entries()) {
+    const row = page.getByRole('main').getByRole('listitem').nth(index);
+    await expect(row.getByRole('img', { name, exact: true })).toHaveCount(0);
+    await row
+      .getByRole('button', { name: t.seller.describePhoto, exact: true })
+      .click();
+    await dialog.getByLabel(t.seller.photoDescription).fill(name);
+    await dialog
+      .getByRole('button', { name: t.seller.saveAlt, exact: true })
+      .click();
+    await expect(row.getByRole('img', { name, exact: true })).toBeVisible();
+  }
 
   const [response] = await Promise.all([
     page.waitForResponse(
