@@ -265,9 +265,11 @@ export default function AccessForm({
         )}
         <PasswordFields form={form} mode={mode} />
         {!registering && (
-          <Link className={accountLink} href={`/${locale}/forgot-password`}>
-            {t('forgotPassword')}
-          </Link>
+          <p>
+            <Link className={accountLink} href={`/${locale}/forgot-password`}>
+              {t('forgotPassword')}
+            </Link>
+          </p>
         )}
       </AccountForm>
       <p className="border-t pt-5">

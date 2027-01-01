@@ -177,7 +177,15 @@ async function run() {
           },
         },
       });
-      assert.equal((await add(post({ productId, quantity: 2 }))).status, 200);
+      // The very first two additions arrive together, before a cart exists.
+      const added = await Promise.all([
+        add(post({ productId, quantity: 1 })),
+        add(post({ productId, quantity: 1 })),
+      ]);
+      assert.deepEqual(
+        added.map(response => response.status),
+        [200, 200]
+      );
     }
     assert.equal((await toggleWishlistAction(withdrawn)).isInWishlist, true);
     assert.deepEqual(revalidated.splice(0), [

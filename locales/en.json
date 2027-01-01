@@ -401,7 +401,7 @@
     "passwordRequired": "Enter your password.",
     "invalidPassword": "Check the password rules below.",
     "passwordMin8": "Use at least 8 characters.",
-    "passwordBytes": "Use up to 72 bytes. Persian letters usually count as two bytes each.",
+    "passwordBytes": "This password is too long. Choose a shorter one.",
     "passwordLowercase": "Include a lowercase English letter.",
     "passwordUppercase": "Include an uppercase English letter.",
     "passwordNumber": "Include a digit from 0 to 9.",

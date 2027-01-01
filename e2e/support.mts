@@ -530,6 +530,9 @@ export const test = base.extend<{ scenario: Scenario }>({
               'DELETE FROM "SellerProfile" WHERE id=$1 AND "userId"=$2',
               [account.shopId, account.id]
             );
+            await db.query('DELETE FROM "Cart" WHERE "userId"=$1', [
+              account.id,
+            ]);
             await db.query('DELETE FROM "User" WHERE id=$1 AND email=$2', [
               account.id,
               sellerEmail,

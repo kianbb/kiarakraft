@@ -34,22 +34,11 @@ export const GET = withRateLimit(
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }
 
-      // Get or create cart for user
-      let cart = await prisma.cart.findUnique({
-        where: { userId: user.id },
-      });
-
-      if (!cart) {
-        cart = await prisma.cart.create({
-          data: { userId: user.id },
-        });
-      }
-
       // Keep publication and the separately loaded gallery on the same snapshot.
       const cartItems = await prisma.$transaction(
         tx =>
           tx.cartItem.findMany({
-            where: { cartId: cart.id },
+            where: { cart: { userId: user.id } },
             select: cartItemSelect,
           }),
         { isolationLevel: 'RepeatableRead' }
@@ -95,16 +84,15 @@ export const POST = withRateLimit(
       if (!json.ok) return json.response;
       const { productId, quantity } = json.data;
 
-      // Get or create cart for user
-      let cart = await prisma.cart.findUnique({
-        where: { userId: user.id },
+      // Two first requests can arrive together, so an existing cart is no error.
+      await prisma.cart.createMany({
+        data: { userId: user.id },
+        skipDuplicates: true,
       });
-
-      if (!cart) {
-        cart = await prisma.cart.create({
-          data: { userId: user.id },
-        });
-      }
+      const cart = await prisma.cart.findUniqueOrThrow({
+        where: { userId: user.id },
+        select: { id: true },
+      });
 
       // Input validation and bounds checking
       if (

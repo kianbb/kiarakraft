@@ -211,9 +211,11 @@ export function PasswordFields({
             role="list"
             className="list-disc ps-5 text-caption text-muted-foreground"
           >
-            {passwordRules.map(rule => (
-              <li key={rule.key}>{t(rule.key)}</li>
-            ))}
+            {passwordRules
+              .filter(rule => rule.key !== 'passwordBytes')
+              .map(rule => (
+                <li key={rule.key}>{t(rule.key)}</li>
+              ))}
           </ul>
           <Field
             label={t(
