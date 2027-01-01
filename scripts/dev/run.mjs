@@ -88,6 +88,7 @@ async function main() {
         'cart-login',
         'quantity',
         'explore-params',
+        'shop-website',
         'public-products',
         'product-ratings',
         'product-image-order',

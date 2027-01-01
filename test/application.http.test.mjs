@@ -590,7 +590,7 @@ async function run() {
         );
         const expectedContent = route.includes('/product/')
           ? product.json().title
-          : 'Synthetic Artisan';
+          : 'Synthetic Studio';
         assert.ok(
           typeof expectedContent === 'string' && expectedContent.length > 0
         );

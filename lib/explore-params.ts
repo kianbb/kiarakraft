@@ -33,11 +33,17 @@ export function parseExplorePrice(input: string) {
   return parseQuantity(digits.replace(priceSeparator, ''), 0, MAX_PRICE);
 }
 
+export function parsePageParam(input: ExploreSearchParams['page']) {
+  const page = typeof input === 'string' ? latinDigits(input.trim()) : '';
+  return /^\d+$/.test(page)
+    ? Math.max(1, Math.min(Number(page), Number.MAX_SAFE_INTEGER))
+    : 1;
+}
+
 export function parseExploreParams(raw: ExploreSearchParams): ExploreParams {
   const first = (param: string | string[] | undefined) =>
     (Array.isArray(param) ? param[0] : param)?.trim() ?? '';
 
-  const page = latinDigits(first(raw.page));
   const minPrice = parseExplorePrice(first(raw.minPrice));
   const maxPrice = parseExplorePrice(first(raw.maxPrice));
   const inverted =
@@ -51,9 +57,7 @@ export function parseExploreParams(raw: ExploreSearchParams): ExploreParams {
     maxPrice: inverted ? undefined : (maxPrice ?? undefined),
     verified: first(raw.verified) === 'true',
     sort: EXPLORE_SORTS.find(sort => sort === first(raw.sort)),
-    page: /^\d+$/.test(page)
-      ? Math.max(1, Math.min(Number(page), Number.MAX_SAFE_INTEGER))
-      : 1,
+    page: parsePageParam(first(raw.page)),
   };
 }
 

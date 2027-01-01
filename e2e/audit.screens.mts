@@ -49,7 +49,7 @@ for (const locale of locales) {
         `/product/${seededBowl}`,
         locale === 'fa' ? 'کاسه سفالی نمونه' : 'Synthetic Ceramic Bowl',
       ],
-      ['shop', '/shop/synthetic-studio', 'Synthetic Artisan'],
+      ['shop', '/shop/synthetic-studio', 'Synthetic Studio'],
       ['login', '/auth/login', t.auth.login],
     ]) {
       await openPage(storefront, locale, route);

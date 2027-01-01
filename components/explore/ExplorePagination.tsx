@@ -1,16 +1,15 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { exploreHref, type ExploreParams } from '@/lib/explore-params';
 
 export async function ExplorePagination({
   currentPage,
   totalPages,
-  filters,
+  pageHref,
   locale,
 }: {
   currentPage: number;
   totalPages: number;
-  filters: ExploreParams;
+  pageHref: (page: number) => string;
   locale: string;
 }) {
   if (totalPages <= 1) return null;
@@ -38,7 +37,7 @@ export async function ExplorePagination({
             <span aria-hidden="true">…</span>
           )}
           <Link
-            href={exploreHref(locale, filters, { page })}
+            href={pageHref(page)}
             prefetch={false}
             aria-label={t('page', { page })}
             aria-current={currentPage === page ? 'page' : undefined}
