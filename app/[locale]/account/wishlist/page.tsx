@@ -1,182 +1,117 @@
-import { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
-import {
-  getUserWishlist,
-  removeFromWishlistAction,
-} from '@/lib/actions/wishlist';
-import { prisma } from '@/lib/db';
-import { getApprovedProductRatings } from '@/lib/product-ratings';
-import { ProductCard } from '@/components/products/ProductCard';
-import { Heart, ShoppingBag } from 'lucide-react';
-import Image from 'next/image';
+import type { Metadata } from 'next';
 import Link from 'next/link';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { Heart } from 'lucide-react';
+import { purchasePage, Thumbnail } from '@/components/checkout/PurchaseSummary';
+import { ProductCard } from '@/components/products/ProductCard';
+import { SameUser } from '@/components/SameUser';
 import { Button } from '@/components/ui/button';
+import { chooseLocale } from '@/i18n/request';
+import { getUserWishlist } from '@/lib/actions/wishlist';
+import { prisma } from '@/lib/db';
+import { displayDigits } from '@/lib/digits';
+import { contentLang } from '@/lib/persian-text';
+import { getApprovedProductRatings } from '@/lib/product-ratings';
+import { LoadError, RemoveItem } from './WishlistActions';
 
-interface WishlistPageProps {
-  params: Promise<{
-    locale: string;
-  }>;
-}
+type WishlistPageProps = { params: Promise<{ locale: string }> };
 
 export async function generateMetadata({
   params,
 }: WishlistPageProps): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: 'wishlist' });
-
-  return {
-    title: t('pageTitle'),
-    description: t('pageDescription'),
-  };
+  return { title: t('pageTitle'), description: t('pageDescription') };
 }
 
 export default async function WishlistPage({ params }: WishlistPageProps) {
-  const { locale } = await params;
-  const t = await getTranslations('wishlist');
-  const cart = await getTranslations('cart');
-  const wishlistItems = await getUserWishlist(locale);
-  const ratings = await getApprovedProductRatings(
-    prisma.review,
-    wishlistItems.flatMap(item => (item.unavailable ? [] : [item.productId]))
-  );
-
-  const isRTL = locale === 'fa';
+  const locale = chooseLocale((await params).locale);
+  setRequestLocale(locale);
+  const t = await getTranslations({ locale, namespace: 'wishlist' });
+  const cart = await getTranslations({ locale, namespace: 'cart' });
+  const { userId, items } = await getUserWishlist(locale);
+  const ratings =
+    items &&
+    (await getApprovedProductRatings(
+      prisma.review,
+      items.flatMap(item => (item.unavailable ? [] : [item.productId]))
+    ).catch(() => null));
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="mb-8">
-        <div className="flex items-center gap-3 mb-4">
-          <Heart className="h-8 w-8 text-red-500" />
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900">{t('title')}</h1>
-            <p className="text-gray-600">
-              {t('subtitle', { count: wishlistItems.length })}
+    <SameUser userId={userId}>
+      <div className={purchasePage}>
+        <h1 className="mb-6 text-section font-extrabold">{t('title')}</h1>
+        {!items || !ratings ? (
+          <LoadError />
+        ) : !items.length ? (
+          <div className="flex flex-col items-center gap-4 rounded-panel bg-muted px-4 py-12 text-center">
+            <Heart aria-hidden="true" className="size-10 text-primary" />
+            <h2 className="text-intro font-bold">{t('empty.title')}</h2>
+            <p className="max-w-md text-muted-foreground">
+              {t('empty.description')}
             </p>
-          </div>
-        </div>
-
-        {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-sm text-gray-500">
-          <Link href="/" className="hover:text-gray-700">
-            {t('home')}
-          </Link>
-          <span>{isRTL ? '←' : '→'}</span>
-          <Link href="/account" className="hover:text-gray-700">
-            {t('account')}
-          </Link>
-          <span>{isRTL ? '←' : '→'}</span>
-          <span className="text-gray-900">{t('wishlist')}</span>
-        </nav>
-      </div>
-
-      {wishlistItems.length === 0 ? (
-        <div className="text-center py-16">
-          <div className="flex justify-center mb-6">
-            <div className="p-4 bg-gray-100 rounded-full">
-              <Heart className="h-12 w-12 text-gray-400" />
-            </div>
-          </div>
-
-          <h2 className="text-2xl font-semibold text-gray-900 mb-4">
-            {t('empty.title')}
-          </h2>
-
-          <p className="text-gray-600 mb-8 max-w-md mx-auto">
-            {t('empty.description')}
-          </p>
-
-          <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
-            <Link href="/explore">
-              <Button className="flex items-center gap-2">
-                <ShoppingBag className="h-4 w-4" />
+            <Button asChild className="mt-2 max-w-full">
+              <Link href={`/${locale}/explore`}>
                 {t('empty.exploreProducts')}
-              </Button>
-            </Link>
-
-            <Link href="/">
-              <Button variant="outline">{t('empty.backToHome')}</Button>
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div>
-          <div className="flex justify-between items-center mb-6">
-            <p className="text-gray-600">
-              {t('itemCount', { count: wishlistItems.length })}
-            </p>
-
-            {/* Future: Add bulk actions like "Remove all" */}
-            <div className="flex gap-2">
-              <Link href="/explore">
-                <Button variant="outline" size="sm">
-                  {t('continueShopping')}
-                </Button>
               </Link>
-            </div>
+            </Button>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            {wishlistItems.map(item => {
-              if (item.unavailable) {
-                const productId = item.productId;
+        ) : (
+          <>
+            <h2 aria-live="polite" className="mb-5 text-muted-foreground">
+              {t('itemCount', { count: items.length })}
+            </h2>
+            <ul
+              role="list"
+              className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            >
+              {items.map(item => {
+                if (item.unavailable) {
+                  const title = displayDigits(
+                    item.title || cart('unavailable'),
+                    locale
+                  );
+                  return (
+                    <li key={item.id} className="min-w-0">
+                      <article className="flex h-full flex-col items-start gap-4 rounded-panel border bg-muted p-4">
+                        <Thumbnail src={item.imageUrl} />
+                        <h3 className="font-bold">
+                          <bdi lang={contentLang(title, locale)}>{title}</bdi>
+                        </h3>
+                        {item.title && (
+                          <p className="text-muted-foreground">
+                            {cart('unavailable')}
+                          </p>
+                        )}
+                        <RemoveItem productId={item.productId} />
+                      </article>
+                    </li>
+                  );
+                }
+                const { product } = item;
                 return (
-                  <article key={item.id} className="rounded-lg border p-4">
-                    {item.imageUrl && (
-                      <Image
-                        src={item.imageUrl}
-                        width={80}
-                        height={80}
-                        className="mb-3 size-20 rounded-lg object-cover"
-                        alt=""
-                      />
-                    )}
-                    {item.title && (
-                      <h2 className="font-semibold wrap-anywhere">
-                        {item.title}
-                      </h2>
-                    )}
-                    <p>{cart('unavailable')}</p>
-                    <form
-                      action={async () => {
-                        'use server';
-                        await removeFromWishlistAction([productId]);
+                  <li key={item.id} className="min-w-0">
+                    <ProductCard
+                      locale={locale}
+                      saved
+                      className="h-full max-w-none"
+                      product={{
+                        ...product,
+                        title: displayDigits(product.title, locale),
+                        rating: ratings.get(product.id),
+                        images: product.images.map(({ url, alt }) => ({
+                          url,
+                          alt: alt || undefined,
+                        })),
                       }}
-                    >
-                      <Button variant="outline" size="sm" className="mt-2">
-                        {cart('remove')}
-                      </Button>
-                    </form>
-                  </article>
+                    />
+                  </li>
                 );
-              }
-              const product = {
-                ...item.product,
-                rating: ratings.get(item.product.id),
-                images: item.product.images.map(img => ({
-                  url: img.url,
-                  alt: img.alt || undefined,
-                })),
-              };
-
-              return (
-                <ProductCard
-                  key={item.id}
-                  product={product}
-                  saved
-                  locale={locale}
-                />
-              );
-            })}
-          </div>
-
-          {/* Pagination could be added here for large wishlists */}
-          {wishlistItems.length >= 20 && (
-            <div className="mt-12 flex justify-center">
-              <p className="text-gray-500 text-sm">{t('showingFirst20')}</p>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+    </SameUser>
   );
 }

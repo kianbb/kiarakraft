@@ -82,19 +82,28 @@ async function run() {
     typeof import('../app/api/orders/[id]/route')
   >('app/api/orders/[id]/route.ts', dependencies);
   const revalidated: [string, string | undefined][] = [];
-  const { getUserWishlist, toggleWishlistAction, removeFromWishlistAction } =
-    loadRoute<typeof import('../lib/actions/wishlist')>(
-      'lib/actions/wishlist.ts',
-      {
-        ...dependencies,
-        'next/cache': {
-          revalidatePath(path: string, type?: string) {
-            revalidated.push([path, type]);
-          },
+  const {
+    getUserWishlist: loadWishlist,
+    toggleWishlistAction,
+    removeFromWishlistAction,
+  } = loadRoute<typeof import('../lib/actions/wishlist')>(
+    'lib/actions/wishlist.ts',
+    {
+      ...dependencies,
+      'next/cache': {
+        revalidatePath(path: string, type?: string) {
+          revalidated.push([path, type]);
         },
-        'next/navigation': { redirect: assert.fail },
-      }
-    );
+      },
+      'next/navigation': { redirect: assert.fail },
+    }
+  );
+  async function getUserWishlist(locale?: string) {
+    const result = await loadWishlist(locale);
+    assert.equal(result.userId, id);
+    assert.ok(result.items);
+    return result.items;
+  }
   const { GET: exportData } = loadRoute<
     typeof import('../app/api/account/data/export/route')
   >('app/api/account/data/export/route.ts', dependencies);
