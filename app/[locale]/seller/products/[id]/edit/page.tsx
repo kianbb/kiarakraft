@@ -242,7 +242,7 @@ export default function EditProductPage() {
             href={`/${locale}/seller/products`}
             className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
             {t('backToProducts')}
           </Link>
 

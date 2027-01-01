@@ -2,6 +2,7 @@ import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import type { SellerStats } from '@/types/database';
 
 export async function GET() {
   try {
@@ -14,46 +15,46 @@ export async function GET() {
 
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
-      include: { sellerProfile: true },
+      select: { sellerProfile: { select: { id: true } } },
     });
 
     if (!user || !user.sellerProfile) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    // Get seller statistics
-    const [totalProducts, totalOrders, revenue] = await Promise.all([
-      prisma.product.count({
-        where: { sellerId: user.sellerProfile.id },
+    const sellerId = user.sellerProfile.id;
+    const [totalProducts, reviews, [orders]] = await Promise.all([
+      prisma.product.count({ where: { sellerId } }),
+      prisma.review.aggregate({
+        where: { product: { sellerId }, status: 'APPROVED' },
+        _avg: { rating: true },
+        _count: true,
       }),
-      prisma.orderItem.count({
-        where: {
-          product: {
-            sellerId: user.sellerProfile.id,
-          },
-        },
-      }),
-      prisma.orderItem.aggregate({
-        where: {
-          product: {
-            sellerId: user.sellerProfile.id,
-          },
-          order: {
-            status: { not: 'CANCELED' },
-          },
-        },
-        _sum: {
-          unitPriceToman: true,
-        },
-      }),
+      // Count every order as in the seller list. Capture moves the order to PAID,
+      // fulfillment advances it, and cancellation can leave the payment marked PAID.
+      prisma.$queryRaw<{ totalOrders: bigint; totalRevenue: bigint }[]>`
+        SELECT COUNT(DISTINCT i."orderId") AS "totalOrders",
+               COALESCE(SUM(i."unitPriceToman"::bigint * i.quantity) FILTER (
+                 WHERE pay.status = 'PAID' AND o.status IN ('PAID', 'SHIPPED', 'DELIVERED')
+               ), 0)::bigint AS "totalRevenue"
+        FROM "OrderItem" i
+        JOIN "Product" p ON p.id = i."productId"
+        JOIN "Order" o ON o.id = i."orderId"
+        LEFT JOIN "Payment" pay ON pay."orderId" = o.id
+        WHERE p."sellerId" = ${sellerId}
+      `,
     ]);
 
-    const stats = {
+    const stats: SellerStats = {
       totalProducts,
-      totalOrders,
-      totalRevenue: revenue._sum?.unitPriceToman || 0,
-      averageRating: '4.8', // Placeholder - would calculate from reviews
+      totalOrders: Number(orders.totalOrders),
+      totalRevenue: Number(orders.totalRevenue),
+      averageRating: reviews._avg.rating,
+      reviewCount: reviews._count,
     };
+    if (!Number.isSafeInteger(stats.totalRevenue)) {
+      throw new Error('Seller revenue exceeds the safe integer range');
+    }
 
     return NextResponse.json(stats);
   } catch (error) {

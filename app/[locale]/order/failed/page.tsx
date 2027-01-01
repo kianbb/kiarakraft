@@ -72,7 +72,7 @@ function OrderFailedContent() {
 
             <Button asChild variant="ghost" size="lg" className="w-full">
               <Link href={`/${locale}/explore`}>
-                <ArrowLeft className="h-4 w-4 mr-2" />
+                <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
                 {t('backToShopping')}
               </Link>
             </Button>

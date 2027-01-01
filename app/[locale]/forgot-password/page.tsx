@@ -108,7 +108,7 @@ export default function ForgotPasswordPage() {
               className="w-full"
               onClick={handleBackToLogin}
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
               {t('backToLogin')}
             </Button>
           </div>
@@ -164,7 +164,7 @@ export default function ForgotPasswordPage() {
               className="w-full"
               onClick={handleBackToLogin}
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
               {t('backToLogin')}
             </Button>
           </div>

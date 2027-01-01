@@ -383,7 +383,8 @@ export default function SellerOnboardingForm({
 
               <div className="flex justify-end">
                 <Button type="submit">
-                  {t('next')} <ArrowRight className="h-4 w-4 ml-2" />
+                  {t('next')}{' '}
+                  <ArrowRight className="h-4 w-4 ms-2 rtl:rotate-180" />
                 </Button>
               </div>
             </form>
@@ -478,10 +479,12 @@ export default function SellerOnboardingForm({
                   variant="outline"
                   onClick={() => setCurrentStep(1)}
                 >
-                  <ArrowLeft className="h-4 w-4 mr-2" /> {t('back')}
+                  <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />{' '}
+                  {t('back')}
                 </Button>
                 <Button type="submit">
-                  {t('next')} <ArrowRight className="h-4 w-4 ml-2" />
+                  {t('next')}{' '}
+                  <ArrowRight className="h-4 w-4 ms-2 rtl:rotate-180" />
                 </Button>
               </div>
             </form>
@@ -596,7 +599,8 @@ export default function SellerOnboardingForm({
                   variant="outline"
                   onClick={() => setCurrentStep(2)}
                 >
-                  <ArrowLeft className="h-4 w-4 mr-2" /> {t('back')}
+                  <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />{' '}
+                  {t('back')}
                 </Button>
                 <Button type="submit" disabled={loading}>
                   {loading ? t('submitting') : t('completeOnboarding')}
