@@ -156,7 +156,7 @@ export const ProductCard = React.memo(function ProductCard({
           </div>
         )}
         {!isOutOfStock && product.stock <= 3 && (
-          <div className="absolute start-2 top-2 max-w-[calc(100%_-_4rem)] rounded-lg bg-warning-surface px-2 py-1 text-xs font-medium text-warning">
+          <div className="absolute start-2 bottom-2 max-w-[calc(100%_-_1rem)] rounded-lg bg-warning-surface px-2 py-1 text-xs font-medium text-warning">
             {t('leftInStock', { count: product.stock })}
           </div>
         )}

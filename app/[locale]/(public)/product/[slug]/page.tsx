@@ -184,13 +184,13 @@ async function localizeProduct(
   }
 
   const useSaved = savedTranslationsOnly && saved;
-  if (!useSaved && product.slug === 'handmade-ceramic-bowl') {
+  if (!saved && product.slug === 'handmade-ceramic-bowl') {
     return {
       title: tHome('sampleProducts.ceramicBowl.title'),
       description: tHome('sampleProducts.ceramicBowl.description'),
     };
   }
-  if (!useSaved && product.slug === 'silver-turquoise-necklace') {
+  if (!saved && product.slug === 'silver-turquoise-necklace') {
     return {
       title: tHome('sampleProducts.silverNecklace.title'),
       description: tHome('sampleProducts.silverNecklace.description'),
@@ -455,7 +455,7 @@ export default async function Page({ params }: { params: Params }) {
                 )}
                 {region && (
                   <p className="text-caption text-muted-foreground">
-                    <bdi lang={contentLang(region)}>{region}</bdi>
+                    <bdi lang={contentLang(region, locale)}>{region}</bdi>
                   </p>
                 )}
                 {seller.verified && (
@@ -511,7 +511,7 @@ export default async function Page({ params }: { params: Params }) {
                       href={`${explore}?q=${encodeURIComponent(tag)}`}
                       className="inline-flex min-h-6 items-center rounded-full bg-secondary px-2.5 py-1 text-caption font-medium wrap-anywhere hover:underline"
                       dir="auto"
-                      lang={contentLang(tag)}
+                      lang={contentLang(tag, locale)}
                     >
                       {tag}
                     </Link>
@@ -561,7 +561,7 @@ export default async function Page({ params }: { params: Params }) {
                     <h3
                       className="font-bold"
                       dir="auto"
-                      lang={contentLang(review.title)}
+                      lang={contentLang(review.title, locale)}
                     >
                       {review.title}
                     </h3>
@@ -570,7 +570,7 @@ export default async function Page({ params }: { params: Params }) {
                     <p
                       className="whitespace-pre-line"
                       dir="auto"
-                      lang={contentLang(review.body)}
+                      lang={contentLang(review.body, locale)}
                     >
                       {review.body}
                     </p>
