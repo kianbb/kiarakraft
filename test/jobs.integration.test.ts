@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import { loadRoute } from './helpers/load-route';
 import * as progress from '../lib/progress-messages';
 import * as productInput from '../lib/product-input';
+import * as listingDraft from '../lib/listing-draft';
 import * as productFields from '../lib/product-fields';
 import { JOB_TICK_IDENTIFIER, reserveDueBatch } from '../lib/jobs/throttle';
 import * as policy from '../lib/jobs/policy';
@@ -67,6 +68,7 @@ async function checkListingWrites() {
           '@/lib/jobs/product-enqueue': productJobs,
           '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
           '@/lib/product-input': productInput,
+          '@/lib/listing-draft': listingDraft,
           '@/lib/events': events,
           '@/lib/product-moderation': moderation,
           '@/lib/cache': { revalidateProduct: async () => {} },
@@ -1188,6 +1190,7 @@ async function run() {
       '@/lib/jobs/product-enqueue': productJobs,
       '@/lib/jobs/schedule': { scheduleJobs() {}, scheduleDueJobs() {} },
       '@/lib/product-input': productInput,
+      '@/lib/listing-draft': listingDraft,
       '@/lib/events': events,
       '@/lib/product-moderation': moderation,
       '@/lib/cache': { revalidateProduct: async () => {} },

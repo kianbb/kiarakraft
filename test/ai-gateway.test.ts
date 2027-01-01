@@ -6,7 +6,15 @@ import {
   type AIReservation,
   type AISettlement,
 } from '../lib/ai-budget';
-import { createGateway, requireAIResult } from '../lib/ai/gateway';
+import {
+  createGateway,
+  listingDraftConfig,
+  requireAIResult,
+} from '../lib/ai/gateway';
+import { draftPhotos } from '../lib/listing-draft-photos';
+import { productPhotoOwnerPrefix } from '../lib/product-image-id';
+import { draftSuggestions, listingDraftInput } from '../lib/listing-draft';
+import { hasDraftContact } from '../lib/product-fields';
 import { openAIModel } from '../lib/ai/openai';
 import { enhanceProductBeforeApproval } from '../lib/product-enhancement-openai';
 import { env, response } from './helpers/ai-model';
@@ -63,7 +71,160 @@ function fixture(
   return { gateway, model, reservations, records };
 }
 
+async function checkDraftPhotos() {
+  const cloud = 'test-cloud';
+  const root = 'https://res.cloudinary.com/test-cloud/image/upload/';
+  const folder = productPhotoOwnerPrefix(draft.userId);
+  const url = root + 'v42/' + folder + 'photo.png';
+  const signal = new AbortController().signal;
+  let calls = 0;
+  const image = async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls++;
+    assert.equal(
+      input,
+      root + 'c_limit,h_1024,w_1024/v42/' + folder + 'photo.png'
+    );
+    assert.equal(init?.redirect, 'error');
+    assert.ok(init?.signal);
+    return new Response(new Uint8Array([1, 2]), {
+      headers: { 'Content-Type': 'image/png' },
+    });
+  };
+  for (const invalid of [
+    url.replace('res.cloudinary.com', 'other.invalid'),
+    url.replace(cloud, 'other-cloud'),
+    url.replace('https://', 'https://user@'),
+    url.replace('https://', 'http://'),
+    url.replace(folder, productPhotoOwnerPrefix('other-maker')),
+    url.replace('v42/', 'c_fill/v42/'),
+    url.replace(folder, 'elsewhere/%2e%2e/' + folder),
+    url + '?redirect=1',
+    url + '#fragment',
+  ]) {
+    assert.equal(
+      await draftPhotos([url, invalid], draft.userId, cloud, signal, image),
+      null
+    );
+  }
+  assert.equal(calls, 0);
+  const result = await draftPhotos([url], draft.userId, cloud, signal, image);
+  assert.deepEqual(result, [
+    { mediaType: 'image/png', data: Buffer.from([1, 2]) },
+  ]);
+  assert.equal(calls, 1);
+  const headers = { 'Content-Type': 'image/png' };
+  for (const fixture of [
+    Response.redirect('https://other.invalid'),
+    new Response('short', {
+      headers: { ...headers, 'Content-Length': '99999999' },
+    }),
+    new Response(new Uint8Array(4 * 1024 * 1024), { headers }),
+    new Response('html'),
+  ]) {
+    assert.equal(
+      await draftPhotos(
+        [url],
+        draft.userId,
+        cloud,
+        signal,
+        async () => fixture
+      ),
+      null
+    );
+  }
+  let timedOut = false;
+  const slow: typeof fetch = async (_, init) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => resolve(new Response('late', { headers })),
+        500
+      );
+      init!.signal!.addEventListener('abort', () => {
+        clearTimeout(timer);
+        timedOut = true;
+        reject(new Error('Timed out'));
+      });
+    });
+  assert.equal(
+    await draftPhotos([url], draft.userId, cloud, signal, slow, 10),
+    null
+  );
+  assert.equal(timedOut, true);
+}
+
 async function run() {
+  await checkDraftPhotos();
+  const enabled = {
+    ...env,
+    AI_MONTHLY_USER_BUDGET_USD: '1',
+    AI_MONTHLY_GLOBAL_BUDGET_USD: '2',
+    AI_TEXT_REQUEST_RESERVATION_USD: '0.05',
+  };
+  assert.ok(listingDraftConfig(draft.userId, enabled));
+  for (const disabled of [
+    env,
+    { ...enabled, OPENAI_API_KEY: '' },
+    { ...enabled, AI_TEXT_REQUEST_RESERVATION_USD: '0' },
+    { ...enabled, VERCEL_ENV: 'preview' },
+  ])
+    assert.equal(listingDraftConfig(draft.userId, disabled), null);
+  const words = {
+    expectedUserId: 'actor',
+    name: '12345',
+    description: '67890',
+  };
+  assert.ok(listingDraftInput.safeParse(words).success);
+  for (const text of [
+    'تماس ۰۹۱۲ ۳۴۵ ۶۷۸۹',
+    '0912-345-6789',
+    'تلفن (٠٢١) ٢٣٤٥ ٦٧٨٩',
+    '۰۳۱–۱۲۳۴–۵۶۷۸',
+    '+۹۸ (۹۱۲) ۳۴۵-۶۷۸۹',
+    '٠٠٩٨ ٢١ ١٢٣٤ ٥٦٧٨',
+    '+1 [202] 555-0123',
+    'email maker+blue@example.invalid',
+    'نشانی سازنده@نمونه.ایران',
+    '۰۹۱۲.۱۲۳.۴۵۶۷',
+    '021/1234/5678',
+  ]) {
+    assert.ok(hasDraftContact(text, ''), text);
+    assert.ok(hasDraftContact('', text), text);
+    assert.equal(
+      listingDraftInput.safeParse({ ...words, description: text }).success,
+      false
+    );
+  }
+  assert.ok(hasDraftContact('۰۹۱۲', '۳۴۵ ۶۷۸۹'));
+  for (const text of [
+    '۱٬۲۰۰٬۰۰۰ تومان',
+    '20 x 30 cm',
+    '۱۴۰۵',
+    '0.5',
+    '٢٤ عدد',
+    '1200000',
+    '۱۴۰۵/۱۰/۱۲',
+    '05/10/1405',
+    'ضخامت 0.25 تا 0.50 سانتی‌متر',
+  ]) {
+    assert.equal(hasDraftContact('کاسه سفالی', text), false, text);
+    assert.ok(
+      listingDraftInput.safeParse({
+        ...words,
+        name: 'کاسه سفالی',
+        description: text,
+      }).success
+    );
+  }
+  for (const extra of [
+    { name: '1234 ' },
+    { photos: ['a', 'b', 'c'] },
+    { email: 'private' },
+    { expectedUserId: undefined },
+  ])
+    assert.equal(
+      listingDraftInput.safeParse({ ...words, ...extra }).success,
+      false
+    );
   const unavailable = fixture(undefined, {
     env: { OPENAI_API_KEY: env.OPENAI_API_KEY },
   });
@@ -153,13 +314,36 @@ async function run() {
       dimensions: attribute,
       care: attribute,
     },
-    category: 'ceramics',
+    category: 'ceramics' as const,
     tagsFa: [],
     tagsEn: [],
     photoTips: [],
     unsupportedClaims: [],
   };
   const drafting = fixture(async () => response(validDraft));
+  assert.deepEqual(
+    draftSuggestions({
+      ...validDraft,
+      attributes: {
+        ...validDraft.attributes,
+        material: { value: 'رس', uncertain: false },
+        technique: { value: null, uncertain: false },
+        region: { value: 'حدس', uncertain: true },
+      },
+      tagsFa: ['کاسه', 'سفال'],
+      unsupportedClaims: ['unsupported'],
+    }),
+    {
+      fields: {
+        title: 'کاسه',
+        description: validDraft.descriptionFa.trim(),
+        category: 'ceramics',
+        material: 'رس',
+        tags: 'کاسه، سفال',
+      },
+      photoTips: [],
+    }
+  );
   const photos = [
     { mediaType: 'image/jpeg' as const, data: new Uint8Array([255, 216, 255]) },
   ];
@@ -170,7 +354,24 @@ async function run() {
   assert.equal(drafting.records[0].model, 'gpt-6.2-sol');
   assert.equal(drafting.records[0].promptVersion, 'draft-listing.v1');
   assert.equal(drafting.model.doGenerateCalls[0].responseFormat?.type, 'json');
-  assert.equal(drafting.model.doGenerateCalls[0].prompt[1].content.length, 2);
+  const [, ...messages] = drafting.model.doGenerateCalls[0].prompt;
+  const expected = [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: draft.sellerText },
+        {
+          type: 'file',
+          mediaType: photos[0].mediaType,
+          data: { type: 'data', data: photos[0].data },
+        },
+      ],
+    },
+  ];
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(messages)),
+    JSON.parse(JSON.stringify(expected))
+  );
   const badDraft = fixture(async () =>
     response({ ...validDraft, descriptionFa: 'کوتاه' })
   );

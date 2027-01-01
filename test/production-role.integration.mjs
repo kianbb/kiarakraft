@@ -66,7 +66,7 @@ async function checkGrants(runtime) {
       }
     }
   }
-  assert.equal(checked, 203);
+  assert.equal(checked, 210);
 }
 
 async function verifyFixtureCommerce(runtime, id) {
@@ -205,6 +205,7 @@ async function verifyJobWriters(guarded) {
             }),
           },
           '@/lib/product-input': library('product-input'),
+          '@/lib/listing-draft': library('listing-draft'),
           '@/lib/input-sanitization': library('input-sanitization'),
           '@/lib/jobs/product-enqueue': productJobs,
         });
@@ -587,6 +588,15 @@ async function main() {
     );
     await owner.query(grantSql);
     await verifyRuntimeGrants(runtime);
+    await owner.query(
+      `REVOKE UPDATE ON TABLE ${table('ListingDraft')} FROM ${role}`
+    );
+    await assert.rejects(
+      verifyRuntimeGrants(runtime),
+      /Missing runtime listing draft privileges/
+    );
+    await owner.query(grantSql);
+    await verifyRuntimeGrants(runtime);
     await checkGrants(runtime);
     await verifyGuardedPrisma(runtime, runtimeTarget, policy);
     await verifyFixtureCommerce(runtime, roleName);
@@ -642,5 +652,5 @@ async function main() {
 
 await main();
 console.log(
-  'Restricted login, 203 table privilege checks, listing and order events, offline capture, job batch, daily view retention, denials and rollback passed.'
+  'Restricted login, 210 table privilege checks, listing and order events, offline capture, job batch, daily view retention, denials and rollback passed.'
 );

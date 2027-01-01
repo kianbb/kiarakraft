@@ -10,7 +10,12 @@ import {
   type UserContent,
 } from 'ai';
 import { z } from 'zod';
-import { AIBudgetError, reserveAICall, settleAICall } from '../ai-budget';
+import {
+  AIBudgetError,
+  hasAIBudgetConfig,
+  reserveAICall,
+  settleAICall,
+} from '../ai-budget';
 import { costUsd, taskConfig, type Task, type TaskConfig } from './config';
 import { maxOutputTokens, openAIModel } from './openai';
 import {
@@ -66,6 +71,27 @@ type Dependencies = {
 };
 
 const count = z.int().nonnegative().max(2147483647);
+
+export function listingDraftConfig(
+  userId: string,
+  env: Dependencies['env'] = process.env
+) {
+  const config = taskConfig('draftListing', env);
+  if (
+    !config ||
+    !hasAIBudgetConfig(
+      {
+        userId,
+        kind: 'text',
+        purpose: 'draftListing',
+        estimatedUsd: costUsd(config.price, 0, maxOutputTokens),
+      },
+      env
+    )
+  )
+    return null;
+  return { model: config.model, promptVersion: config.prompt };
+}
 
 export function createGateway({
   env,

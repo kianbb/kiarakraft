@@ -261,6 +261,19 @@ async function reserve(
   }
 }
 
+// Availability only. Admission still needs the atomic monthly reservation.
+export function hasAIBudgetConfig(
+  request: AICallRequest,
+  source: BudgetSource
+) {
+  try {
+    validate(request, source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createAIBudgetGuard(
   db: BudgetDatabase,
   source: BudgetSource = process.env
