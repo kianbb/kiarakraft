@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useHydrated } from '@/lib/use-hydrated';
 import { ArrowLeft } from 'lucide-react';
 import { Notice } from '@/components/checkout/PurchasePage';
 
@@ -40,6 +42,18 @@ export function Confirmation({ children }: { children: ReactNode }) {
       role="status"
       tabIndex={-1}
       className="space-y-2 rounded-panel bg-success-surface p-4 text-success"
+    >
+      {children}
+    </div>
+  );
+}
+
+// Unlike a submission error, a different draft accompanies a focused receipt.
+export function DraftNotice({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="alert"
+      className="space-y-2 rounded-panel bg-warning-surface p-4 text-warning"
     >
       {children}
     </div>
@@ -88,22 +102,33 @@ export function SubmissionError({
 
 // A timeout, a lost response or a conflicting insert can all follow a
 // successful write. Never infer which text was saved from the draft alone.
-export function useSubmission<T>(kind: 'returns' | 'reviews') {
+export function useSubmission<T>(kind: 'returns' | 'reviews', itemId: string) {
+  const router = useRouter();
+  const ready = useHydrated();
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState<T | null>(null);
-  const [error, setError] = useState('');
-  const uncertain = useRef(false);
+  const [errors, setErrors] = useState(new Map<string, string>());
+  const error = errors.get(itemId);
+
+  function setError(code: string) {
+    setErrors(previous => new Map(previous).set(itemId, code));
+  }
+
+  function confirm(row: T) {
+    setSaved(row);
+    // Invalidate the order in Back history on both direct and recovered saves.
+    router.refresh();
+  }
 
   async function send(
     data: object,
     checkUrl: string,
     matches: (row: T) => boolean
   ) {
-    if (inFlight.current || saved) return;
+    if (!ready || inFlight.current || saved) return;
     inFlight.current = true;
     setPending(true);
-    setError('');
     try {
       const response = await fetch(`/api/${kind}`, {
         method: 'POST',
@@ -114,12 +139,12 @@ export function useSubmission<T>(kind: 'returns' | 'reviews') {
       if (response?.status === 201) {
         const row = await response.json().catch(() => null);
         if (row && matches(row)) {
-          setSaved(row);
+          confirm(row);
           return;
         }
       } else if (
         response &&
-        !uncertain.current &&
+        error !== 'unknown' &&
         [400, 401, 403, 404].includes(response.status)
       ) {
         const result = await response.json();
@@ -127,7 +152,6 @@ export function useSubmission<T>(kind: 'returns' | 'reviews') {
         return;
       }
 
-      uncertain.current = true;
       const check = await fetch(checkUrl, {
         cache: 'no-store',
         signal: AbortSignal.timeout(10000),
@@ -136,7 +160,7 @@ export function useSubmission<T>(kind: 'returns' | 'reviews') {
         const body = await check.json();
         const stored = (body[kind] as T[]).find(matches);
         if (stored) {
-          setSaved(stored);
+          confirm(stored);
           return;
         }
       }
@@ -149,5 +173,5 @@ export function useSubmission<T>(kind: 'returns' | 'reviews') {
     }
   }
 
-  return { pending, saved, error, send };
+  return { ready, pending, saved, error: pending ? undefined : error, send };
 }

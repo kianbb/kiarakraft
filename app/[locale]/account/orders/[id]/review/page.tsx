@@ -5,7 +5,7 @@ import { OrderDate } from '@/components/order/OrderMeta';
 import { SameUser } from '@/components/SameUser';
 import { buyerOrder, type OrderPageProps } from '@/lib/buyer-order';
 import { contentLang } from '@/lib/persian-text';
-import { ReviewForm, StoredReview } from './ReviewForm';
+import { ReviewForm } from './ReviewForm';
 
 export default async function ReviewPage({ params }: OrderPageProps) {
   const { order, locale, userId, receiptPath } = await buyerOrder(
@@ -45,11 +45,11 @@ export default async function ReviewPage({ params }: OrderPageProps) {
                     <bdi lang={contentLang(title, locale)}>{title}</bdi>
                   </h2>
                 </div>
-                {review ? (
-                  <StoredReview review={review} />
-                ) : (
-                  <ReviewForm orderId={order.id} productId={productId} />
-                )}
+                <ReviewForm
+                  orderId={order.id}
+                  productId={productId}
+                  review={review}
+                />
               </section>
             );
           })}

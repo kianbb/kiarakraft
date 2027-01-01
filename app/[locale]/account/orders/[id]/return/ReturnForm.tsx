@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ReturnStatus } from '@prisma/client';
 import { Thumbnail } from '@/components/checkout/PurchaseSummary';
-import { Notice } from '@/components/checkout/PurchasePage';
 import {
   Confirmation,
+  DraftNotice,
   SubmissionError,
   textArea,
   useSubmission,
@@ -49,19 +49,23 @@ export function StoredReturn({ request }: { request: Stored }) {
 export function ReturnForm({
   orderId,
   items,
+  children,
 }: {
   orderId: string;
   items: Item[];
+  children: ReactNode;
 }) {
   const locale = useLocale();
   const t = useTranslations('returns');
-  const [selected, setSelected] = useState(items[0].id);
+  // Keep the selected title for the receipt when a refresh removes the item.
+  const [item, setItem] = useState<Item | undefined>(items[0]);
+  const selected = item?.id ?? '';
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const { pending, saved, error, send } = useSubmission<
+  const { ready, pending, saved, error, send } = useSubmission<
     Stored & { orderItemId: string }
-  >('returns');
-  const item = items.find(row => row.id === selected)!;
+  >('returns', selected);
+  if (!item) return children;
   const draft = reason.trim();
   if (saved)
     return (
@@ -73,14 +77,14 @@ export function ReturnForm({
           <StoredReturn request={saved} />
         </Confirmation>
         {saved.reason !== draft && (
-          <Notice>
+          <DraftNotice>
             <p>{t('different')}</p>
             <p dir="auto" className="whitespace-pre-wrap">
               {reason}
             </p>
-          </Notice>
+          </DraftNotice>
         )}
-        {items.length > 1 && (
+        {items.some(row => row.id !== selected) && (
           <Button
             variant="outline"
             className="max-w-full"
@@ -92,8 +96,9 @@ export function ReturnForm({
       </>
     );
 
-  return (
+  const form = (
     <form
+      method="post"
       noValidate
       className="space-y-5"
       onSubmit={event => {
@@ -126,7 +131,10 @@ export function ReturnForm({
               name="item"
               className="size-5 shrink-0 accent-primary"
               checked={row.id === selected}
-              onChange={() => setSelected(row.id)}
+              onChange={() => {
+                setItem(row);
+                setInvalid(false);
+              }}
               value={row.id}
             />
             <Thumbnail small src={row.image} />
@@ -176,9 +184,17 @@ export function ReturnForm({
         )}
       </div>
       {error && <SubmissionError kind="returns" code={error} />}
-      <Button className="max-w-full" type="submit" disabled={pending}>
+      <Button className="max-w-full" type="submit" disabled={!ready || pending}>
         {t(pending ? 'submitting' : 'submitRequest')}
       </Button>
     </form>
+  );
+
+  return (
+    <>
+      <p className="text-muted-foreground">{t('returnPolicy')}</p>
+      {form}
+      {children}
+    </>
   );
 }

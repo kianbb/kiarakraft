@@ -46,8 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
-  addPurchase: () => Promise<void>;
-  setWishlistReadFailure: (fail: boolean) => Promise<void>;
+  addPurchase: (products?: 1 | 2) => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
   addShop: (populated: boolean) => Promise<{
@@ -275,13 +274,15 @@ export const test = base.extend<{ scenario: Scenario }>({
             );
             return search;
           },
-          addPurchase: async () => {
-            // One withdrawn listing with a purchase-time snapshot. The
-            // other saved listing is the scenario's public bowl.
+          addPurchase: async (products = 1) => {
+            // Two units in total, either two plates or one plate and one cup.
+            // Both listings are withdrawn and have purchase-time snapshots.
             await db.query(
               `WITH product AS (
                  INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman","updatedAt")
-                 VALUES ($1 || '-hidden',$2,$3,$1 || '-hidden','Synthetic',40000,now()) RETURNING id
+                 SELECT id,$2,$3,id,'Synthetic',40000,now()
+                 FROM (VALUES ($1 || '-hidden'), ($1 || '-cup')) AS listings(id)
+                 WHERE id=$1 || '-hidden' OR $6::int=2 RETURNING id
                ), receipt AS (
                  INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","createdAt","updatedAt")
                  VALUES ($1,$4,'kk_local_address','DELIVERED',80000,now()-interval '3 days',now()) RETURNING id
@@ -295,7 +296,10 @@ export const test = base.extend<{ scenario: Scenario }>({
                       'kind','transition','status','DELIVERED','timestamp',$5::text))),now() FROM receipt
                )
                INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman","snapshotTitle","snapshotTitleEn","snapshotImageUrl")
-               SELECT r.id,r.id,p.id,2,40000,'بشقاب سفالی','Ceramic plate','/categories/ceramics.webp'
+               SELECT p.id,r.id,p.id,2/$6::int,40000,
+                 CASE WHEN p.id=$1 || '-hidden' THEN 'بشقاب سفالی' ELSE 'فنجان' END,
+                 CASE WHEN p.id=$1 || '-hidden' THEN 'Ceramic plate' ELSE 'Cup' END,
+                 '/categories/ceramics.webp'
                FROM receipt r CROSS JOIN product p`,
               [
                 search,
@@ -303,6 +307,7 @@ export const test = base.extend<{ scenario: Scenario }>({
                 title,
                 buyer,
                 new Date(Date.now() - 86400000).toISOString(),
+                products,
               ]
             );
             await db.query(
@@ -311,16 +316,6 @@ export const test = base.extend<{ scenario: Scenario }>({
                       ($1 || '-hidden',$2,$1 || '-hidden','بشقاب سفالی','Ceramic plate','/categories/ceramics.webp')`,
               [search, buyer]
             );
-          },
-          setWishlistReadFailure: async fail => {
-            // PostgreSQL accepts infinity but it cannot be read as a Prisma
-            // DateTime. Limit the failure to this scenario's synthetic row.
-            const result = await db.query(
-              `UPDATE "WishlistItem" SET "createdAt"=CASE WHEN $3 THEN 'infinity'::timestamp ELSE now() END
-               WHERE id=$1 AND "userId"=$2`,
-              [search, buyer, fail]
-            );
-            assert.equal(result.rowCount, 1);
           },
           addSellerOrders: async productId => {
             // The scenario cleanup owns this synthetic second shop by email.

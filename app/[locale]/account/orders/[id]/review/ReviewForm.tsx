@@ -5,11 +5,11 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Star } from 'lucide-react';
 import {
   Confirmation,
+  DraftNotice,
   SubmissionError,
   textArea,
   useSubmission,
 } from '@/components/order/Submission';
-import { Notice } from '@/components/checkout/PurchasePage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { contentLang } from '@/lib/persian-text';
@@ -26,7 +26,7 @@ function useRatingLabel() {
   return (rating: number) => t('score', { rating, word: t(`rating${rating}`) });
 }
 
-export function StoredReview({ review }: { review: Stored }) {
+function StoredReview({ review }: { review: Stored }) {
   const t = useTranslations('reviews');
   const locale = useLocale();
   const label = useRatingLabel();
@@ -68,9 +68,11 @@ export function StoredReview({ review }: { review: Stored }) {
 export function ReviewForm({
   orderId,
   productId,
+  review,
 }: {
   orderId: string;
   productId: string;
+  review?: Stored;
 }) {
   const t = useTranslations('reviews');
   const label = useRatingLabel();
@@ -79,9 +81,9 @@ export function ReviewForm({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [missing, setMissing] = useState(false);
-  const { pending, saved, error, send } = useSubmission<
+  const { ready, pending, saved, error, send } = useSubmission<
     Stored & { productId: string }
-  >('reviews');
+  >('reviews', productId);
   const draft = { rating, title: title.trim(), body: body.trim() };
   if (saved) {
     const different =
@@ -94,21 +96,24 @@ export function ReviewForm({
           <StoredReview review={saved} />
         </Confirmation>
         {different && (
-          <Notice>
+          <DraftNotice>
             <p>{t('different')}</p>
             <p>{label(rating)}</p>
             <p dir="auto">{title}</p>
             <p dir="auto" className="whitespace-pre-wrap">
               {body}
             </p>
-          </Notice>
+          </DraftNotice>
         )}
       </>
     );
   }
 
+  if (review) return <StoredReview review={review} />;
+
   return (
     <form
+      method="post"
       className="space-y-5"
       noValidate
       onSubmit={event => {
@@ -196,7 +201,7 @@ export function ReviewForm({
       </div>
       <p className="text-caption text-muted-foreground">{t('reviewInfo')}</p>
       {error && <SubmissionError kind="reviews" code={error} />}
-      <Button type="submit" className="max-w-full" disabled={pending}>
+      <Button type="submit" className="max-w-full" disabled={!ready || pending}>
         {t(pending ? 'submitting' : 'submitReview')}
       </Button>
     </form>

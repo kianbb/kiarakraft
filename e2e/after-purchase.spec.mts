@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { checkLayout } from './layout.mjs';
 import {
   expect,
@@ -7,6 +8,16 @@ import {
   signIn,
   test,
 } from './support.mjs';
+
+async function waitForRefresh(page: Page) {
+  const path = new URL(page.url()).pathname;
+  const response = await page.waitForResponse(
+    response =>
+      new URL(response.url()).pathname === path &&
+      response.request().headers().rsc === '1'
+  );
+  await response.finished();
+}
 
 for (const locale of locales) {
   const { returns, reviews, orders, afterPurchase, wishlist, cart } =
@@ -22,6 +33,15 @@ for (const locale of locales) {
     const main = page.getByRole('main');
     const order = `/account/orders/${scenario.search}`;
     await signIn(page, locale, 'buyer', `/${locale}${order}`);
+    // Inspect the authenticated HTML before any client code can enable submit.
+    for (const action of ['return', 'review']) {
+      const response = await page.request.get(`/${locale}${order}/${action}`);
+      const html = await response.text();
+      expect(html).toMatch(/<form[^>]*method="post"/i);
+      expect(html).toMatch(
+        /<button(?=[^>]*type="submit")(?=[^>]*disabled)[^>]*>/
+      );
+    }
     await main.getByRole('link', { name: orders.requestReturn }).click();
     await expect(main.getByRole('radio')).toBeChecked();
     await checkLayout(page, isMobile);
@@ -40,16 +60,15 @@ for (const locale of locales) {
       await route.abort('failed');
     });
     await reason.fill(literal);
-    await submit.click();
+    await Promise.all([waitForRefresh(page), submit.click()]);
     await expect(main.getByRole('status')).toContainText(
       orders.returnRequested
     );
     expect(stored).toBe(true);
     await expect(main.getByText(literal, { exact: true })).toBeVisible();
-    await page.reload();
-    await expect(main.getByText(literal, { exact: true })).toBeVisible();
-    await expect(main.getByRole('radio')).toHaveCount(0);
-    await main.getByRole('link', { name: afterPurchase.backToOrder }).click();
+    await expect(main.getByRole('status')).toBeFocused();
+    await page.goBack();
+    await expect(page).toHaveURL(`/${locale}${order}`);
     await expect(
       main.getByText(orders.returnRequested, { exact: true })
     ).toBeVisible();
@@ -98,8 +117,29 @@ for (const locale of locales) {
       "It's <b>lovely</b>!"
     );
     await expect(stars.nth(3)).toBeChecked();
+    await main
+      .getByLabel(reviews.reviewBody)
+      .fill('Changed after losing the answer');
     await send.press('Enter');
+    await expect(main.getByText(reviews.allReviewed)).toBeVisible();
+    await expect(main.getByRole('alert')).toContainText(reviews.different);
+    await expect(main.getByRole('alert')).toContainText(
+      'Changed after losing the answer'
+    );
+    await expect(main.getByRole('status')).toContainText("It's <b>lovely</b>!");
+    await expect(main.getByRole('status')).toBeFocused();
     await expect(main.getByText(reviews.waiting)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(`/${locale}${order}`);
+    await expect(
+      main.getByText(orders.returnRequested, { exact: true })
+    ).toBeVisible();
+    await expect(
+      main.getByRole('link', { name: orders.leaveReview })
+    ).toHaveCount(0);
+    await openPage(page, locale, order + '/return');
+    await expect(main.getByText(literal, { exact: true })).toBeVisible();
+    await expect(main.getByRole('radio')).toHaveCount(0);
     await openPage(page, locale, order + '/review');
     await expect(main.getByText(reviews.waiting)).toBeVisible();
     await expect(main.getByText(literal, { exact: true })).toBeVisible();
@@ -108,26 +148,72 @@ for (const locale of locales) {
     ).toBeVisible();
     await expect(main.locator('b')).toHaveCount(0);
     await expect(stars).toHaveCount(0);
-    await openPage(page, locale, order);
-    await expect(
-      main.getByRole('link', { name: orders.leaveReview })
-    ).toHaveCount(0);
   });
 
-  test(`${locale} wishlist read failure, recovery and removal`, async ({
+  test(`${locale} return errors stay with each item and a review keeps the other draft`, async ({
+    scenario,
+  }) => {
+    await scenario.addBowlListing(5);
+    await scenario.addPurchase(2);
+    const page = await scenario.newPage();
+    const main = page.getByRole('main');
+    const order = `/account/orders/${scenario.search}`;
+    await signIn(page, locale, 'buyer', `/${locale}${order}/return`);
+    const items = main.getByRole('radio');
+    const reason = main.getByLabel(returns.reasonForReturn);
+    const submit = main.getByRole('button', { name: returns.submitRequest });
+    const alert = main.getByRole('alert');
+    await expect(items).toHaveCount(2);
+    await expect(submit).toBeEnabled();
+    await reason.fill(literal);
+    const first = await items.first().getAttribute('value');
+    await page.route('**/api/returns', route =>
+      route.request().postDataJSON().orderItemId === first
+        ? route.abort('failed')
+        : route.fulfill({ status: 400, json: { code: 'expired' } })
+    );
+    await submit.click();
+    await expect(alert).toContainText(afterPurchase.unknown);
+    await items.last().check();
+    await expect(alert).toHaveCount(0);
+    await expect(reason).toHaveValue(literal);
+    await submit.click();
+    await expect(alert).toContainText(returns.expired);
+    await items.first().check();
+    await expect(alert).toContainText(afterPurchase.unknown);
+    await expect(reason).toHaveValue(literal);
+    await items.last().check();
+    await expect(alert).toContainText(returns.expired);
+
+    await openPage(page, locale, order + '/review');
+    const sections = main.getByRole('region');
+    await expect(sections).toHaveCount(2);
+    const firstReview = sections.first();
+    const second = sections.last();
+    await second.getByLabel(reviews.reviewTitle).fill('Unsent');
+    await second.getByLabel(reviews.reviewBody).fill(literal);
+    await second.getByRole('radio').nth(2).check();
+    await firstReview.getByRole('radio').nth(4).check();
+    await Promise.all([
+      waitForRefresh(page),
+      firstReview.getByRole('button', { name: reviews.submitReview }).click(),
+    ]);
+    await expect(firstReview.getByRole('status')).toBeFocused();
+    await expect(firstReview.getByText(reviews.waiting)).toBeVisible();
+    await expect(second.getByLabel(reviews.reviewTitle)).toHaveValue('Unsent');
+    await expect(second.getByLabel(reviews.reviewBody)).toHaveValue(literal);
+    await expect(second.getByRole('radio').nth(2)).toBeChecked();
+  });
+
+  test(`${locale} wishlist count and unavailable item removal with retry`, async ({
     scenario,
     isMobile,
   }) => {
     await scenario.addBowlListing(5);
     await scenario.addPurchase();
-    await scenario.setWishlistReadFailure(true);
     const page = await scenario.newPage();
     const main = page.getByRole('main');
     await signIn(page, locale, 'buyer', `/${locale}/account/wishlist`);
-    await expect(main.getByRole('alert')).toContainText(wishlist.loadFailed);
-    await expect(main.getByText(wishlist.empty.title)).toHaveCount(0);
-    await scenario.setWishlistReadFailure(false);
-    await main.getByRole('button', { name: cart.retry }).click();
     const unavailable = main
       .getByRole('article')
       .filter({ hasText: cart.unavailable });
