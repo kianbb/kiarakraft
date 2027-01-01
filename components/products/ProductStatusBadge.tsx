@@ -100,6 +100,15 @@ export function ProductStatusBadge({
     status === 'PENDING' ? (progress ?? reason) : reason,
     locale
   );
+  const noteList = notes.length > 0 && (
+    <ul className="list-disc space-y-1 ps-5">
+      {notes.map((note, i) => (
+        <li key={i}>
+          <bdi lang={contentLang(note, locale)}>{note}</bdi>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div className="space-y-1 text-caption">
       <Dialog>
@@ -126,21 +135,15 @@ export function ProductStatusBadge({
           <DialogDescription className="text-reading text-foreground">
             {description}
           </DialogDescription>
-          {notes.length > 0 && (
-            <ul className="list-disc space-y-1 ps-5">
-              {notes.map((note, i) => (
-                <li key={i}>
-                  <bdi lang={contentLang(note, locale)}>{note}</bdi>
-                </li>
-              ))}
-            </ul>
-          )}
+          {noteList}
           <DialogClose asChild>
             <Button variant="outline">{t('close')}</Button>
           </DialogClose>
         </DialogContent>
       </Dialog>
       <p className="text-muted-foreground">{description}</p>
+      {/* A maker must see what to fix without opening anything. */}
+      {status === 'REJECTED' && noteList}
       {failed && status === 'PENDING' && (
         <p role="status" className="text-warning">
           {t('pollFailed')}

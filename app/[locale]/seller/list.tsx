@@ -116,7 +116,7 @@ export function SellerList({
       {!result ? (
         <LoadError />
       ) : (
-        <SellerActions key={href(query.page)}>
+        <SellerActions key={`list:${href(query.page)}`}>
           {children || (
             <div className="space-y-2 rounded-panel bg-muted px-4 py-12 text-center">
               <h2 className="text-intro font-bold">

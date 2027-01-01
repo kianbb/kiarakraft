@@ -407,6 +407,9 @@ for (const locale of locales) {
         ).toBeVisible();
         await expect(listing).toHaveCount(0);
         await openPage(seller, locale, '/seller/products');
+        await expect(
+          sellerListing.getByText(reason, { exact: true })
+        ).toBeVisible();
         await sellerListing
           .getByRole('button', {
             name: t.seller.eligibility_rejected,

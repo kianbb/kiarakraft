@@ -25,6 +25,9 @@ for (const locale of locales) {
       main.getByRole('heading', { name: t.dashboard })
     ).toBeVisible();
     await checkLayout(page, isMobile);
+    await expect(
+      page.locator(`[data-site-navbar] a[href="/${locale}/sell"]`)
+    ).toHaveCount(0);
 
     await main.getByRole('link', { name: t.manageProducts }).click();
     const product = main
