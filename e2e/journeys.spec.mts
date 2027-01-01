@@ -427,6 +427,16 @@ for (const locale of locales) {
         await openPage(operator, locale, queue);
         await approve.click();
         await expect(listing).toHaveCount(0);
+        await openPage(seller, locale, '/seller/products');
+        const view = sellerListing.getByRole('link', {
+          name: t.seller.view,
+          exact: true,
+        });
+        await expect(view).toBeVisible();
+        await expect(view).toHaveAttribute(
+          'href',
+          `/${locale}/product/${slug}`
+        );
         await openPage(buyer, locale, `/product/${slug}`);
         await expect(
           buyer.getByRole('heading', { name: scenario.title, exact: true })

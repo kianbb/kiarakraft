@@ -111,12 +111,20 @@ for (const locale of locales) {
 
     const seller = await scenario.newPage();
     await signIn(seller, locale, 'seller', `/${locale}/seller`);
-    await createListing(seller, scenario, locale);
+    const { productId } = await createListing(seller, scenario, locale);
+    await scenario.addSellerOrders(productId);
     await openPage(seller, locale, '/seller');
     await expect(
       seller.getByRole('heading', { name: t.seller.recentProducts })
     ).toBeVisible();
     await capture(seller, testInfo, locale, 'seller-dashboard');
+    for (const section of ['products', 'orders'] as const) {
+      await openPage(seller, locale, `/seller/${section}`);
+      await expect(
+        seller.getByRole('main').getByRole('article').first()
+      ).toBeVisible();
+      await capture(seller, testInfo, locale, `seller-${section}`);
+    }
 
     const operator = await scenario.newPage();
     await signIn(operator, locale, 'admin', `/${locale}/admin/moderation`);

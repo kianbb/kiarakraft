@@ -396,6 +396,24 @@ async function run() {
         assert.match(denied.headers.get('content-type'), /application\/json/);
         assert.deepEqual(denied.json(), { error: 'Unauthorized' });
       }
+      for (const path of ['', '/orders', '/products']) {
+        const route = `/${locale}/seller${path}`;
+        const navigation = {
+          headers: { accept: 'text/html' },
+          redirect: 'manual',
+        };
+        const home = await buyer(route, navigation);
+        assert.equal(home.status, 307);
+        assert.equal(
+          new URL(home.headers.get('location'), origin).pathname,
+          `/${locale}`
+        );
+        const login = await anonymous(route, navigation);
+        assert.equal(login.status, 307);
+        const url = new URL(login.headers.get('location'), origin);
+        assert.equal(url.pathname, `/${locale}/auth/login`);
+        assert.equal(url.searchParams.get('callbackUrl'), route);
+      }
       const page = await seller(`/${locale}/seller/onboarding`);
       assert.equal(page.status, 200);
       const messages = JSON.parse(
@@ -470,6 +488,21 @@ async function run() {
     const shippedOrder = await readOwnSellerOrder();
     assert.equal(shippedOrder.status, 'SHIPPED');
     assert.ok(shippedOrder.address?.phone);
+    async function checkSellerDelivery(visible) {
+      for (const locale of ['fa', 'en']) {
+        const path = `/${locale}/seller/orders?q=${orderFixture.id}`;
+        for (const response of [
+          await seller(path),
+          await seller(path + '&_rsc=', { headers: { RSC: '1' } }),
+        ]) {
+          assert.equal(response.status, 200);
+          assert.ok(response.text.includes(orderFixture.id));
+          assert.equal(response.text.includes('not deliverable'), visible);
+          assert.ok(!response.text.includes(orderFixture.trackingNo));
+        }
+      }
+    }
+    await checkSellerDelivery(true);
     const missingOrder = `/api/orders/http-smoke-missing-${nonce}`;
     assert.equal((await buyer(missingOrder)).status, 404);
     assert.equal((await anonymous(missingOrder)).status, 401);
@@ -629,6 +662,7 @@ async function run() {
       const order = await readOwnSellerOrder();
       assert.equal(order.status, status);
       assert.equal(order.address, null);
+      await checkSellerDelivery(false);
     }
     // The same owned fixture now represents a delivered order with no
     // recorded delivery event. The receipt should show localized support.

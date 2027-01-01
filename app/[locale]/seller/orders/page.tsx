@@ -1,325 +1,153 @@
-'use client';
+import { useLocale, useTranslations } from 'next-intl';
+import { Thumbnail } from '@/components/checkout/PurchaseSummary';
+import {
+  OrderCode,
+  OrderDate,
+  OrderStatus,
+} from '@/components/order/OrderMeta';
+import { displayDigits, latinDigits } from '@/lib/digits';
+import { contentLang } from '@/lib/persian-text';
+import { listQuery, orderFilters, readOrders } from '@/lib/seller-read';
+import { formatPrice } from '@/lib/utils';
+import { SellerList } from '../list';
+import { readSellerPage, type SellerPageProps } from '../read-page';
+import { ActionButton } from '../seller-actions';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useSession } from 'next-auth/react';
-import { useTranslations, useLocale } from 'next-intl';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import Image from 'next/image';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { formatPrice, formatDate } from '@/lib/utils';
-import type { SellerOrder } from '@/lib/order-read';
-import { Search, Package, ArrowLeft, Calendar, User } from 'lucide-react';
+type Order = Awaited<ReturnType<typeof readOrders>>['orders'][number];
 
-export default function SellerOrdersPage() {
+function Text({ value }: { value: string }) {
   const locale = useLocale();
-  const { data: session, status } = useSession();
-  const router = useRouter();
-
-  const t = useTranslations('seller');
-  const [orders, setOrders] = useState<SellerOrder[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-
-  const fetchOrders = useCallback((signal?: AbortSignal) => {
-    return fetch('/api/seller/orders', { signal })
-      .then(async response => {
-        if (signal?.aborted) return;
-        if (response.ok) {
-          const data = await response.json();
-          if (signal?.aborted) return;
-          setOrders(data);
-        }
-      })
-      .catch(() => {
-        if (signal?.aborted) return;
-        console.error('Error fetching orders');
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    if (status === 'loading') return;
-
-    if (!session) {
-      router.push(`/${locale}/auth/login`);
-      return;
-    }
-
-    if (session.user?.role !== 'SELLER') {
-      router.push(`/${locale}/`);
-      return;
-    }
-
-    const controller = new AbortController();
-    void fetchOrders(controller.signal);
-    return () => controller.abort();
-  }, [session, status, router, locale, fetchOrders]);
-
-  const handleAction = async (
-    orderId: string,
-    action: 'mark_shipped' | 'mark_delivered'
-  ) => {
-    try {
-      const res = await fetch(`/api/seller/orders/${orderId}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
-      });
-      if (!res.ok) {
-        console.error('Failed to update order status', res.status);
-        return;
-      }
-      // Refresh list
-      fetchOrders();
-    } catch {
-      console.error('Error updating status');
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'PENDING':
-        return <Badge variant="secondary">{t('statusPending')}</Badge>;
-      case 'PROCESSING':
-        return <Badge variant="default">{t('statusProcessing')}</Badge>;
-      case 'SHIPPED':
-        return <Badge variant="outline">{t('statusShipped')}</Badge>;
-      case 'DELIVERED':
-        return (
-          <Badge className="bg-green-100 text-green-800">
-            {t('statusDelivered')}
-          </Badge>
-        );
-      case 'CANCELED':
-        return <Badge variant="destructive">{t('statusCancelled')}</Badge>;
-      default:
-        return <Badge>{status}</Badge>;
-    }
-  };
-
-  const filteredOrders = orders.filter(
-    order =>
-      order.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.address?.fullName
-        ?.toLowerCase()
-        .includes(searchTerm.toLowerCase()) ||
-      order.items.some(item =>
-        item.product.title.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-  );
-
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen py-8">
-        <div className="container mx-auto px-4">
-          <div className="animate-pulse space-y-8">
-            <div className="bg-gray-200 h-8 rounded"></div>
-            <div className="space-y-4">
-              {[...Array(5)].map((_, i) => (
-                <div key={i} className="bg-gray-200 h-32 rounded"></div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!session || session.user?.role !== 'SELLER') {
-    return null;
-  }
-
   return (
-    <div className="min-h-screen py-8">
-      <div className="container mx-auto px-4">
-        {/* Header */}
-        <div className="mb-8">
-          <Link
-            href={`/${locale}/seller`}
-            className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4"
-          >
-            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
-            {t('backToDashboard')}
-          </Link>
+    <bdi lang={contentLang(value, locale)}>{displayDigits(value, locale)}</bdi>
+  );
+}
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-bold">{t('orders')}</h1>
-              <p className="text-muted-foreground">{t('manageYourOrders')}</p>
-            </div>
-          </div>
+function OrderCard({ order }: { order: Order }) {
+  const locale = useLocale();
+  const t = useTranslations('orders');
+  const seller = useTranslations('seller');
+  const number = new Intl.NumberFormat(locale);
+  const { address } = order;
+  return (
+    <article className="space-y-4 rounded-panel border bg-card p-4 sm:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-bold">
+            {t('orderNumber')} <OrderCode value={order.id} />
+          </h2>
+          <p className="text-caption text-muted-foreground">
+            <OrderDate date={order.createdAt} />
+          </p>
         </div>
-
-        {/* Search */}
-        <div className="mb-6">
-          <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
-            <Input
-              type="text"
-              placeholder={t('searchOrders')}
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="pl-10"
-            />
-          </div>
-        </div>
-
-        {/* Orders List */}
-        {filteredOrders.length > 0 ? (
-          <div className="space-y-6">
-            {filteredOrders.map(order => (
-              <div key={order.id} className="bg-white rounded-lg border p-6">
-                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 mb-4">
-                  <div className="flex items-center gap-3">
-                    <Package className="h-6 w-6 text-primary" />
+        <OrderStatus status={order.status} />
+      </header>
+      <div className="flex flex-wrap items-start gap-5">
+        <div className="min-w-0 grow basis-96">
+          <ul role="list" className="divide-y border-y">
+            {order.items.map(item => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-start gap-3 py-4"
+              >
+                <Thumbnail src={item.image} small />
+                <div className="min-w-0 grow basis-36 space-y-2">
+                  <h3 className="font-bold">
+                    <Text value={item.title} />
+                  </h3>
+                  <dl className="flex flex-wrap gap-x-5 gap-y-2 text-caption">
                     <div>
-                      <h3 className="font-semibold">
-                        {t('orderNumber')}: {order.id.slice(-8).toUpperCase()}
-                      </h3>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Calendar className="h-4 w-4" />
-                        {formatDate(order.createdAt)}
-                      </div>
+                      <dt className="text-muted-foreground">{t('quantity')}</dt>
+                      <dd>{number.format(item.quantity)}</dd>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    {getStatusBadge(order.status)}
-                    <div className="text-right">
-                      <div className="font-bold">
-                        {formatPrice(
-                          order.items.reduce(
-                            (sum, item) =>
-                              sum + item.unitPriceToman * item.quantity,
-                            0
-                          )
-                        )}
-                      </div>
-                      <div className="text-sm text-muted-foreground">
-                        {order.items.reduce(
-                          (sum, item) => sum + item.quantity,
-                          0
-                        )}{' '}
-                        {t('items')}
-                      </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        {t('unitPrice')}
+                      </dt>
+                      <dd>{formatPrice(item.price, locale)}</dd>
                     </div>
-                  </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        {t('lineTotal')}
+                      </dt>
+                      <dd className="font-bold">
+                        {formatPrice(item.price * item.quantity, locale)}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
-
-                {order.address && (
-                  <div className="flex items-center gap-2 mb-4 p-3 bg-gray-50 rounded-lg">
-                    <User className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium">
-                      {t('customer')}:
-                    </span>
-                    <span className="text-sm">{order.address.fullName}</span>
-                  </div>
-                )}
-
-                {/* Order Items */}
-                <div className="space-y-3">
-                  <h4 className="font-medium">{t('orderItems')}:</h4>
-                  {order.items.map(item => (
-                    <div
-                      key={item.id}
-                      className="flex items-center gap-4 p-3 border rounded-lg"
-                    >
-                      <div className="relative w-16 h-16 rounded-lg overflow-hidden">
-                        <Image
-                          src={
-                            item.product.images?.[0]?.url ||
-                            '/placeholder-product.jpg'
-                          }
-                          alt={
-                            item.product.images?.[0]?.alt || item.product.title
-                          }
-                          fill
-                          className="object-cover"
-                        />
-                      </div>
-
-                      <div className="flex-1">
-                        <h5 className="font-medium line-clamp-1">
-                          {item.product.title}
-                        </h5>
-                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                          <span>
-                            {t('quantity')}: {item.quantity}
-                          </span>
-                          <span>
-                            {t('price')}: {formatPrice(item.unitPriceToman)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <div className="font-semibold">
-                          {formatPrice(item.unitPriceToman * item.quantity)}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {order.address && (
-                  <div className="mt-4 p-3 bg-blue-50 rounded-lg">
-                    <h4 className="font-medium mb-2">
-                      {t('shippingAddress')}:
-                    </h4>
-                    <div className="text-sm text-muted-foreground">
-                      <div>{order.address.fullName}</div>
-                      <div>
-                        {order.address.line1}
-                        {order.address.line2 ? `, ${order.address.line2}` : ''}
-                      </div>
-                      <div>
-                        {order.address.city}, {order.address.province}{' '}
-                        {order.address.postal}
-                      </div>
-                      <div>
-                        {t('phone')}: {order.address.phone}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Actions */}
-                <div className="mt-4 flex gap-2 justify-end">
-                  {order.status === 'PAID' && (
-                    <Button
-                      onClick={() => handleAction(order.id, 'mark_shipped')}
-                    >
-                      {t('markShipped')}
-                    </Button>
-                  )}
-                  {order.status === 'SHIPPED' && (
-                    <Button
-                      onClick={() => handleAction(order.id, 'mark_delivered')}
-                    >
-                      {t('markDelivered')}
-                    </Button>
-                  )}
-                </div>
-              </div>
+              </li>
             ))}
-          </div>
-        ) : (
-          <div className="text-center py-12">
-            <Package className="h-16 w-16 mx-auto mb-6 text-muted-foreground opacity-50" />
-            <h2 className="text-xl font-semibold mb-4">
-              {searchTerm ? t('noOrdersFound') : t('noOrders')}
-            </h2>
-            <p className="text-muted-foreground">
-              {searchTerm ? t('tryDifferentSearch') : t('noOrdersDescription')}
+          </ul>
+          <dl className="mt-3 flex flex-wrap items-baseline justify-between gap-2">
+            <dt>{seller('ownSubtotal')}</dt>
+            <dd className="font-bold">{formatPrice(order.subtotal, locale)}</dd>
+          </dl>
+        </div>
+        {address && (
+          <div className="min-w-0 grow basis-64 space-y-1 rounded-panel bg-muted p-4">
+            <h3 className="font-semibold">{t('deliveryAddress')}</h3>
+            <p>
+              <Text value={address.fullName} />
             </p>
+            <p>
+              <bdi dir="ltr">
+                {displayDigits(latinDigits(address.phone), locale)}
+              </bdi>
+            </p>
+            <p>
+              <Text value={address.line1} />
+            </p>
+            {address.line2 && (
+              <p>
+                <Text value={address.line2} />
+              </p>
+            )}
+            <p>
+              <Text value={address.city} /> · <Text value={address.province} />
+            </p>
+            {address.postal && (
+              <p>
+                {t('postalCode')}{' '}
+                <bdi dir="ltr">
+                  {displayDigits(latinDigits(address.postal), locale)}
+                </bdi>
+              </p>
+            )}
           </div>
         )}
       </div>
-    </div>
+      {order.mixed ? (
+        <p className="text-muted-foreground">{seller('supportDelivery')}</p>
+      ) : order.action ? (
+        <ActionButton action={order.action} id={order.id} />
+      ) : (
+        (order.status === 'PAID' || order.status === 'SHIPPED') && (
+          <p className="text-warning">{seller('supportReview')}</p>
+        )
+      )}
+    </article>
+  );
+}
+
+export default async function SellerOrdersPage({
+  params,
+  searchParams,
+}: SellerPageProps) {
+  const query = listQuery(await searchParams, orderFilters);
+  const { data } = await readSellerPage(params, '/orders', (tx, id, locale) =>
+    readOrders(tx, id, query, locale)
+  );
+  return (
+    <SellerList section="orders" query={query} result={data?.result ?? null}>
+      {data && data.result.orders.length > 0 && (
+        <ul role="list" className="space-y-5">
+          {data.result.orders.map(order => (
+            <li key={order.id}>
+              <OrderCard order={order} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </SellerList>
   );
 }
