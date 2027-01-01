@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { contentLang } from '@/lib/persian-text';
+import { factLang } from '@/lib/persian-text';
 import { factNames, productFacts, type FactRow } from '@/lib/product-fields';
 
 export async function ProductFacts({
@@ -27,7 +27,7 @@ export async function ProductFacts({
               <dd
                 className="min-w-0 grow basis-48 text-start whitespace-pre-line"
                 dir="auto"
-                lang={contentLang(value, locale)}
+                lang={factLang(value, locale)}
               >
                 {value}
               </dd>

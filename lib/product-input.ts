@@ -110,15 +110,24 @@ const description = z
   .trim()
   .min(PRODUCT_INPUT_LIMITS.descriptionMin)
   .refine(isListingText);
-const fact = (max: number) =>
-  z.string().max(max).trim().refine(isListingText).optional();
-const shortFact = fact(PRODUCT_INPUT_LIMITS.fact);
+// The form edits these on one line, which would silently join separate lines.
+const shortFact = z
+  .string()
+  .max(PRODUCT_INPUT_LIMITS.fact)
+  .trim()
+  .refine(value => isListingText(value) && !/[\r\n\u2028\u2029]/.test(value))
+  .optional();
 export const productFactsSchema = z.strictObject({
   material: shortFact,
   technique: shortFact,
   region: shortFact,
   dimensions: shortFact,
-  care: fact(PRODUCT_INPUT_LIMITS.care),
+  care: z
+    .string()
+    .max(PRODUCT_INPUT_LIMITS.care)
+    .trim()
+    .refine(isListingText)
+    .optional(),
 });
 const category = z
   .string()

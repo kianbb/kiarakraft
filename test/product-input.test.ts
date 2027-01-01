@@ -450,13 +450,17 @@ async function run() {
     { care: 'a'.repeat(401) },
     { dimensions: 'https://example.invalid' },
     { technique: '<script>bad()</script>' },
+    { dimensions: '20\n30 cm' },
     { region: 1 },
     null,
   ]) {
     await rejected('create', { ...createBody, facts });
     await rejected('update', { facts });
   }
-  const facts = { material: 'a'.repeat(160), care: 'ب'.repeat(400) };
+  const facts = {
+    material: 'a'.repeat(160),
+    care: 'ب'.repeat(200) + '\n' + 'ب'.repeat(199),
+  };
   assert.deepEqual(
     createProductSchema.parse({ ...createBody, facts }).facts,
     facts
