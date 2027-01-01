@@ -88,9 +88,186 @@ for (const locale of locales) {
     await openPage(page, locale, '/explore?category=textiles');
     const main = page.getByRole('main');
     await expect(
-      main.getByRole('heading', { name: t.explore.title, exact: true })
+      main.getByRole('heading', { name: t.categories.textiles, exact: true })
     ).toBeVisible();
     await expect(main.getByRole('article')).toHaveCount(0);
+    await expect(
+      main.getByText(t.explore.noResults, { exact: true })
+    ).toBeVisible();
+
+    await openPage(
+      page,
+      locale,
+      '/explore?category=synthetic-missing-category'
+    );
+    await expect(
+      main.getByText(t.explore.noResults, { exact: true })
+    ).toBeVisible();
+    await expect(main.getByRole('article')).toHaveCount(0);
+  });
+
+  test(`${locale} Explore filters and header search follow browser history`, async ({
+    page,
+    isMobile,
+  }) => {
+    await openPage(page, locale, '/explore');
+    const main = page.getByRole('main');
+    const categories = main.getByRole('navigation', {
+      name: t.explore.categoryNavigation,
+    });
+    await expect(categories.getByRole('link')).toHaveCount(6);
+    const ceramics = categories.getByRole('link', {
+      name: t.categories.ceramics,
+      exact: true,
+    });
+    await ceramics.click();
+    await expect(ceramics).toHaveAttribute('aria-current', 'true');
+    await expect(
+      main.getByRole('heading', { name: t.categories.ceramics, exact: true })
+    ).toBeVisible();
+    await expect(
+      main.locator(`a[href="/${locale}/product/${seededBowl}"]`)
+    ).toBeVisible();
+
+    const from = main.getByLabel(t.explore.filters.minPrice, { exact: true });
+    const to = main.getByLabel(t.explore.filters.maxPrice, { exact: true });
+    const apply = main.getByRole('button', {
+      name: t.explore.apply,
+      exact: true,
+    });
+    const showFilters = async () => {
+      if (isMobile && !(await to.isVisible())) {
+        await main
+          .getByRole('button', { name: new RegExp(t.explore.filters.label) })
+          .click();
+      }
+    };
+    await showFilters();
+    await from.fill('۲۰۰٬۰۰۰');
+    await to.fill('۱۵۰٬۰۰۰');
+    await apply.click();
+    await expect(main.getByRole('alert')).toHaveText(
+      t.explore.filters.invalidRange
+    );
+    await expect(to).toHaveAttribute('aria-invalid', 'true');
+    await from.fill('۵۰٬۰۰۰');
+    await apply.click();
+    await expect(page).toHaveURL(
+      url =>
+        url.searchParams.get('category') === 'ceramics' &&
+        url.searchParams.get('minPrice') === '50000' &&
+        url.searchParams.get('maxPrice') === '150000'
+    );
+
+    const format = new Intl.NumberFormat(locale);
+    const priceChip = main.getByRole('link', {
+      name: t.explore.removeFilter.replace(
+        '{filter}',
+        t.explore.priceFrom.replace('{price, number}', format.format(50000))
+      ),
+      exact: true,
+    });
+    await priceChip.click();
+    await expect(priceChip).toHaveCount(0);
+    await showFilters();
+    await expect(from).toHaveValue('');
+    await expect(to).toHaveValue(format.format(150000));
+
+    await openPage(
+      page,
+      locale,
+      '/explore?category=ceramics&maxPrice=150000&page=9999999999999999999'
+    );
+    await expect(
+      main.locator(`a[href="/${locale}/product/${seededBowl}"]`)
+    ).toBeVisible();
+    const search = page.getByRole('searchbox', { name: t.navigation.search });
+    await expect(search).toHaveCount(1);
+    const query = 'zzzxqnoresultsqtxzzz';
+    await search.fill(query);
+    await search.press('Enter');
+    await expect(page).toHaveURL(
+      url =>
+        url.searchParams.get('q') === query &&
+        url.searchParams.get('category') === 'ceramics' &&
+        url.searchParams.get('maxPrice') === '150000' &&
+        !url.searchParams.has('page')
+    );
+    await expect(search).toHaveValue(query);
+    await expect(
+      main.getByRole('heading', {
+        name: t.explore.searchResultsFor.replace('{query}', query),
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(
+      main.getByText(t.explore.noSearchResults, { exact: true })
+    ).toBeVisible();
+    await expect(
+      main.getByRole('link', { name: t.explore.clearFilters })
+    ).toHaveCount(1);
+    await expect(ceramics).toHaveAttribute('aria-current', 'true');
+
+    // Text typed while results load must survive their arrival.
+    const release = Promise.withResolvers<void>();
+    await page.route('**/explore?*q=zzzslow*', async route => {
+      await release.promise;
+      await route.fallback();
+    });
+    await search.fill('zzzslow');
+    await search.press('Enter');
+    await search.fill('zzzslow blue');
+    release.resolve();
+    await expect(page).toHaveURL(
+      url => url.searchParams.get('q') === 'zzzslow'
+    );
+    await expect(
+      main.getByRole('heading', {
+        name: t.explore.searchResultsFor.replace('{query}', 'zzzslow'),
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(search).toHaveValue('zzzslow blue');
+    await page.goBack();
+    await expect(search).toHaveValue(query);
+
+    await page.goBack();
+    await expect(search).toHaveValue('');
+    await expect(ceramics).toHaveAttribute('aria-current', 'true');
+    await showFilters();
+    await expect(to).toHaveValue(format.format(150000));
+    await expect(
+      main.getByRole('combobox', { name: t.explore.filters.sortBy })
+    ).toHaveValue('newest');
+  });
+
+  test(`${locale} Explore fits at mobile and desktop widths with large browser text`, async ({
+    page,
+    isMobile,
+  }) => {
+    for (const width of isMobile ? [360, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await openPage(
+        page,
+        locale,
+        '/explore?category=ceramics&minPrice=50000&maxPrice=150000&verified=true'
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('heading', { name: t.categories.ceramics, exact: true })
+      ).toBeVisible();
+      const disclosure = main.getByRole('button', {
+        name: new RegExp(t.explore.filters.label),
+      });
+      if (isMobile) await disclosure.click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth)
+      ).toBeLessThanOrEqual(width);
+      await page.addStyleTag({ content: 'html { font-size: 32px }' });
+      expect(
+        await main.evaluate(element => element.scrollWidth)
+      ).toBeLessThanOrEqual(width);
+    }
   });
 
   test(`${locale} prices stay readable with large browser text`, async ({
@@ -100,13 +277,24 @@ for (const locale of locales) {
     await openPage(page, locale);
     await page.addStyleTag({ content: 'html { font-size: 32px }' });
     const card = page.getByRole('main').getByRole('article').first();
-    const width = await card
-      .getByRole('button', { name: /سبد|cart/i })
-      .evaluate(button => {
-        const row = button.parentElement!;
-        return row.firstElementChild!.clientWidth / row.clientWidth;
+    const numberLines = () =>
+      card.evaluate(element => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const number = /[\d۰-۹]+(?:[,٬][\d۰-۹]{3})+/.exec(node.textContent!);
+          if (!number) continue;
+          const range = document.createRange();
+          range.setStart(node, number.index);
+          range.setEnd(node, number.index + number[0].length);
+          return new Set([...range.getClientRects()].map(box => box.top)).size;
+        }
+        return 0;
       });
-    expect(width).toBeGreaterThan(0.9);
+    expect(await numberLines()).toBe(1);
+    // The check must notice a card too narrow for its price.
+    await card.evaluate(element => (element.style.width = '110px'));
+    expect(await numberLines()).toBeGreaterThan(1);
   });
 
   test(`${locale} seller lists, operator publishes, buyer orders and operator fulfils`, async ({
@@ -410,16 +598,22 @@ for (const locale of locales) {
         await expect(
           buyer.getByRole('heading', { name: t.explore.title, exact: true })
         ).toBeVisible();
-        const search = buyer
-          .getByRole('main')
-          .getByPlaceholder(t.explore.searchPlaceholder);
+        const search = buyer.getByRole('searchbox', {
+          name: t.navigation.search,
+        });
         await search.fill(scenario.search);
         await search.press('Enter');
         await expect(buyer).toHaveURL(
           url => url.searchParams.get('q') === scenario.search
         );
         await expect(
-          buyer.getByRole('heading', { name: t.explore.searchResults })
+          buyer.getByRole('heading', {
+            name: t.explore.searchResultsFor.replace(
+              '{query}',
+              scenario.search
+            ),
+            exact: true,
+          })
         ).toBeVisible();
         await buyer
           .getByRole('main')

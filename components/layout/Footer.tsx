@@ -57,9 +57,9 @@ export default function Footer() {
   ];
 
   return (
-    <footer className="border-t border-border bg-muted text-[15px] text-muted-foreground">
+    <footer className="border-t border-border bg-muted text-[0.9375rem] text-muted-foreground">
       <div className="mx-auto max-w-page px-gutter pt-11 pb-7">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-7 lg:grid-cols-[1.6fr_1fr_1fr_1fr] lg:gap-x-7">
+        <div className="grid grid-cols-pair gap-x-4 gap-y-7 lg:grid-cols-[1.6fr_1fr_1fr_1fr] lg:gap-x-7">
           <div className="min-w-0">
             <Link
               href={`/${locale}`}

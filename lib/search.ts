@@ -41,6 +41,8 @@ export interface SearchFilters {
   page?: number;
   limit?: number;
   locale?: string;
+  clampPage?: boolean;
+  includeFacets?: boolean;
 }
 
 export interface SearchResult {
@@ -132,29 +134,36 @@ export async function searchProducts(
     page = 1,
     limit = 20,
     locale = 'fa',
+    clampPage = false,
+    includeFacets = true,
   } = filters;
 
   // Input validation
   const searchQuery = query ? validateSearchInput(query) : '';
   const validLocale = ['fa', 'en'].includes(locale) ? locale : 'fa';
   const validLimit = Math.min(Math.max(1, limit), 100); // Max 100 results per page
-  const validPage = Math.max(1, page);
-  const offset = (validPage - 1) * validLimit;
+  const requestedPage = Math.max(1, page);
+  const pageForTotal = (total: number) =>
+    clampPage
+      ? Math.min(requestedPage, Math.max(1, Math.ceil(total / validLimit)))
+      : requestedPage;
 
   // Validate numeric inputs
-  const validMinPrice = minPrice && minPrice > 0 ? minPrice : null;
-  const validMaxPrice = maxPrice && maxPrice > 0 ? maxPrice : null;
+  const validMinPrice =
+    minPrice !== undefined && minPrice >= 0 ? minPrice : null;
+  const validMaxPrice =
+    maxPrice !== undefined && maxPrice >= 0 ? maxPrice : null;
 
-  // Validate IDs (should be cuid format)
+  // Category IDs resolved from the catalog can also be legacy identifiers.
+  const validCategoryId = categoryId || null;
   const cuidPattern = /^[a-z0-9]{25}$/i;
-  const validCategoryId =
-    categoryId && cuidPattern.test(categoryId) ? categoryId : null;
   const validSellerId =
     sellerId && cuidPattern.test(sellerId) ? sellerId : null;
 
   let products;
   let total;
   let facets;
+  let resultPage;
 
   if (searchQuery && searchQuery.length > 0) {
     // Use secure advanced search with Prisma.sql template literals
@@ -198,8 +207,8 @@ export async function searchProducts(
       WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
-        ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
-        ${validMaxPrice ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
+        ${validMinPrice !== null ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
+        ${validMaxPrice !== null ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
         ${verifiedOnly ? Prisma.sql`AND sp.verified = true` : Prisma.empty}
         AND (
           SIMILARITY(unaccent(COALESCE(pt.title, p.title)), unaccent(${searchQuery})) > 0.2 OR
@@ -240,7 +249,6 @@ export async function searchProducts(
                 ? Prisma.sql`ORDER BY p."createdAt" ASC, relevance DESC`
                 : Prisma.sql`ORDER BY relevance DESC, p."createdAt" DESC`
       }
-      LIMIT ${validLimit} OFFSET ${offset}
     `;
 
     // Count total results with same security measures
@@ -253,8 +261,8 @@ export async function searchProducts(
       WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
-        ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
-        ${validMaxPrice ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
+        ${validMinPrice !== null ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
+        ${validMaxPrice !== null ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
         ${verifiedOnly ? Prisma.sql`AND sp.verified = true` : Prisma.empty}
         AND (
           SIMILARITY(unaccent(COALESCE(pt.title, p.title)), unaccent(${searchQuery})) > 0.2 OR
@@ -288,21 +296,27 @@ export async function searchProducts(
 
     // A gallery edit also changes publication state. Read both from the
     // same snapshot even when the edit commits during a search.
-    const { rawProducts, countResult, images } = await prisma.$transaction(
+    const { rawProducts, count, page, images } = await prisma.$transaction(
       async tx => {
-        const rawProducts = await tx.$queryRaw<RawSearchResult[]>(searchSql);
         const countResult =
           await tx.$queryRaw<Array<{ total: bigint }>>(countSql);
+        const count = Number(countResult[0]?.total ?? 0);
+        const page = pageForTotal(count);
+        const offset = (page - 1) * validLimit;
+        const rawProducts = await tx.$queryRaw<RawSearchResult[]>(Prisma.sql`
+          ${searchSql} LIMIT ${validLimit} OFFSET ${offset}
+        `);
         const images = await tx.listingImage.findMany({
           where: { productId: { in: rawProducts.map(row => row.id) } },
           select: { productId: true, url: true, alt: true, sortOrder: true },
           orderBy: { sortOrder: 'asc' },
         });
-        return { rawProducts, countResult, images };
+        return { rawProducts, count, page, images };
       },
       { isolationLevel: 'RepeatableRead' }
     );
-    total = Number(countResult[0]?.total || 0);
+    total = count;
+    resultPage = page;
 
     // Create a map of productId -> images for efficient lookup
     // Prefer enhanced image (sortOrder 0) for display
@@ -373,15 +387,12 @@ export async function searchProducts(
       ...publicProductWhere,
       ...(validCategoryId && { categoryId: validCategoryId }),
       ...(validSellerId && { sellerId: validSellerId }),
-      ...(validMinPrice && { priceToman: { gte: validMinPrice } }),
-      ...(validMaxPrice && { priceToman: { lte: validMaxPrice } }),
-      ...(validMinPrice &&
-        validMaxPrice && {
-          priceToman: {
-            gte: validMinPrice,
-            lte: validMaxPrice,
-          },
-        }),
+      ...((validMinPrice !== null || validMaxPrice !== null) && {
+        priceToman: {
+          gte: validMinPrice ?? undefined,
+          lte: validMaxPrice ?? undefined,
+        },
+      }),
       ...(verifiedOnly && {
         seller: {
           verified: true,
@@ -404,8 +415,10 @@ export async function searchProducts(
       }
     })();
 
-    const [productsResult, totalResult] = await prisma.$transaction(
+    const [productsResult, totalResult, page] = await prisma.$transaction(
       async tx => {
+        const count = await tx.product.count({ where });
+        const page = pageForTotal(count);
         const products = await tx.product.findMany({
           where,
           include: {
@@ -447,9 +460,9 @@ export async function searchProducts(
           },
           orderBy,
           take: validLimit,
-          skip: offset,
+          skip: (page - 1) * validLimit,
         });
-        return [products, await tx.product.count({ where })] as const;
+        return [products, count, page] as const;
       },
       { isolationLevel: 'RepeatableRead' }
     );
@@ -481,15 +494,17 @@ export async function searchProducts(
       };
     });
     total = totalResult;
+    resultPage = page;
 
-    // Generate facets for simple search
-    facets = await generateSearchFacets({
-      categoryId: validCategoryId || undefined,
-      minPrice: validMinPrice || undefined,
-      maxPrice: validMaxPrice || undefined,
-      sellerId: validSellerId || undefined,
-      verifiedOnly,
-    });
+    if (includeFacets) {
+      facets = await generateSearchFacets({
+        categoryId: validCategoryId || undefined,
+        minPrice: validMinPrice ?? undefined,
+        maxPrice: validMaxPrice ?? undefined,
+        sellerId: validSellerId || undefined,
+        verifiedOnly,
+      });
+    }
   }
 
   const totalPages = Math.ceil(total / validLimit);
@@ -497,13 +512,13 @@ export async function searchProducts(
   return {
     products,
     pagination: {
-      page: validPage,
+      page: resultPage,
       limit: validLimit,
       total,
       totalPages,
       pages: totalPages, // Add for backward compatibility
-      hasNext: validPage < totalPages,
-      hasPrev: validPage > 1,
+      hasNext: resultPage < totalPages,
+      hasPrev: resultPage > 1,
     },
     ...(facets && { facets }),
   };
@@ -524,12 +539,13 @@ async function generateSearchFacets({
 >) {
   // Validate inputs
   const cuidPattern = /^[a-z0-9]{25}$/i;
-  const validCategoryId =
-    categoryId && cuidPattern.test(categoryId) ? categoryId : null;
+  const validCategoryId = categoryId || null;
   const validSellerId =
     sellerId && cuidPattern.test(sellerId) ? sellerId : null;
-  const validMinPrice = minPrice && minPrice > 0 ? minPrice : null;
-  const validMaxPrice = maxPrice && maxPrice > 0 ? maxPrice : null;
+  const validMinPrice =
+    minPrice !== undefined && minPrice >= 0 ? minPrice : null;
+  const validMaxPrice =
+    maxPrice !== undefined && maxPrice >= 0 ? maxPrice : null;
 
   // 1) Category facets using secure Prisma.sql
   const categoriesSql = Prisma.sql`
@@ -541,8 +557,8 @@ async function generateSearchFacets({
       AND p."categoryId" IS NOT NULL
       ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
       ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
-      ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
-      ${validMaxPrice ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
+      ${validMinPrice !== null ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
+      ${validMaxPrice !== null ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
       ${verifiedOnly ? Prisma.sql`AND sp.verified = true` : Prisma.empty}
     GROUP BY c.id, c.name
     ORDER BY count DESC
@@ -562,8 +578,8 @@ async function generateSearchFacets({
       WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
-        ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
-        ${validMaxPrice ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
+        ${validMinPrice !== null ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
+        ${validMaxPrice !== null ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
         ${verifiedOnly ? Prisma.sql`AND sp.verified = true` : Prisma.empty}
     ),
     buckets AS (
@@ -578,8 +594,8 @@ async function generateSearchFacets({
       WHERE ${publicListing}
         ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
         ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
-        ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
-        ${validMaxPrice ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
+        ${validMinPrice !== null ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
+        ${validMaxPrice !== null ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
         ${verifiedOnly ? Prisma.sql`AND sp.verified = true` : Prisma.empty}
     )
     SELECT 
@@ -609,8 +625,8 @@ async function generateSearchFacets({
       AND sp.verified = true
       ${validCategoryId ? Prisma.sql`AND p."categoryId" = ${validCategoryId}` : Prisma.empty}
       ${validSellerId ? Prisma.sql`AND p."sellerId" = ${validSellerId}` : Prisma.empty}
-      ${validMinPrice ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
-      ${validMaxPrice ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
+      ${validMinPrice !== null ? Prisma.sql`AND p."priceToman" >= ${validMinPrice}` : Prisma.empty}
+      ${validMaxPrice !== null ? Prisma.sql`AND p."priceToman" <= ${validMaxPrice}` : Prisma.empty}
   `;
 
   const verifiedSellersPromise =

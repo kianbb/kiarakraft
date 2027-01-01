@@ -1,146 +1,161 @@
-import { Suspense } from 'react';
+import { cache } from 'react';
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
+import { X } from 'lucide-react';
 import { searchProducts } from '@/lib/search-cached';
-import type { SearchFilters } from '@/lib/search';
+import {
+  exploreHref,
+  parseExploreParams,
+  type ExploreSearchParams,
+  type ExploreParams,
+} from '@/lib/explore-params';
 import { prisma } from '@/lib/prisma';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import { ProductCard } from '@/components/products/ProductCard';
 import { ExploreFilters } from '@/components/explore/ExploreFilters';
 import { ExplorePagination } from '@/components/explore/ExplorePagination';
-import { SearchStats } from '@/components/explore/SearchStats';
 
-// Force cache revalidation to ensure fresh data
 export const revalidate = 0;
 export const dynamic = 'force-dynamic';
 
-interface SearchParams {
-  q?: string;
-  category?: string;
-  minPrice?: string;
-  maxPrice?: string;
-  verified?: string;
-  sort?: string;
-  page?: string;
-  [key: string]: string | undefined;
-}
-
 interface PageProps {
-  params: Promise<{
-    locale: string;
-  }>;
-  searchParams: Promise<SearchParams>;
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<ExploreSearchParams>;
 }
 
+const CATEGORIES = [
+  'ceramics',
+  'textiles',
+  'jewelry',
+  'woodwork',
+  'painting',
+] as const;
 const PRODUCTS_PER_PAGE = 12;
+const noResults = { products: [], pagination: { page: 1, total: 0, pages: 0 } };
 
-const noResults = {
-  products: [],
-  pagination: { page: 1, limit: PRODUCTS_PER_PAGE, total: 0, pages: 0 },
-  facets: { categories: [], priceRanges: [], verifiedSellers: 0 },
-};
-
-async function getSearchResults(locale: string, searchParams: SearchParams) {
+const getCategory = cache(async (slug: string) => {
   try {
-    // Translate category slug (from URL) to the actual Category ID used in DB
-    let categoryIdFromSlug: string | undefined;
-    if (searchParams.category && searchParams.category !== 'all') {
-      const cat = await prisma.category.findUnique({
-        where: { slug: searchParams.category },
-      });
-      // An unknown category has no products; it must not show all of them.
-      if (!cat) return noResults;
-      categoryIdFromSlug = cat.id;
-    }
-    const filters: SearchFilters = {
-      query: searchParams.q?.trim(),
-      categoryId: categoryIdFromSlug,
-      minPrice: searchParams.minPrice
-        ? parseInt(searchParams.minPrice)
-        : undefined,
-      maxPrice: searchParams.maxPrice
-        ? parseInt(searchParams.maxPrice)
-        : undefined,
-      verifiedOnly: searchParams.verified === 'true',
-      sortBy: (searchParams.sort || 'relevance') as SearchFilters['sortBy'],
-      page: parseInt(searchParams.page || '1'),
-      limit: PRODUCTS_PER_PAGE,
-    };
+    return await prisma.category.findUnique({
+      where: { slug },
+      select: { id: true, name: true },
+    });
+  } catch (error) {
+    console.error('Error resolving Explore category:', error);
+    return null;
+  }
+});
 
-    const results = await searchProducts({ ...filters, locale });
+async function getExploreContext({ params, searchParams }: PageProps) {
+  const [{ locale }, raw] = await Promise.all([params, searchParams]);
+  const filters = parseExploreParams(raw);
+  const [t, tCategories, category] = await Promise.all([
+    getTranslations({ locale, namespace: 'explore' }),
+    getTranslations({ locale, namespace: 'categories' }),
+    filters.category ? getCategory(filters.category) : null,
+  ]);
+  const knownCategory = CATEGORIES.find(slug => slug === filters.category);
+  const categoryName = knownCategory
+    ? tCategories(knownCategory)
+    : (category?.name ?? t('unknownCategory'));
+
+  return { locale, filters, t, tCategories, category, categoryName };
+}
+
+async function getSearchResults(
+  locale: string,
+  filters: ExploreParams,
+  categoryId?: string
+) {
+  if (filters.category && !categoryId) return noResults;
+  try {
+    const { products, pagination } = await searchProducts({
+      query: filters.q,
+      categoryId,
+      minPrice: filters.minPrice,
+      maxPrice: filters.maxPrice,
+      verifiedOnly: filters.verified,
+      sortBy: filters.sort ?? (filters.q ? 'relevance' : 'newest'),
+      limit: PRODUCTS_PER_PAGE,
+      page: filters.page,
+      locale,
+      clampPage: true,
+      includeFacets: false,
+    });
     const ratings = await getApprovedProductRatings(
       prisma.review,
-      results.products.map(product => product.id)
+      products.map(product => product.id)
     );
 
-    // Transform results to include seller verification status
-    const transformedProducts = results.products.map(product => ({
-      ...product,
-      rating: ratings.get(product.id),
-      seller: {
-        ...product.seller,
-        verified: product.seller.verified,
-      },
-    }));
-
     return {
-      ...results,
-      products: transformedProducts,
+      pagination,
+      products: products.map(product => ({
+        id: product.id,
+        title: product.title,
+        slug: product.slug,
+        description: product.description,
+        priceToman: product.priceToman,
+        stock: product.stock,
+        images: product.images.map(image => ({
+          url: image.url,
+          alt: image.alt ?? undefined,
+        })),
+        seller: {
+          handle: product.seller.handle,
+          displayName: product.seller.displayName,
+          shopName: product.seller.shopName,
+          verified: product.seller.verified,
+        },
+        rating: ratings.get(product.id),
+      })),
     };
   } catch (error) {
     console.error('Error in search:', error);
-
-    // Fallback to empty results
     return noResults;
   }
 }
 
-export async function generateMetadata({ params, searchParams }: PageProps) {
-  const resolvedParams = await params;
-  const resolvedSearchParams = await searchParams;
-
-  const t = await getTranslations({
-    locale: resolvedParams.locale,
-    namespace: 'explore',
-  });
-
+export async function generateMetadata(props: PageProps) {
+  const { locale, filters, t, categoryName } = await getExploreContext(props);
+  const { q, category } = filters;
   let title = t('title');
-  let description = t('subtitle');
+  let description = t('description');
 
-  if (resolvedSearchParams.q) {
-    title = `${resolvedSearchParams.q} - ${title}`;
-    description = `Search results for "${resolvedSearchParams.q}" - ${description}`;
+  if (q && category) {
+    title = t('metadata.searchCategoryTitle', {
+      query: q,
+      category: categoryName,
+    });
+    description = t('metadata.searchCategoryDescription', {
+      query: q,
+      category: categoryName,
+    });
+  } else if (q) {
+    title = t('searchResultsFor', { query: q });
+    description = t('metadata.searchDescription', { query: q });
+  } else if (category) {
+    title = t('metadata.categoryTitle', { category: categoryName });
+    description = t('metadata.categoryDescription', { category: categoryName });
   }
 
-  if (
-    resolvedSearchParams.category &&
-    resolvedSearchParams.category !== 'all'
-  ) {
-    const categoryName = resolvedSearchParams.category;
-    title = `${categoryName} - ${title}`;
-    description = `Explore ${categoryName} products - ${description}`;
-  }
-
-  const canonicalUrl = `https://www.kiarakraft.com/${resolvedParams.locale}/explore`;
-  const alternateUrls = {
-    'fa-IR': `https://www.kiarakraft.com/fa/explore`,
-    'en-US': `https://www.kiarakraft.com/en/explore`,
-  };
-
+  const canonicalUrl = `https://www.kiarakraft.com/${locale}/explore`;
   return {
     metadataBase: new URL('https://www.kiarakraft.com'),
     title,
     description,
     alternates: {
       canonical: canonicalUrl,
-      languages: alternateUrls,
+      languages: {
+        'fa-IR': 'https://www.kiarakraft.com/fa/explore',
+        'en-US': 'https://www.kiarakraft.com/en/explore',
+      },
     },
     openGraph: {
       title,
       description,
       type: 'website',
       url: canonicalUrl,
-      locale: resolvedParams.locale === 'fa' ? 'fa_IR' : 'en_US',
-      alternateLocale: resolvedParams.locale === 'fa' ? 'en_US' : 'fa_IR',
+      locale: locale === 'fa' ? 'fa_IR' : 'en_US',
+      alternateLocale: locale === 'fa' ? 'en_US' : 'fa_IR',
     },
     twitter: {
       card: 'summary_large_image',
@@ -150,190 +165,134 @@ export async function generateMetadata({ params, searchParams }: PageProps) {
   };
 }
 
-export default async function ExplorePage({ params, searchParams }: PageProps) {
-  // Await both params and searchParams (required in Next.js 15+)
-  const resolvedParams = await params;
-  const resolvedSearchParams = await searchParams;
-
-  const t = await getTranslations({
-    locale: resolvedParams.locale,
-    namespace: 'explore',
-  });
-  const tCategories = await getTranslations({
-    locale: resolvedParams.locale,
-    namespace: 'categories',
-  });
-
-  const { products, pagination, facets } = await getSearchResults(
-    resolvedParams.locale,
-    resolvedSearchParams
+export default async function ExplorePage(props: PageProps) {
+  const { locale, filters, t, tCategories, category, categoryName } =
+    await getExploreContext(props);
+  const { products, pagination } = await getSearchResults(
+    locale,
+    filters,
+    category?.id
   );
-  const hasQuery = Boolean(resolvedSearchParams.q?.trim());
-  const hasFilters = Boolean(
-    (resolvedSearchParams.category &&
-      resolvedSearchParams.category !== 'all') ||
-    resolvedSearchParams.minPrice ||
-    resolvedSearchParams.maxPrice ||
-    resolvedSearchParams.verified === 'true'
+  const { q, minPrice, maxPrice, verified } = filters;
+  const heading = q
+    ? t('searchResultsFor', { query: q })
+    : filters.category
+      ? categoryName
+      : t('title');
+  const categories = [
+    { slug: undefined, name: t('filters.allCategories') },
+    ...CATEGORIES.map(slug => ({ slug, name: tCategories(slug) })),
+  ];
+  const activeFilters: { key: keyof ExploreParams; label: string }[] = [];
+  if (q) activeFilters.push({ key: 'q', label: q });
+  if (filters.category)
+    activeFilters.push({ key: 'category', label: categoryName });
+  if (minPrice !== undefined) {
+    activeFilters.push({
+      key: 'minPrice',
+      label: t('priceFrom', { price: minPrice }),
+    });
+  }
+  if (maxPrice !== undefined) {
+    activeFilters.push({
+      key: 'maxPrice',
+      label: t('priceTo', { price: maxPrice }),
+    });
+  }
+  if (verified)
+    activeFilters.push({ key: 'verified', label: t('filters.verifiedOnly') });
+  const clearFilters = (
+    <Link
+      href={`/${locale}/explore`}
+      prefetch={false}
+      className="inline-flex min-h-control items-center rounded-control px-2 text-caption font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+    >
+      {t('clearFilters')}
+    </Link>
   );
 
   return (
-    <div className="min-h-screen py-8">
-      <div className="container mx-auto px-4">
-        {/* Page Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl md:text-4xl font-bold mb-4">
-            {hasQuery ? t('searchResults') : t('title')}
-          </h1>
-          <p className="text-lg text-muted-foreground">
-            {hasQuery
-              ? t('searchResultsFor', { query: resolvedSearchParams.q || '' })
-              : t('subtitle')}
-          </p>
-        </div>
+    <div className="mx-auto max-w-page px-gutter pt-8 pb-12 lg:pt-12 lg:pb-16">
+      <h1 className="text-display font-extrabold wrap-anywhere">{heading}</h1>
+      <p className="mt-1 text-reading text-muted-foreground" role="status">
+        {t('resultsCount', { count: pagination.total })}
+      </p>
 
-        {/* Enhanced Search and Filters */}
-        <Suspense
-          fallback={
-            <div className="h-32 animate-pulse bg-gray-100 rounded-lg mb-8" />
-          }
+      <nav aria-label={t('categoryNavigation')} className="my-4 lg:my-5">
+        <ul
+          role="list"
+          className="-mx-1.5 flex gap-2 overflow-x-auto px-1.5 py-1.5 lg:flex-wrap lg:overflow-visible"
         >
-          <ExploreFilters
-            initialSearch={resolvedSearchParams.q || ''}
-            initialCategory={resolvedSearchParams.category || 'all'}
-            initialSort={
-              resolvedSearchParams.sort || (hasQuery ? 'relevance' : 'newest')
-            }
-            initialMinPrice={resolvedSearchParams.minPrice}
-            initialMaxPrice={resolvedSearchParams.maxPrice}
-            initialVerified={resolvedSearchParams.verified === 'true'}
-            locale={resolvedParams.locale}
-            facets={facets}
-            precomputed={{
-              searchPlaceholder: t('searchPlaceholder'),
-              clearFilters: t('clearFilters'),
-              selectCategory: t('filters.selectCategory'),
-              priceRange: t('filters.priceRange'),
-              verifiedOnly: t('filters.verifiedOnly'),
-              categories: [
-                { value: 'all', label: t('filters.allCategories') },
-                { value: 'ceramics', label: tCategories('ceramics') },
-                { value: 'textiles', label: tCategories('textiles') },
-                { value: 'jewelry', label: tCategories('jewelry') },
-                { value: 'woodwork', label: tCategories('woodwork') },
-                { value: 'painting', label: tCategories('painting') },
-              ],
-              sortOptions: [
-                ...(hasQuery
-                  ? [{ value: 'relevance', label: t('filters.relevance') }]
-                  : []),
-                { value: 'newest', label: t('filters.newest') },
-                { value: 'oldest', label: t('filters.oldest') },
-                { value: 'price_asc', label: t('filters.priceLowToHigh') },
-                { value: 'price_desc', label: t('filters.priceHighToLow') },
-              ],
-            }}
-          />
-        </Suspense>
+          {categories.map(({ slug, name }) => (
+            <li key={slug ?? 'all'} className="shrink-0">
+              <Link
+                href={exploreHref(locale, filters, { category: slug })}
+                prefetch={false}
+                aria-current={filters.category === slug ? 'true' : undefined}
+                className="inline-flex min-h-control items-center rounded-full border border-input bg-card px-4 text-caption font-semibold whitespace-nowrap hover:bg-accent aria-[current=true]:border-primary aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground"
+              >
+                {name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
-        {/* Search Statistics */}
-        <SearchStats
-          query={resolvedSearchParams.q}
-          totalResults={pagination.total}
-          hasFilters={hasFilters}
-          processingTime={0} // Will be populated by the search function
-          locale={resolvedParams.locale}
-        />
+      <ExploreFilters filters={filters} locale={locale} />
 
-        {/* Products Grid */}
-        {products.length > 0 ? (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 mb-8">
-              {products.map(product => (
-                <ProductCard
-                  key={product.id}
-                  product={{
-                    ...product,
-                    images: product.images.map(img => ({
-                      url: img.url,
-                      alt: img.alt || product.title,
-                    })),
-                    seller: {
-                      handle: product.seller.handle,
-                      displayName: product.seller.displayName,
-                      shopName: product.seller.shopName,
-                      verified: product.seller.verified,
-                    },
-                  }}
-                />
-              ))}
-            </div>
+      {activeFilters.length > 0 && (
+        <ul
+          role="list"
+          aria-label={t('activeFilters')}
+          className="mt-4 flex flex-wrap items-center gap-2"
+        >
+          {activeFilters.map(({ key, label }) => (
+            <li key={key} className="min-w-0 max-w-full">
+              <Link
+                href={exploreHref(locale, filters, { [key]: undefined })}
+                prefetch={false}
+                aria-label={t('removeFilter', { filter: label })}
+                className="inline-flex min-h-control max-w-full items-center gap-2 rounded-full border border-input bg-card px-3 py-1 text-caption hover:bg-accent"
+              >
+                <bdi className="min-w-0 wrap-anywhere">{label}</bdi>
+                <X className="size-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+          {products.length > 0 && <li>{clearFilters}</li>}
+        </ul>
+      )}
 
-            {/* Pagination */}
-            {pagination.pages > 1 && (
-              <ExplorePagination
-                currentPage={pagination.page}
-                totalPages={pagination.pages}
-                searchParams={resolvedSearchParams}
-                locale={resolvedParams.locale}
+      {products.length ? (
+        <>
+          <div className="mt-6 grid grid-cols-pair gap-3 lg:grid-cols-4 lg:gap-5.5">
+            {products.map((product, index) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                compact
+                priority={index < 4}
+                sizes="(min-width: 77.5rem) 284px, (min-width: 64rem) calc(25vw - 26.5px), calc(50vw - 26px)"
               />
-            )}
-          </>
-        ) : (
-          <div className="text-center py-12">
-            <div className="text-muted-foreground mb-4">
-              <div className="h-12 w-12 mx-auto mb-4 opacity-50 bg-gray-200 rounded-full flex items-center justify-center">
-                <svg
-                  className="h-6 w-6"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                  />
-                </svg>
-              </div>
-              <p className="text-lg">
-                {hasQuery ? t('noSearchResults') : t('noResults')}
-              </p>
-              <p className="text-sm">
-                {hasQuery
-                  ? t('noSearchResultsDescription')
-                  : t('noResultsDescription')}
-              </p>
-              {(hasQuery || hasFilters) && (
-                <div className="mt-4">
-                  <a
-                    href={`/${resolvedParams.locale}/explore`}
-                    className="text-primary hover:underline"
-                  >
-                    {t('clearAllFilters')}
-                  </a>
-                </div>
-              )}
-            </div>
+            ))}
           </div>
-        )}
-
-        {/* Search Tips for Empty Results */}
-        {products.length === 0 && hasQuery && (
-          <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-6">
-            <h3 className="font-semibold text-blue-900 mb-3">
-              {t('searchTips.title')}
-            </h3>
-            <ul className="space-y-2 text-sm text-blue-800">
-              <li>• {t('searchTips.tip1')}</li>
-              <li>• {t('searchTips.tip2')}</li>
-              <li>• {t('searchTips.tip3')}</li>
-              <li>• {t('searchTips.tip4')}</li>
-            </ul>
-          </div>
-        )}
-      </div>
+          <ExplorePagination
+            currentPage={pagination.page}
+            totalPages={pagination.pages}
+            filters={filters}
+            locale={locale}
+          />
+        </>
+      ) : (
+        <div className="mt-6 rounded-panel border bg-card px-4 py-8 text-center">
+          <p className="text-reading font-semibold">
+            {q ? t('noSearchResults') : t('noResults')}
+          </p>
+          {activeFilters.length > 0 && (
+            <div className="mt-1">{clearFilters}</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
