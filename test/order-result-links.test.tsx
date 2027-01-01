@@ -1,63 +1,156 @@
 import assert from 'node:assert/strict';
 import Link from 'next/link';
-import { NextIntlClientProvider, useLocale, useTranslations } from 'next-intl';
+import { createTranslator } from 'next-intl';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as jsxRuntime from 'react/jsx-runtime';
 import * as icons from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { orderIdSchema } from '../lib/validation';
+import { chooseLocale } from '../i18n/request';
 import en from '../locales/en.json';
 import fa from '../locales/fa.json';
 import { loadRoute } from './helpers/load-route';
 
 const orderId = 'syntheticorder';
+type ResultPage = (props: {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<{ reason: string; orderId?: string | string[] }>;
+}) => Promise<React.ReactElement>;
 
-for (const [locale, messages] of [
-  ['en', en],
-  ['fa', fa],
-] as const) {
-  const searchParams = new URLSearchParams({ orderId, reason: 'manual' });
-  const { default: OrderFailedPage } = loadRoute<{
-    default: React.ComponentType;
-  }>('app/[locale]/order/failed/page.tsx', {
-    react: React,
-    'react/jsx-runtime': jsxRuntime,
-    'next/navigation': { useSearchParams: () => searchParams },
-    'next-intl': { useLocale, useTranslations },
-    'next/link': Link,
-    '@/components/ui/button': { Button },
-    'lucide-react': icons,
-  });
-  const render = () =>
-    renderToStaticMarkup(
-      <NextIntlClientProvider
-        locale={locale}
-        messages={messages}
-        timeZone="UTC"
-      >
-        <OrderFailedPage />
-      </NextIntlClientProvider>
+async function main() {
+  for (const [locale, messages] of [
+    ['en', en],
+    ['fa', fa],
+  ] as const) {
+    let userId: string | undefined = 'owner';
+    let paymentStatus = 'PENDING';
+    let orderStatus = 'PENDING';
+    let gateway = 'OFFLINE';
+    const redirectTo = new Error('Page redirected');
+    let redirected: string | undefined;
+    const { default: OrderResultPage } = loadRoute<{ default: ResultPage }>(
+      'app/[locale]/order/failed/page.tsx',
+      {
+        'react/jsx-runtime': jsxRuntime,
+        'next/navigation': {
+          redirect: (href: string) => {
+            redirected = href;
+            throw redirectTo;
+          },
+        },
+        'next-intl/server': {
+          getTranslations: ({ namespace }: { namespace: 'order' }) =>
+            createTranslator({ locale, messages, namespace }),
+        },
+        'next/link': Link,
+        '@/components/ui/button': { Button },
+        '@/components/checkout/PurchaseSummary': {
+          purchasePage: '',
+          summaryPanel: '',
+        },
+        '@/components/order/OrderMeta': {
+          OrderCode: ({ value }: { value: string }) => (
+            <bdi dir="ltr">{value}</bdi>
+          ),
+        },
+        '@/i18n/request': { chooseLocale },
+        '@/lib/auth': { auth: async () => ({ user: { id: userId } }) },
+        '@/lib/db': {
+          prisma: {
+            order: {
+              findFirst: async ({
+                where,
+              }: {
+                where: { id: string; userId: string };
+              }) =>
+                where.id === orderId && where.userId === 'owner'
+                  ? {
+                      id: orderId,
+                      status: orderStatus,
+                      payment: { status: paymentStatus, gateway },
+                    }
+                  : null,
+            },
+          },
+        },
+        '@/lib/validation': { orderIdSchema },
+        'lucide-react': icons,
+      }
     );
+    const render = async (
+      reason: string,
+      id: string | string[] | undefined = orderId
+    ) =>
+      renderToStaticMarkup(
+        await OrderResultPage({
+          params: Promise.resolve({ locale }),
+          searchParams: Promise.resolve({ orderId: id, reason }),
+        })
+      );
 
-  const pending = render();
-  const viewOrderUrl = `/${locale}/order/${orderId}`;
-  assert.match(
-    pending,
-    new RegExp(
-      `<a\\b[^>]*href="${viewOrderUrl}"[^>]*>${messages.order.viewOrder}</a>`
-    ),
-    `The ${locale} pending result must link directly to the localized receipt`
+    const receipt = `/${locale}/account/orders/${orderId}`;
+    const cart = `/${locale}/cart`;
+    const manual = await render('manual');
+    assert.match(manual, new RegExp(`<h1[^>]*>${messages.order.success}</h1>`));
+    assert.ok(manual.includes(messages.order.paymentPendingManual));
+    assert.ok(manual.includes(messages.order.offlinePaymentInstructions));
+    assert.ok(manual.includes(`href="${receipt}"`));
+    assert.ok(manual.includes(`href="/${locale}/explore"`));
+    assert.ok(!manual.includes(`href="${cart}"`));
+    assert.ok(!manual.includes(`href="/${locale}/checkout"`));
+
+    const failed = await render('verification_failed');
+    assert.ok(failed.includes(messages.order.paymentFailed));
+    assert.ok(failed.includes(messages.order.paymentVerificationFailed));
+    assert.ok(failed.includes(`href="${receipt}"`));
+    assert.ok(!failed.includes(`href="${cart}"`));
+    assert.ok(!failed.includes(`href="/${locale}/checkout"`));
+
+    const missing = await render('payment_not_found', 'unknownOrder');
+    assert.ok(!missing.includes(messages.order.viewOrder));
+    assert.ok(missing.includes(`href="${cart}"`));
+
+    const ambiguous = await render('manual', [orderId, 'otherOrder']);
+    const invalid = await render('manual', '..');
+    userId = 'anotherBuyer';
+    const unowned = await render('manual');
+    for (const markup of [ambiguous, invalid, unowned]) {
+      assert.ok(!markup.includes(orderId));
+      assert.ok(!markup.includes(messages.order.paymentPendingManual));
+      assert.ok(markup.includes(`href="${cart}"`));
+    }
+
+    userId = 'owner';
+    paymentStatus = 'PAID';
+    await assert.rejects(render('manual'), error => error === redirectTo);
+    assert.equal(redirected, receipt);
+    // A later confirmation outranks an old failure link.
+    redirected = undefined;
+    await assert.rejects(
+      render('verification_failed'),
+      error => error === redirectTo
+    );
+    assert.equal(redirected, receipt);
+    paymentStatus = 'PENDING';
+    // Staff never confirm a payment made through an online gateway.
+    gateway = 'ZARINPAL';
+    redirected = undefined;
+    await assert.rejects(render('manual'), error => error === redirectTo);
+    assert.equal(redirected, receipt);
+    gateway = 'OFFLINE';
+    orderStatus = 'CANCELED';
+    redirected = undefined;
+    await assert.rejects(render('manual'), error => error === redirectTo);
+    assert.equal(redirected, receipt);
+  }
+
+  console.log(
+    'Order results preserve locale and use saved, buyer-owned payment data.'
   );
-  assert.ok(pending.includes(`href="/${locale}/explore"`));
-  assert.ok(!pending.includes(`href="/${locale}/checkout"`));
-
-  searchParams.set('reason', 'payment_not_found');
-  const missing = render();
-  assert.ok(!missing.includes(viewOrderUrl));
-  assert.ok(!missing.includes(messages.order.viewOrder));
-  assert.ok(missing.includes(`href="/${locale}/checkout"`));
 }
 
-console.log(
-  'Order result links preserve Persian and English and respect payment state.'
-);
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

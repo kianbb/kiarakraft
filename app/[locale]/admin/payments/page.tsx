@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import {
@@ -46,6 +46,7 @@ export default function AdminPaymentsPage() {
   const { data: session } = useSession();
   const router = useRouter();
   const t = useTranslations('admin');
+  const locale = useLocale();
 
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -310,7 +311,11 @@ export default function AdminPaymentsPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => router.push(`/order/${payment.order.id}`)}
+                    onClick={() =>
+                      router.push(
+                        `/${locale}/admin/shipping?order=${encodeURIComponent(payment.order.id)}`
+                      )
+                    }
                   >
                     <Eye className="h-4 w-4 mr-1" />
                     {t('viewOrder')}
