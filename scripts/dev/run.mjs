@@ -72,6 +72,7 @@ async function main() {
       for (const file of [
         'chooseLocale',
         'class-merge',
+        'content-lang',
         'admin.verifySeller',
         'orderStatus',
         'preflight',
@@ -85,6 +86,7 @@ async function main() {
         'auth-session',
         'auth-redirect',
         'cart-login',
+        'quantity',
         'public-products',
         'product-ratings',
         'product-image-order',

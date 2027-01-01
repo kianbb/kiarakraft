@@ -7,6 +7,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { ShoppingCart } from 'lucide-react';
+import { toast } from 'sonner';
+import { makerName } from '@/lib/persian-text';
 import { Button } from '@/components/ui/button';
 import { ProductRating } from '@/components/products/ProductRating';
 import { Price } from '@/components/ui/price';
@@ -63,13 +65,11 @@ export const ProductCard = React.memo(function ProductCard({
   const { status } = useSession();
   const router = useRouter();
   const { seller } = product;
-  const makerName =
-    locale === 'en' && seller.handle && hasPersianScript(seller.displayName)
-      ? seller.handle
-          .split('-')
-          .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-          .join(' ')
-      : seller.shopName || seller.displayName;
+  const maker = makerName(
+    seller,
+    locale,
+    seller.shopName || seller.displayName
+  );
   const showDescription =
     !compact &&
     product.description &&
@@ -99,33 +99,15 @@ export const ProductCard = React.memo(function ProductCard({
         }),
       });
 
-      if (response.ok) {
-        // Show success message - could be replaced with a toast
-        alert(tProduct('addedToCart') || 'Added to cart!');
-        // Dispatch cart update event
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('cart:updated'));
-        }
-      } else {
-        type ApiError = { error?: string; message?: string };
-        let payload: ApiError | null = null;
-        try {
-          payload = (await response.json()) as ApiError;
-        } catch {
-          payload = null;
-        }
-        const serverMsg = payload?.error || payload?.message;
-        const msg = serverMsg
-          ? `${serverMsg} (${response.status})`
-          : `Failed to add to cart (${response.status})`;
-        throw new Error(msg);
+      if (!response.ok) {
+        toast.error(tProduct('addToCartError'));
+        return;
       }
-    } catch (error) {
-      console.error('Error adding to cart');
-      const message =
-        (error as Error)?.message ||
-        'Failed to add item to cart. Please try again.';
-      alert(message);
+
+      toast.success(tProduct('addedToCart'));
+      window.dispatchEvent(new Event('cart:updated'));
+    } catch {
+      toast.error(tProduct('addToCartError'));
     } finally {
       setAddingToCart(false);
     }
@@ -174,7 +156,7 @@ export const ProductCard = React.memo(function ProductCard({
           </div>
         )}
         {!isOutOfStock && product.stock <= 3 && (
-          <div className="absolute start-2 top-2 max-w-[calc(100%_-_4rem)] rounded-lg bg-warning-surface px-2 py-1 text-xs font-medium text-warning">
+          <div className="absolute start-2 bottom-2 max-w-[calc(100%_-_1rem)] rounded-lg bg-warning-surface px-2 py-1 text-xs font-medium text-warning">
             {t('leftInStock', { count: product.stock })}
           </div>
         )}
@@ -187,10 +169,10 @@ export const ProductCard = React.memo(function ProductCard({
               href={`/${locale}/shop/${seller.handle}`}
               className="relative z-10 wrap-anywhere hover:text-primary hover:underline focus-visible:underline"
             >
-              {makerName}
+              {maker}
             </Link>
           ) : (
-            <span className="wrap-anywhere">{makerName}</span>
+            <span className="wrap-anywhere">{maker}</span>
           )}
           {seller.verified && (
             <span

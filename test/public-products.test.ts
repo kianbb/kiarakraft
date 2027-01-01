@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
 import { loadRoute } from './helpers/load-route';
-import { mainlyPersian } from '../lib/persian-text';
+import * as persianText from '../lib/persian-text';
 import { prisma } from '../lib/prisma';
 import { ProductJsonLd } from '../components/seo/JsonLd';
 import { GET as listProducts } from '../app/api/products/route';
@@ -9,6 +9,7 @@ import { GET as getProduct } from '../app/api/products/[id]/route';
 import {
   isPublicProduct,
   publicProductSelect,
+  publicProductWhere,
   toPublicProduct,
 } from '../lib/public-product';
 
@@ -105,23 +106,66 @@ async function checkSavedTranslations() {
       jsxs() {},
     },
     'next/navigation': {},
-    'next/image': {},
     'next/link': {},
     'lucide-react': {},
     'next-intl/server': {
       setRequestLocale() {},
-      getTranslations: () => (key: string) => key,
+      getTranslations: () =>
+        Object.assign((key: string) => key, { has: () => true }),
     },
     '@/lib/db': {
       db: {
         product: {
           findFirst: ({ select }: { select: typeof publicProductSelect }) =>
-            project({ ...fixture, translations }, select),
+            project(
+              {
+                ...fixture,
+                categoryId: 'ceramics-one',
+                category: {
+                  id: 'ceramics-one',
+                  name: 'Ceramics',
+                  slug: 'ceramics',
+                },
+                translations,
+              },
+              select
+            ),
+          findMany: (
+            query: import('@prisma/client').Prisma.ProductFindManyArgs
+          ) => {
+            assert.equal(query.where?.categoryId, 'ceramics-one');
+            assert.equal((query.where?.id as { not: string }).not, fixture.id);
+            assert.equal(query.where?.active, true);
+            assert.equal(query.where?.isTest, false);
+            assert.equal(query.where?.eligibilityStatus, 'APPROVED');
+            assert.equal(query.take, 4);
+            assert.ok(query.select && !query.include);
+            return [];
+          },
+        },
+        review: {
+          findMany: (
+            query: import('@prisma/client').Prisma.ReviewFindManyArgs
+          ) => {
+            assert.equal(query.where?.productId, fixture.id);
+            assert.equal(query.where?.status, 'APPROVED');
+            assert.equal(query.take, 5);
+            assert.equal(
+              JSON.stringify(query.orderBy),
+              '[{"createdAt":"desc"},{"id":"desc"}]'
+            );
+            assert.equal(
+              JSON.stringify(query.select),
+              '{"rating":true,"title":true,"body":true,"createdAt":true}'
+            );
+            assert.equal(query.include, undefined);
+            return [];
+          },
         },
       },
     },
-    '@/lib/public-product': { publicProductSelect },
-    '@/lib/persian-text': { mainlyPersian },
+    '@/lib/public-product': { publicProductSelect, publicProductWhere },
+    '@/lib/persian-text': persianText,
     '@/lib/product-ratings': { getApprovedProductRatings: () => new Map() },
     '@/lib/translator': {
       savedTranslationsOnly: true,
@@ -131,12 +175,18 @@ async function checkSavedTranslations() {
     },
     '@/components/seo/JsonLd': { ProductJsonLd },
     '@/components/ui/badge': {},
+    '@/components/ui/verified-badge': {},
+    '@/components/products/ProductGallery': {},
+    '@/components/products/ProductCard': {},
     '@/components/products/ProductRating': {},
+    '@/components/products/RatingStars': {},
     '@/components/products/AddToCartButton': {},
     '@/components/ui/price-with-fx': {},
     '@/components/wishlist/WishlistButton': {},
     '@/components/analytics/ProductViewTracker': {},
     '@/components/analytics/FirstPartyProductView': {},
+    '@/lib/shipping': await import('../lib/shipping'),
+    '@/lib/return-eligibility': await import('../lib/return-eligibility'),
   });
   const props = {
     params: Promise.resolve({ locale: 'en' as const, slug: fixture.slug }),

@@ -5,3 +5,27 @@ export function mainlyPersian(value: string) {
   const persian = letters.filter(letter => /\p{Script=Arabic}/u.test(letter));
   return persian.length > letters.length / 2;
 }
+
+// Marks content that is not in the page's language, for the font and for
+// screen readers. Text without letters has no language of its own.
+export function contentLang(value: string, locale: string) {
+  if (!/\p{L}/u.test(value)) return undefined;
+  const lang = mainlyPersian(value) ? 'fa' : 'en';
+  return lang === locale ? undefined : lang;
+}
+
+// English pages show the Latin shop handle when the maker's name is Persian.
+export function makerName(
+  seller: { displayName: string; handle: string | null },
+  locale: string,
+  publicName: string
+) {
+  return locale === 'en' &&
+    seller.handle &&
+    /[\u0600-\u06FF]/.test(seller.displayName)
+    ? seller.handle
+        .split('-')
+        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(' ')
+    : publicName;
+}
