@@ -9,17 +9,14 @@ import { withImageRevision } from '@/lib/jobs/product-enqueue';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
-import {
-  deleteImageFromCloudinary,
-  uploadImageToCloudinary,
-} from '@/lib/cloudinary';
 import { withCSRF } from '@/lib/csrf';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import {
   ProductImageInputError,
   readImageMultipart,
-  readProductImage,
 } from '@/lib/product-image-input';
+import { publishProductImages } from '@/lib/product-image-publish';
+import { log } from '@/lib/log';
 
 const MAX_BATCH_FILES = 5;
 
@@ -31,7 +28,6 @@ const limitedUpload = withRateLimit(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> | { id: string } }
   ) {
-    const uploadedIds: string[] = [];
     try {
       // Handle params as Promise (Next.js 15 change)
       const resolvedParams = await params;
@@ -72,52 +68,37 @@ const limitedUpload = withRateLimit(
           { status: 400 }
         );
       }
-      const images: Buffer[] = [];
-      for (const file of files) images.push(await readProductImage(file));
-
-      const urls: string[] = [];
-      for (const buffer of images) {
-        const uploaded = await uploadImageToCloudinary(buffer, {
-          folder: `kiarakraft/products/${productId}`,
-        });
-        uploadedIds.push(uploaded.public_id);
-        urls.push(uploaded.secure_url);
-      }
-      const results = await withImageRevision(
-        prisma,
-        productId,
-        product.sellerId,
-        async tx => {
-          let nextSort = await tx.listingImage.count({ where: { productId } });
+      const results = await publishProductImages(files, user.id, images =>
+        withImageRevision(prisma, productId, product.sellerId, async tx => {
+          let nextSort = await tx.listingImage.count({
+            where: { productId },
+          });
           const created = [];
-          for (const url of urls) {
+          for (const image of images) {
             created.push(
               await tx.listingImage.create({
-                data: { productId, url, sortOrder: nextSort++ },
+                data: {
+                  productId,
+                  url: image.secure_url,
+                  sortOrder: nextSort++,
+                },
                 select: { id: true, url: true, sortOrder: true },
               })
             );
           }
           return created;
-        }
+        })
       );
 
-      // Committed assets must survive even if response serialization fails.
-      uploadedIds.length = 0;
       return NextResponse.json({ success: true, images: results });
     } catch (error) {
-      const cleanup = await Promise.allSettled(
-        uploadedIds.map(async id => deleteImageFromCloudinary(id))
-      );
-      if (cleanup.some(result => result.status === 'rejected' || !result.value))
-        console.error('Product image batch cleanup incomplete');
       if (error instanceof ProductImageInputError) {
         return NextResponse.json(
           { error: error.message },
           { status: error.status }
         );
       }
-      console.error('Product image batch upload failed');
+      log.error('product_image_batch_upload_failed');
       return NextResponse.json({ error: 'Upload failed' }, { status: 500 });
     }
   })
