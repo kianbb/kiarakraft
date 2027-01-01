@@ -1,8 +1,8 @@
 # Kiara Kraft status
 
-Updated 29 December 2026 by Claude Code. Target: a presentable product with the main features working (see the plan's target).
+Updated 1 January 2027 by Claude Code. Target: a presentable product with the main features working (see the plan's target). The live site has not changed yet.
 
-**Current phase:** Phase 1 (Platform foundation), nearly complete.
+**Current phase:** Phase 2 (Design and UX). Buyer pages are being rebuilt one by one.
 
 ## Done
 
@@ -18,19 +18,23 @@ Updated 29 December 2026 by Claude Code. Target: a presentable product with the 
 - Design brief (#362).
 - Security advisories fixed (#346); Dependabot config fixed (#350); workflow lessons recorded in the plan (#349).
 
+- 3A: AI gateway with budget limits (#369).
+- One photo pipeline: private originals, public copies without hidden metadata (#372).
+- Approved look, Persian first: shared header, footer and components (#365), home page (#373), product page (#374), browse and search (#376).
+- Early add-to-cart no longer sends signed-in buyers to login (#371). Real seller ratings and revenue (#375).
+
 ## In progress
 
-- 3A: AI gateway with budget limits (#369), fixing review findings.
-- Add-to-cart sends a signed-in buyer to login when clicked before the session loads; fix under test.
-- Phase 2 design system (#365, draft): being reworked closer to the previous look, Persian first.
+- Cart and checkout in the new look; the order must match exactly what the buyer reviewed.
+- Request limits per signed-in buyer instead of per internet address, for cart, orders and payment setup.
 
 ## Next
 
-1. Rework the design system to the owner's choice, then rebuild the product page first.
-2. One image upload pipeline (last part of 1D).
+1. After the order: result page, one order page, order list.
+2. Shop page, then seller pages.
 3. 3C: assisted listing for sellers.
 
-**Waiting on the owner:** the design direction.
+**Waiting on the owner:** which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
 
 ## Before any deployment (Tier 1)
 

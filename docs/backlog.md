@@ -51,3 +51,8 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 ## Photo uploads (from Codex review of PR #372)
 
 - Use the existing job queue for one photo cleanup job that handles originals from uploads never attached to a listing, private copies left behind when deletion failed after the listing row was removed, and uploads that finish at the provider after the request times out.
+
+## Browse and search (from the audit of PR #376)
+
+- If the database fails, the browse page says "no products found". Show an error with a retry instead.
+- Going Back between two addresses that mean the same price filter keeps a price that was typed but not applied.
