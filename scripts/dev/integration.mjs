@@ -32,6 +32,7 @@ try {
     'fulfillment',
     'password-reset',
     'auth-rate-window',
+    'rate-limit',
     'ai-budget',
     'ai-gateway',
     'identity-fingerprint',

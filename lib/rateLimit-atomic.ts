@@ -3,7 +3,7 @@
  * Admits requests with a conditional upsert on a unique bucket
  */
 
-import { randomUUID } from 'node:crypto';
+import { consumeRateLimit } from './rate-limit-window';
 import { prisma } from './prisma';
 
 interface RateLimitConfig {
@@ -38,43 +38,12 @@ export function createAtomicRateLimiter(config: RateLimitConfig) {
 
     const identifier = keyGenerator(request);
     try {
-      // Recheck the available budget under the unique row lock, including
-      // concurrent requests creating the bucket or entering a new window.
-      const [entry] = await prisma.$queryRaw<
-        { count: number; resetTime: Date }[]
-      >`
-        WITH clock AS (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS utc)
-        INSERT INTO "RateLimit" ("id", "identifier", "count", "resetTime", "createdAt", "updatedAt")
-        SELECT ${randomUUID()}, ${identifier}, 1,
-          utc + ${config.windowMs}::integer * INTERVAL '1 millisecond', utc, utc
-        FROM clock
-        ON CONFLICT ("identifier") DO UPDATE
-          SET "count" = CASE WHEN "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
-            THEN 1 ELSE "RateLimit"."count" + 1 END,
-            "resetTime" = CASE WHEN "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
-            THEN EXCLUDED."resetTime" ELSE "RateLimit"."resetTime" END,
-            "updatedAt" = EXCLUDED."updatedAt"
-          WHERE "RateLimit"."resetTime" <= EXCLUDED."updatedAt"
-            OR "RateLimit"."count" < ${config.maxRequests}
-        RETURNING "count", "resetTime"
-      `;
-      if (entry) {
-        return {
-          allowed: true,
-          remainingRequests: config.maxRequests - entry.count,
-          resetTime: entry.resetTime.getTime(),
-        };
-      }
-
-      const blocked = await prisma.rateLimit.findUnique({
-        where: { identifier },
-        select: { resetTime: true },
-      });
-      return {
-        allowed: false,
-        remainingRequests: 0,
-        resetTime: blocked?.resetTime.getTime() ?? Date.now(),
-      };
+      return await consumeRateLimit(
+        prisma,
+        identifier,
+        config.windowMs,
+        config.maxRequests
+      );
     } catch {
       console.error('Atomic rate limiting failed');
       return {
