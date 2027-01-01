@@ -1,113 +1,69 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
-import { Truck, Zap, Package } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { formatPrice } from '@/lib/utils';
-import { SHIPPING_PRICES, type ShippingMethod } from '@/lib/shipping';
+import {
+  SHIPPING_METHODS,
+  type SHIPPING_PRICES,
+  type ShippingMethod,
+} from '@/lib/shipping';
 
-export type { ShippingMethod } from '@/lib/shipping';
+export const shippingLabels = {
+  STANDARD: 'standardShipping',
+  EXPRESS: 'expressShipping',
+  PICKUP: 'pickup',
+} as const;
 
-interface ShippingOption {
-  id: ShippingMethod;
-  name: string;
-  description: string;
-  price: number;
-  icon: React.ReactNode;
-  estimatedDays: string;
-}
+const descriptions = {
+  STANDARD: 'standardShippingDesc',
+  EXPRESS: 'expressShippingDesc',
+  PICKUP: 'pickupDesc',
+} as const;
 
-interface ShippingMethodSelectorProps {
-  selectedMethod?: ShippingMethod;
-  onMethodSelect: (method: ShippingMethod, price: number) => void;
-}
+export const choiceStyle =
+  'flex min-h-control cursor-pointer items-start gap-3 rounded-panel border border-input p-4 hover:border-primary has-checked:border-primary has-checked:bg-muted';
 
 export function ShippingMethodSelector({
+  prices,
   selectedMethod,
   onMethodSelect,
-}: ShippingMethodSelectorProps) {
+}: {
+  prices: typeof SHIPPING_PRICES;
+  selectedMethod: ShippingMethod | null;
+  onMethodSelect: (method: ShippingMethod) => void;
+}) {
   const t = useTranslations('checkout');
-
-  const shippingOptions: ShippingOption[] = [
-    {
-      id: 'STANDARD',
-      name: t('standardShipping'),
-      description: t('standardShippingDesc'),
-      price: SHIPPING_PRICES.STANDARD,
-      icon: <Package className="h-5 w-5" />,
-      estimatedDays: t('standardDays'),
-    },
-    {
-      id: 'EXPRESS',
-      name: t('expressShipping'),
-      description: t('expressShippingDesc'),
-      price: SHIPPING_PRICES.EXPRESS,
-      icon: <Zap className="h-5 w-5" />,
-      estimatedDays: t('expressDays'),
-    },
-    {
-      id: 'PICKUP',
-      name: t('pickup'),
-      description: t('pickupDesc'),
-      price: SHIPPING_PRICES.PICKUP,
-      icon: <Truck className="h-5 w-5" />,
-      estimatedDays: t('pickupDays'),
-    },
-  ];
+  const locale = useLocale();
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Truck className="h-5 w-5" />
-        <h3 className="text-lg font-semibold">{t('shippingMethod')}</h3>
-      </div>
-
-      <div className="space-y-3">
-        {shippingOptions.map(option => (
-          <div
-            key={option.id}
-            className={`p-4 border rounded-lg cursor-pointer transition-colors ${
-              selectedMethod === option.id
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 hover:border-gray-300'
-            }`}
-            onClick={() => onMethodSelect(option.id, option.price)}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-start gap-3">
-                <div className="mt-1 text-gray-600">{option.icon}</div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-medium">{option.name}</span>
-                    <span className="text-sm text-gray-500">
-                      ({option.estimatedDays})
-                    </span>
-                  </div>
-                  <p className="text-sm text-gray-600">{option.description}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-semibold">
-                  {option.price === 0 ? t('free') : formatPrice(option.price)}
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {selectedMethod && (
-        <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-          <div className="flex items-center gap-2 text-blue-800">
-            <div className="text-blue-600">
-              {shippingOptions.find(opt => opt.id === selectedMethod)?.icon}
-            </div>
-            <span className="text-sm font-medium">
-              {t('selectedShipping')}:{' '}
-              {shippingOptions.find(opt => opt.id === selectedMethod)?.name}
+    <fieldset className="min-w-0 space-y-3">
+      <legend className="sr-only">{t('shippingMethod')}</legend>
+      {SHIPPING_METHODS.map(method => (
+        <label key={method} className={choiceStyle}>
+          <input
+            type="radio"
+            name="shipping"
+            className="mt-1 size-5 shrink-0 accent-primary"
+            checked={selectedMethod === method}
+            value={method}
+            onChange={() => onMethodSelect(method)}
+          />
+          <span className="min-w-0 grow">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-3 font-bold">
+              <span>{t(shippingLabels[method])}</span>
+              <span className="text-primary">
+                {prices[method] === 0
+                  ? t('free')
+                  : formatPrice(prices[method], locale)}
+              </span>
             </span>
-          </div>
-        </div>
-      )}
-    </div>
+            <span className="block text-caption text-muted-foreground">
+              {t(descriptions[method])}
+              {method === 'PICKUP' && ` · ${t('pickupDays')}`}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
   );
 }

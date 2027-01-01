@@ -55,6 +55,14 @@ for (const locale of locales) {
             .first()
         ).toBeEnabled();
       }
+      if (name === 'cart') {
+        await expect(
+          page.getByRole('spinbutton', { name: t.product.quantity })
+        ).toBeEnabled();
+        await expect(
+          page.getByRole('link', { name: t.cart.proceedToCheckout })
+        ).toBeVisible();
+      }
       if (name === 'checkout') {
         await expect(
           page.getByText('Synthetic address; not deliverable')
