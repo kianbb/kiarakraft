@@ -84,6 +84,12 @@ export async function prepareDatabase(kind = 'test') {
         create: { id: 'kk_local_ceramics', slug: 'ceramics', name: 'Ceramics' },
         update: kind === 'test' ? { name: 'Ceramics' } : {},
       });
+      // A second choice for forms that change the category.
+      await tx.category.upsert({
+        where: { slug: 'woodwork' },
+        create: { id: 'kk_local_woodwork', slug: 'woodwork', name: 'Woodwork' },
+        update: kind === 'test' ? { name: 'Woodwork' } : {},
+      });
       const product = await tx.product.upsert({
         where: { slug: 'synthetic-ceramic-bowl' },
         create: {
