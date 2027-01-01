@@ -77,8 +77,8 @@ export function ProductForm({
       max: limits.description,
     }),
     category: t('selectCategory'),
-    price: t('priceError', { max: limits.postgresIntMax }),
-    stock: t('stockError', { max: limits.postgresIntMax }),
+    price: t('priceError'),
+    stock: t('stockError'),
     tags: t('tagsError', { count: limits.tags, max: limits.tag }),
   };
 
