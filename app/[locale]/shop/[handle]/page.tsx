@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { VerifiedBadge } from '@/components/ui/verified-badge';
 import { prisma } from '@/lib/db';
 import { parsePageParam, type ExploreSearchParams } from '@/lib/explore-params';
-import { contentLang } from '@/lib/persian-text';
+import { contentLang, makerName } from '@/lib/persian-text';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import { publicProductWhere } from '@/lib/public-product';
 import { shopWebsiteUrl } from '@/lib/shop-website';
@@ -77,7 +77,11 @@ const readShop = cache(
           totalPages,
           currentPage,
           products,
-          name: seller.shopName.trim() || seller.displayName.trim() || handle,
+          name: makerName(
+            seller,
+            locale,
+            seller.shopName.trim() || seller.displayName.trim() || handle
+          ),
           banner: seller.bannerUrl?.trim(),
           avatar: seller.avatarUrl?.trim(),
         };
@@ -166,14 +170,14 @@ export default async function ShopPage(props: ShopPageProps) {
     type: 'unit',
     style: 'short',
   }).formatToParts(places);
-  const since = new Intl.DateTimeFormat(
+  const sinceParts = new Intl.DateTimeFormat(
     locale === 'fa' ? 'fa-IR-u-ca-persian-nu-arabext' : 'en-US',
-    {
-      month: 'long',
-      year: 'numeric',
-      timeZone: locale === 'fa' ? 'Asia/Tehran' : 'UTC',
-    }
-  ).format(seller.createdAt);
+    { month: 'long', year: 'numeric', timeZone: 'Asia/Tehran' }
+  ).formatToParts(seller.createdAt);
+  // Intl puts the Persian year first; people write the month first.
+  const since = (['month', 'year'] as const)
+    .map(type => sinceParts.find(part => part.type === type)?.value)
+    .join(' ');
   const ratings = await getApprovedProductRatings(
     prisma.review,
     products.map(product => product.id)
@@ -214,10 +218,9 @@ export default async function ShopPage(props: ShopPageProps) {
             <div className="min-w-0 basis-44 grow space-y-1">
               <h1
                 className="text-display font-extrabold wrap-anywhere"
-                dir="auto"
                 lang={contentLang(name, locale)}
               >
-                {name}
+                <bdi>{name}</bdi>
               </h1>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-caption">
                 <bdi

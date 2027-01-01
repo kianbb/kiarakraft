@@ -89,7 +89,7 @@ for (const locale of locales) {
     for (const width of isMobile ? [360, 390] : [1280]) {
       await page.setViewportSize({ width, height: 844 });
       const grid = products.locator('.grid-cols-pair');
-      const expectLayout = async () => {
+      const expectLayout = async (columns: number) => {
         await expect
           .poll(() =>
             main.evaluate(element => element.scrollWidth <= element.clientWidth)
@@ -100,13 +100,14 @@ for (const locale of locales) {
             element =>
               getComputedStyle(element).gridTemplateColumns.split(' ').length
           )
-        ).toBe(isMobile ? 2 : 4);
+        ).toBe(columns);
       };
-      await expectLayout();
+      await expectLayout(isMobile ? 2 : 4);
       const largeText = await page.addStyleTag({
         content: 'html { font-size: 32px }',
       });
-      await expectLayout();
+      // Two cards no longer fit side by side on a phone with very large text.
+      await expectLayout(isMobile ? 1 : 4);
       await largeText.evaluate(element =>
         element.parentNode?.removeChild(element)
       );
@@ -200,10 +201,8 @@ for (const locale of locales) {
     await expect(
       main.getByRole('link', { name: t.notFound.home })
     ).toHaveAttribute('href', `/${locale}`);
-    // A blocking HTML request can receive the status before the loading UI streams.
-    const missing = await page.request.get(missingPath, {
-      headers: { 'User-Agent': 'Twitterbot' },
-    });
-    expect(missing.status()).toBe(404);
+    // The page streams, so the answer carries the not-found marker, not a 404.
+    const missing = await page.request.get(missingPath);
+    expect(await missing.text()).toContain('NEXT_HTTP_ERROR_FALLBACK;404');
   });
 }

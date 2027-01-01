@@ -1,10 +1,13 @@
+'use client';
+
 import Link from 'next/link';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 
-export default async function ShopNotFound() {
-  const locale = await getLocale();
-  const t = await getTranslations({ locale, namespace: 'shop' });
+// A not-found file gets no params, so on the server it cannot know the locale.
+export default function ShopNotFound() {
+  const locale = useLocale();
+  const t = useTranslations('shop');
 
   return (
     <div className="mx-auto max-w-page px-gutter py-12 text-center lg:py-16">

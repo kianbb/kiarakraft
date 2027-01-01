@@ -654,7 +654,7 @@
     "productCount": "{count, plural, one {# product} other {# products}}",
     "since": "On Kiara Kraft since <date>{month}</date>",
     "products": "Shop products",
-    "empty": "This maker hasn’t added any products yet.",
+    "empty": "No products are available in this shop right now.",
     "browse": "Browse all products",
     "metadata": {
       "title": "{name} Shop",
