@@ -69,7 +69,7 @@ export function hasDraftContact(name: string, description: string) {
   return (
     /0[1-9]\d{9}|0098\d{10}|\+\d{7}/.test(compact) ||
     // 0912.123.4567 or 021/1234/5678, but not 0.5 or a date.
-    /(?<!\d)0[1-9]\d{1,2}[./]\d{3,4}[./]\d{2,4}(?!\d)/.test(compact)
+    /(?<!\d)0[1-9]\d{1,2}[./]\d{3,4}[./]\d{2,4}(?!\d)/.test(text)
   );
 }
 
