@@ -5,7 +5,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { withinBcryptLimit } from './password-reset';
+import { failedPasswordRules } from './password-rules';
 
 // Configuration constants
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -20,44 +20,16 @@ export function validatePasswordComplexity(password: string): {
   valid: boolean;
   errors: string[];
 } {
-  const errors: string[] = [];
+  const errors = failedPasswordRules(password).map(rule => rule.error);
+  return { valid: errors.length === 0, errors };
+}
 
-  if (password.length < 8) {
-    errors.push('Password must be at least 8 characters long');
-  }
-
-  if (!withinBcryptLimit(password)) {
-    errors.push('Password must not exceed 72 UTF-8 bytes');
-  }
-
-  if (!/[a-z]/.test(password)) {
-    errors.push('Password must contain at least one lowercase letter');
-  }
-
-  if (!/[A-Z]/.test(password)) {
-    errors.push('Password must contain at least one uppercase letter');
-  }
-
-  if (!/[0-9]/.test(password)) {
-    errors.push('Password must contain at least one number');
-  }
-
-  // Check for common patterns
-  const commonPatterns = [
-    /(.)\1{3,}/, // 4+ repeated characters
-    /123456|654321|qwerty|password|admin/i, // Common sequences
-  ];
-
-  for (const pattern of commonPatterns) {
-    if (pattern.test(password)) {
-      errors.push('Password contains common patterns that are not secure');
-      break;
-    }
-  }
-
+// All spellings of an address share the same attempts and lock.
+function loginKeys(email: string) {
+  const key = email.trim().toLowerCase();
   return {
-    valid: errors.length === 0,
-    errors,
+    accountLock: `account_lock:${key}`,
+    emailCounter: `login_attempts:${key}`,
   };
 }
 
@@ -78,7 +50,7 @@ export async function isAccountLocked(email: string): Promise<boolean> {
 export async function getLockoutTimeRemaining(email: string): Promise<number> {
   try {
     const lockout = await prisma.rateLimit.findUnique({
-      where: { identifier: `account_lock:${email}` },
+      where: { identifier: loginKeys(email).accountLock },
     });
     return lockout ? remainingSeconds(lockout.resetTime) : 0;
   } catch (error) {
@@ -120,7 +92,7 @@ export async function checkLoginRateLimit(
     }
 
     const emailWait = await blockedFor(
-      `login_attempts:${email}`,
+      loginKeys(email).emailCounter,
       MAX_LOGIN_ATTEMPTS
     );
     if (emailWait > 0) {
@@ -187,8 +159,7 @@ export async function recordLoginAttempt(
     const windowEndUtc = new Date(
       now.getTime() + RATE_LIMIT_WINDOW
     ).toISOString();
-    const accountLock = `account_lock:${email}`;
-    const emailCounter = `login_attempts:${email}`;
+    const { accountLock, emailCounter } = loginKeys(email);
 
     await prisma.$transaction(async tx => {
       await incrementAttempt(

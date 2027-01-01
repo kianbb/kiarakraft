@@ -82,3 +82,11 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Before launch: check the hosted data for seller accounts without a shop. Registration no longer creates them, and the seller pages cannot load for them.
 - Changing a shop's address breaks links that were shared before. Consider keeping old addresses as redirects.
 - A verified shop can change its name, text and pictures without a review. Show recent changes in the operator pages.
+
+## Accounts
+
+- Before launch: the forgotten-password answer waits for the email to be sent, so it is slower when an account exists. Send the email from the job queue and answer at once.
+- Before launch: check the hosted data for accounts whose addresses differ only in letter case. They share one sign-in limit, and a successful sign-in to one clears the count of the other.
+- After a lost answer, a reload or language change forgets that a password reset or a registration may have worked, and shows the ordinary message.
+- A buyer cannot turn their account into a shop; they need a second account with another email. Owner to decide whether that should change.
+- The email templates spell the brand کیارا کرافت; the site spells it کیارا کرفت.

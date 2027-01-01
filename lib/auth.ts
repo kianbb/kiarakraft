@@ -1,4 +1,4 @@
-import NextAuth from 'next-auth';
+import NextAuth, { CredentialsSignin } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/db';
@@ -30,11 +30,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials, req) {
-        if (!credentials?.email || !credentials?.password) {
+        if (typeof credentials?.email !== 'string' || !credentials.password) {
           return null;
         }
 
-        const email = credentials.email as string;
+        const email = credentials.email.trim();
         const password = credentials.password as string;
 
         // Validate email format
@@ -49,25 +49,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const rateLimitCheck = await checkLoginRateLimit(email, clientIP);
 
         if (!rateLimitCheck.allowed) {
-          // Return specific error information (NextAuth will handle this)
-          const error = new Error('Rate limit exceeded');
-          if (rateLimitCheck.reason === 'account_locked') {
-            error.message = `Account locked. Try again in ${rateLimitCheck.retryAfter} seconds.`;
-          } else if (rateLimitCheck.reason === 'too_many_attempts') {
-            error.message = `Too many login attempts. Try again in ${rateLimitCheck.retryAfter} seconds.`;
-          } else if (rateLimitCheck.reason === 'ip_blocked') {
-            error.message = `IP blocked due to too many attempts. Try again later.`;
-          }
+          // Expose the same response for every limit, regardless of account existence.
+          const error = new CredentialsSignin();
+          error.code = 'rate_limited';
           throw error;
         }
 
-        // Find user
-        const user = await prisma.user.findUnique({
-          where: {
-            email: email,
-          },
-          select: { ...sessionUserSelect, password: true },
-        });
+        // Legacy accounts can differ only in case. Never try a second
+        // account after an exact match, even if its password is wrong.
+        const lookup = (email: string) =>
+          prisma.user.findUnique({
+            where: { email },
+            select: { ...sessionUserSelect, password: true },
+          });
+        const lower = email.toLowerCase();
+        const user =
+          (await lookup(email)) ??
+          (lower !== email ? await lookup(lower) : null);
 
         if (!user) {
           // Record failed attempt

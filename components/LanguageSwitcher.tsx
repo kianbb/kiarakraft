@@ -26,8 +26,9 @@ export default function LanguageSwitcher({
     // Reconstruct the path with the new locale
     const newPath = `/${newLocale}${pathSegments.length > 0 ? '/' + pathSegments.join('/') : ''}`;
 
-    // Preserve query parameters
-    const queryString = searchParams.toString();
+    // The router can still hold the original recovery URL after history was scrubbed.
+    const queryString =
+      pathSegments[0] === 'reset-password' ? '' : searchParams.toString();
     const fullPath = queryString ? `${newPath}?${queryString}` : newPath;
 
     router.push(fullPath);

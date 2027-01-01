@@ -57,14 +57,17 @@ async function run() {
     assert.ok(ipWindow.resetTime > new Date());
     assert.ok(emailWindow.resetTime > new Date());
 
-    await recordLoginAttempt(account.email, account.ip, false);
+    await recordLoginAttempt(account.email.toUpperCase(), account.ip, false);
     assert.deepEqual(await checkLoginRateLimit(account.email, account.ip), {
       allowed: true,
     });
     await recordLoginAttempt(account.email, account.ip, false);
     assert.equal((await read(account.emailCounter)).count, 5);
     const lock = await read(account.accountLock);
-    const blocked = await checkLoginRateLimit(account.email, account.ip);
+    const blocked = await checkLoginRateLimit(
+      account.email.toUpperCase(),
+      account.ip
+    );
     assert.equal(blocked.allowed, false);
     assert.equal(blocked.reason, 'account_locked');
     assert.ok(blocked.retryAfter! > 60 && blocked.retryAfter! <= 900);
@@ -140,7 +143,7 @@ async function run() {
       data: { identifier: emailOnly.emailCounter, count: 5, resetTime: soon },
     });
     const emailDenied = await checkLoginRateLimit(
-      emailOnly.email,
+      emailOnly.email.toUpperCase(),
       emailOnly.ip
     );
     assert.equal(emailDenied.allowed, false);
