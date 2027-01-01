@@ -126,6 +126,11 @@ for (const locale of locales) {
       await capture(seller, testInfo, locale, `seller-${section}`);
     }
 
+    for (const section of ['profile', 'onboarding']) {
+      await openPage(seller, locale, `/seller/${section}`);
+      await capture(seller, testInfo, locale, `seller-${section}`);
+    }
+
     const operator = await scenario.newPage();
     await signIn(operator, locale, 'admin', `/${locale}/admin/moderation`);
     await expect(

@@ -39,6 +39,7 @@ try {
     'identity-fingerprint',
     'seller-documents',
     'seller-stats',
+    'shop-details',
     'jobs',
     'events',
   ]) {

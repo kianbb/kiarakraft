@@ -14,6 +14,7 @@ import { parsePageParam, type ExploreSearchParams } from '@/lib/explore-params';
 import { contentLang, makerName } from '@/lib/persian-text';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import { publicProductWhere } from '@/lib/public-product';
+import { shopPicture } from '@/lib/shop-picture';
 import { shopWebsiteUrl } from '@/lib/shop-website';
 
 interface ShopPageProps {
@@ -82,8 +83,8 @@ const readShop = cache(
             locale,
             seller.shopName.trim() || seller.displayName.trim() || handle
           ),
-          banner: seller.bannerUrl?.trim(),
-          avatar: seller.avatarUrl?.trim(),
+          banner: shopPicture(seller.bannerUrl),
+          avatar: shopPicture(seller.avatarUrl),
         };
       },
       { isolationLevel: 'RepeatableRead' }

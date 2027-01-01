@@ -12,7 +12,9 @@ import {
 } from '../lib/seller-document-review';
 import * as onboardingInput from '../lib/seller-onboarding-input';
 import * as jsonInput from '../lib/json-input';
-import { z } from 'zod';
+import * as shopDetails from '../lib/shop-details';
+import * as shopPicture from '../lib/shop-picture';
+import * as imageId from '../lib/product-image-id';
 import * as docs from '../lib/seller-documents';
 import * as sellerProfileRead from '../lib/seller-profile-read';
 import { isSellerDocumentCollectionEnabled } from '../lib/deployment-policy';
@@ -1069,34 +1071,26 @@ async function main() {
       email: 'synthetic@example.invalid',
       createdAt: verifiedAt,
     };
-    const profileWrites = {
-      user: {
-        update: async ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: { name: string };
-        }) => {
-          assert.equal(where.id, profileUser.id);
-          profileUser.name = data.name;
-        },
-      },
-      sellerProfile: {
-        upsert: async (query: {
-          where: { userId: string };
-          select: Record<string, boolean>;
-          create: { displayName: string };
-          update: { displayName?: string };
-        }) => {
-          assert.equal(query.where.userId, profileUser.id);
-          assert.notEqual(query.create.displayName, profileUser.name);
-          if (query.update.displayName !== undefined)
-            storedProfile.displayName = query.update.displayName;
-          return projectProfile(query.select);
-        },
-      },
+    type ProfileQuery = {
+      where: { id: string; role: string };
+      select: { sellerProfile: { select: Record<string, boolean> } };
     };
+    const readProfile = ({ where, select }: ProfileQuery) => {
+      assert.equal(where.id, profileUser.id);
+      assert.equal(where.role, 'SELLER');
+      const { sellerProfile, ...userSelect } = select;
+      assert.deepEqual(Object.keys(userSelect).sort(), [
+        'createdAt',
+        'email',
+        'id',
+        'name',
+      ]);
+      return {
+        ...profileUser,
+        sellerProfile: projectProfile(sellerProfile.select),
+      };
+    };
+    let writes = 0;
     const profileRoute = loadRoute<{
       GET: () => Promise<Response>;
       PUT: (r: Request) => Promise<Response>;
@@ -1108,33 +1102,32 @@ async function main() {
         '@/lib/jobs/schedule': { scheduleDueJobs() {} },
         '@/lib/auth': {
           auth: async () => ({
-            user: { email: profileUser.email, role: 'SELLER' },
+            user: {
+              id: profileUser.id,
+              email: profileUser.email,
+              role: 'SELLER',
+            },
           }),
         },
         '@/lib/prisma': {
           prisma: {
-            $transaction: async (
-              callback: (tx: typeof profileWrites) => unknown
-            ) => callback(profileWrites),
             user: {
-              findUnique: async (query: {
-                where: { email: string };
-                select: { sellerProfile?: { select: Record<string, boolean> } };
-              }) => {
-                assert.equal(query.where.email, profileUser.email);
-                const { sellerProfile, ...userSelect } = query.select;
-                assert.deepEqual(Object.keys(userSelect).sort(), [
-                  'createdAt',
-                  'email',
-                  'id',
-                  'name',
-                ]);
-                return {
-                  ...profileUser,
-                  ...(sellerProfile && {
-                    sellerProfile: projectProfile(sellerProfile.select),
-                  }),
-                };
+              findUnique: readProfile,
+              update: (
+                query: ProfileQuery & {
+                  data: {
+                    name?: string;
+                    sellerProfile?: { update: Record<string, unknown> };
+                  };
+                }
+              ) => {
+                writes++;
+                const { name, sellerProfile } = query.data;
+                if (sellerProfile?.update.handle === 'taken')
+                  throw Object.assign(new Error(), { code: 'P2002' });
+                if (name !== undefined) profileUser.name = name;
+                Object.assign(storedProfile, sellerProfile?.update);
+                return readProfile(query);
               },
             },
           },
@@ -1144,7 +1137,9 @@ async function main() {
           revalidateSeller: async () => {},
           revalidateProductsForSeller: async () => {},
         },
-        zod: { z },
+        '@/lib/shop-details': shopDetails,
+        '@/lib/shop-picture': shopPicture,
+        '@/lib/product-image-id': imageId,
         '@sentry/nextjs': {
           setUser: () => {},
           captureException: () =>
@@ -1153,7 +1148,7 @@ async function main() {
         '@/lib/csrf': { withCSRF: (h: unknown) => h },
         '@/lib/seller-profile-read': sellerProfileRead,
       },
-      { globals }
+      { globals, env: { NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: 'synthetic' } }
     );
     const malformedProfile = await profileRoute.PUT(
       new Request('http://local.invalid', {
@@ -1167,12 +1162,12 @@ async function main() {
     const original = await profileRoute.GET();
     assert.equal(original.status, 200);
     assert.deepEqual(await original.json(), { ...profileUser, sellerProfile });
-    const updateProfile = (data: Record<string, string>) =>
+    const updateProfile = (data: Record<string, unknown>) =>
       profileRoute.PUT(
         new Request('http://local.invalid', {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(data),
+          body: JSON.stringify({ expectedUserId: profileUser.id, ...data }),
         })
       );
     const fullName = 'Synthetic Private Full Name';
@@ -1193,6 +1188,93 @@ async function main() {
     };
     assert.deepEqual(await publicChange.json(), updated);
     assert.deepEqual(await (await profileRoute.GET()).json(), updated);
+    const conflict = await updateProfile({ handle: 'taken', name: 'Wrong' });
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(await conflict.json(), { error: 'HANDLE_TAKEN' });
+    const before = writes;
+    await updateProfile({
+      verified: false,
+      verificationNotes: 'Changed',
+      nationalIdHash: 'Changed',
+      role: 'ADMIN',
+      email: 'other@example.invalid',
+    });
+    for (const expectedUserId of [undefined, 'another-user']) {
+      assert.equal(
+        (await updateProfile({ expectedUserId, name: 'Wrong user' })).status,
+        403
+      );
+    }
+    for (const [field, max] of Object.entries(shopDetails.shopLimits)) {
+      assert.equal(
+        (await updateProfile({ [field]: 'a'.repeat(max + 1) })).status,
+        400,
+        field
+      );
+    }
+    for (const field of ['shopName', 'displayName', 'name'])
+      assert.equal((await updateProfile({ [field]: '  ' })).status, 400);
+    for (const website of [
+      'javascript:alert(1)',
+      'https://user:pass@example.org',
+      'ftp://example.org',
+    ])
+      assert.equal((await updateProfile({ website })).status, 400);
+    assert.equal((await updateProfile({ phone: 'abc' })).status, 400);
+
+    assert.equal(shopPicture.shopPicture(sellerProfile.avatarUrl), null);
+    const prefix = imageId.productPhotoOwnerPrefix(profileUser.id);
+    const url =
+      'https://res.cloudinary.com/synthetic/image/upload/v42/' +
+      prefix +
+      'picture.jpg';
+    for (const field of ['avatarUrl', 'bannerUrl']) {
+      for (const foreign of [
+        url.replace('res.cloudinary.com', 'example.org'),
+        url.replace('res.cloudinary.com', 'res.cloudinary.com.example.org'),
+        url.replace('synthetic', 'another-cloud'),
+        url.replace(prefix, imageId.productPhotoOwnerPrefix('other')),
+        url.replace('picture', '%70icture'),
+        url.replace(prefix, 'other/%2e%2e/' + prefix),
+        url.replace('picture', '..%2fother%2fpicture'),
+        url.replace('https://', 'https://user@'),
+        url + '?tracking=1',
+      ]) {
+        assert.equal(
+          (await updateProfile({ [field]: foreign, name: 'Do not write' }))
+            .status,
+          400,
+          foreign
+        );
+      }
+    }
+    assert.equal(writes, before);
+    assert.equal(
+      (
+        await updateProfile({
+          avatarUrl: sellerProfile.avatarUrl,
+          city: 'New city',
+          phone: '+۴۴ (۱۲) 345',
+        })
+      ).status,
+      200
+    );
+    assert.equal(storedProfile.avatarUrl, sellerProfile.avatarUrl);
+    assert.equal(storedProfile.city, 'New city');
+    assert.equal(storedProfile.phone, '+44 (12) 345');
+    assert.equal(
+      (await updateProfile({ avatarUrl: url, bannerUrl: url })).status,
+      200
+    );
+    assert.equal(storedProfile.avatarUrl, url);
+    assert.equal(storedProfile.bannerUrl, url);
+    assert.equal(
+      (await updateProfile({ avatarUrl: null, bannerUrl: null })).status,
+      200
+    );
+    assert.equal(storedProfile.avatarUrl, null);
+    assert.equal(storedProfile.bannerUrl, null);
+    assert.equal(profileUser.name, fullName);
     assert.equal(storedProfile.docsFolder, 'private-preserved-folder');
     groups++;
 

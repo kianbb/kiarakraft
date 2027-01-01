@@ -1,8 +1,10 @@
+import { type Route } from '@playwright/test';
 import { checkLayout } from './layout.mjs';
 import {
   expect,
   locales,
   messages,
+  onboardSeller,
   openPage,
   signIn,
   test,
@@ -10,6 +12,191 @@ import {
 
 for (const locale of locales) {
   const { seller: t, orders } = messages[locale];
+
+  test(`${locale} shop details, address conflict and photo retry`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    const main = page.getByRole('main');
+    await signIn(page, locale, 'seller', `/${locale}/seller/onboarding`);
+    await expect(
+      main.getByRole('link', { name: t.updateProfile })
+    ).toBeVisible();
+    await checkLayout(page, isMobile);
+    await openPage(page, locale, '/seller/settings');
+    await expect(page).toHaveURL(`/${locale}/seller/profile`);
+    await expect(
+      main.getByRole('heading', { name: t.shopDetails, exact: true })
+    ).toBeVisible();
+    await expect(main.getByLabel(t.email, { exact: true })).toHaveAttribute(
+      'readonly',
+      ''
+    );
+    const path = `/${locale}/shop/synthetic-studio`;
+    await expect(main.locator(`a[href="${path}"]`)).toHaveText(
+      new URL(path, page.url()).href
+    );
+    await checkLayout(page, isMobile);
+
+    const bio = main.getByLabel(t.bio, { exact: true });
+    await bio.fill('New handmade work');
+    const save = main.getByRole('button', { name: t.updateProfile });
+    const requests: unknown[] = [];
+    await page.route('**/api/seller/profile', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { error: 'HANDLE_TAKEN' } });
+    });
+    await main.getByRole('button', { name: t.changeHandle }).click();
+    await expect(main.getByText(t.handleWarning)).toBeVisible();
+    const handle = main.getByLabel(t.newHandle);
+    await handle.fill('bad handle');
+    await save.click();
+    await expect(handle).toBeFocused();
+    expect(requests).toHaveLength(0);
+    await handle.fill('taken');
+    await save.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect(main.getByText(t.handleTaken)).toBeVisible();
+    await expect(handle).toBeFocused();
+    await expect(bio).toHaveValue('New handmade work');
+    expect(requests).toEqual([
+      {
+        expectedUserId: 'kk_local_seller',
+        bio: 'New handmade work',
+        handle: 'taken',
+      },
+    ]);
+    await main.getByRole('button', { name: t.cancelHandle }).click();
+
+    // Local runs have no configured image account.
+    const imageUrl = '/categories/ceramics.webp';
+    let uploads = 0;
+    const replacement = '/categories/woodwork.webp';
+    await page.route('**/api/upload/image', route => {
+      uploads++;
+      if (uploads === 2)
+        return route.fulfill({
+          status: 500,
+          json: { error: 'Provider error' },
+        });
+      return route.fulfill({
+        json: { success: true, url: uploads === 1 ? imageUrl : replacement },
+      });
+    });
+    const group = main.getByRole('group', { name: t.profileImage });
+    const picture = group.getByRole('img');
+    const select = async (name: string) => {
+      const chooser = page.waitForEvent('filechooser');
+      await group.getByRole('button', { name }).click();
+      await (await chooser).setFiles('e2e/fixtures/synthetic-bowl.png');
+    };
+    await select(t.choosePhoto);
+    await expect(picture).toHaveAttribute('src', imageUrl);
+    await select(t.replacePhoto);
+    await expect(group.getByRole('alert')).toHaveText(t.uploadFailed);
+    await expect(picture).toHaveAttribute('src', imageUrl);
+    await expect(save).toBeDisabled();
+    await checkLayout(page, isMobile);
+    await group
+      .getByRole('button', { name: messages[locale].cart.retry })
+      .click();
+    await expect(picture).toHaveAttribute('src', replacement);
+    await expect(save).toBeEnabled();
+    await group.getByRole('button', { name: t.removePhoto }).click();
+    await expect(picture).toHaveCount(0);
+    await expect(bio).toHaveValue('New handmade work');
+    expect(uploads).toBe(3);
+  });
+
+  test(`${locale} a lost shop save can be checked and the address restored`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    const original = await onboardSeller(
+      page,
+      await scenario.newPage(),
+      scenario,
+      locale
+    );
+    const main = page.getByRole('main');
+    const handle = main.getByLabel(t.newHandle);
+    const name = main.getByLabel(t.displayName, { exact: true });
+    const save = main.getByRole('button', { name: t.updateProfile });
+    const cancel = main.getByRole('button', { name: t.cancelHandle });
+    const path = '**/api/seller/profile';
+
+    // A server error before the write leaves the draft available to retry.
+    await page.route(path, route => route.fulfill({ status: 500 }), {
+      times: 1,
+    });
+    await main.getByRole('button', { name: t.changeHandle }).click();
+    await handle.fill(scenario.search);
+    await save.click();
+    await expect(main.getByRole('alert')).toHaveText(t.profileNotSaved);
+    await expect(handle).toHaveValue(scenario.search);
+
+    for (const loseRead of [false, true]) {
+      if (loseRead) {
+        await main.getByRole('button', { name: t.changeHandle }).click();
+        await handle.fill(scenario.search);
+        await name.fill('Temporary public name');
+        const city = main.getByLabel(t.city, { exact: true });
+        await city.fill('Temporary city');
+        await city.fill('');
+      }
+
+      // Let the real write commit, then lose its answer.
+      const loseAnswer = async (route: Route) => {
+        if (route.request().method() === 'GET')
+          return loseRead ? route.abort('failed') : route.fallback();
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        return route.abort('failed');
+      };
+      await page.route(path, loseAnswer);
+      await save.click();
+      await expect(
+        main.getByText(loseRead ? t.profileUnknown : t.profileUpdated)
+      ).toBeVisible();
+      await page.unroute(path, loseAnswer);
+      expect((await scenario.readSellerShop()).handle).toBe(scenario.search);
+      await expect(handle).toHaveValue(scenario.search);
+      if (loseRead) {
+        await expect(main.getByText(t.unsaved)).toHaveCount(0);
+        await expect(name).toHaveValue('Temporary public name');
+        await name.fill(original.displayName);
+      } else {
+        await expect(
+          main.locator(`a[href="/${locale}/shop/${scenario.search}"]`)
+        ).toBeVisible();
+        await expect(save).toBeDisabled();
+      }
+
+      await cancel.click();
+      await expect(save).toBeEnabled();
+      const [retry] = await Promise.all([
+        page.waitForRequest(
+          request =>
+            request.method() === 'PUT' &&
+            new URL(request.url()).pathname === '/api/seller/profile'
+        ),
+        save.click(),
+      ]);
+      expect(retry.postDataJSON()).toEqual({
+        expectedUserId: expect.any(String),
+        handle: original.handle,
+        ...(loseRead && { displayName: original.displayName, city: null }),
+      });
+      await expect(main.getByText(t.profileUpdated)).toBeVisible();
+      expect(await scenario.readSellerShop()).toEqual({
+        handle: original.handle,
+        displayName: original.displayName,
+      });
+    }
+  });
 
   test(`${locale} seller reviews own items and confirms each change once`, async ({
     scenario,
