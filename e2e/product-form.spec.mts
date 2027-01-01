@@ -286,10 +286,13 @@ for (const locale of locales) {
       await action(0, t.moveLater).press('Enter');
       await expect(rows.nth(1).getByRole('heading')).toBeFocused();
       await expect(rows.nth(1)).toContainText('Synthetic cover');
+      // Focus moves to the photo a frame later; a key pressed before is lost.
       await action(1, t.moveEarlier).press('Space');
       await expect(rows.first()).toContainText('Synthetic cover');
+      await expect(rows.first().getByRole('heading')).toBeFocused();
       await action(1, t.makeCover).press('Enter');
       await expect(rows.first()).toContainText('Synthetic detail');
+      await expect(rows.first().getByRole('heading')).toBeFocused();
       const dialog = page.getByRole('dialog');
       await action(0, t.describePhoto).press('Enter');
       const alt = dialog.getByLabel(t.photoDescription);
@@ -303,6 +306,7 @@ for (const locale of locales) {
         'alt',
         'Blue glaze'
       );
+      await expect(rows.first().getByRole('heading')).toBeFocused();
       await action(1, t.removePhoto).press('Enter');
       await checkLayout(page, isMobile, '[role="dialog"]');
       await dialog.getByRole('button', { name: t.cancel }).press('Enter');

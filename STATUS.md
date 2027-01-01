@@ -2,7 +2,7 @@
 
 Updated 2 January 2027 by Claude Code. Target: a presentable product with the main features working (see the plan's target). The live site has not changed yet.
 
-**Current phase:** Phase 2 (Design and UX). The buyer pages are done; seller pages are being rebuilt.
+**Current phase:** Phase 2 (Design and UX). The main buyer pages and the seller pages are done; operator pages are next.
 
 ## Done
 
@@ -24,13 +24,15 @@ Updated 2 January 2027 by Claude Code. Target: a presentable product with the ma
 - Early add-to-cart no longer sends signed-in buyers to login (#371). Real seller ratings and revenue (#375).
 - Cart and checkout: the order must match exactly what the buyer reviewed (#378). Request limits per signed-in buyer (#379). One order page and a calm result page (#380).
 - Shop page (#381). Seller dashboard, product list and order list (#382).
-- One form for adding and editing a product: categories and tags are saved, phone photos are reduced before upload, and a price or stock change keeps an approved product on sale.
+- One form for adding and editing a product: categories and tags are saved, phone photos are reduced before upload, and a price or stock change keeps an approved product on sale (#383).
+- Selling, sign-up, sign-in and password recovery: every shop gets its own address, and a new account and its shop are created together (#384).
+- One shop details page for makers, replacing the separate profile and settings pages.
 
 ## Next
 
-1. Shop profile, settings and onboarding.
-2. 3C: assisted listing for sellers.
-3. Operator pages in the new look.
+1. 3C: product facts (material, technique, region, size, care), then assisted drafts for sellers.
+2. Operator pages in the new look.
+3. Buyer return and review pages.
 
 **Waiting on the owner:** whether sellers' phone numbers may be public; which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
 
