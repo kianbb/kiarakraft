@@ -160,7 +160,6 @@ export default async function OrderDetailPage({
     getTranslations({ locale, namespace: 'returns' }),
   ]);
   const order = await getOrderById(id, session.user.id, locale);
-  const isRTL = locale === 'fa';
 
   if (!order) {
     notFound();
@@ -184,7 +183,7 @@ export default async function OrderDetailPage({
           href={`/${locale}/account/orders`}
           className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4"
         >
-          <ArrowLeft className={`h-4 w-4 ${isRTL ? 'rotate-180' : ''}`} />
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           {t('backToOrders')}
         </Link>
 
@@ -462,7 +461,7 @@ export default async function OrderDetailPage({
             {canRequestReturn && (
               <Link href={`/${locale}/account/orders/${order.id}/return`}>
                 <Button variant="outline" className="w-full">
-                  <RotateCcw className={`h-4 w-4 ${isRTL ? 'ml-2' : 'mr-2'}`} />
+                  <RotateCcw className="h-4 w-4 me-2" />
                   {t('requestReturn')}
                 </Button>
               </Link>

@@ -2,10 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useLocale } from 'next-intl';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +30,7 @@ export default function SellerDashboard({
   const { data: session, status } = useSession();
   const router = useRouter();
   const locale = useLocale();
+  const format = useFormatter();
   const t = useTranslations('seller');
   const [stats, setStats] = useState<SellerStats | null>(null);
   const [recentOrders, setRecentOrders] = useState<SellerOrder[]>([]);
@@ -127,6 +127,17 @@ export default function SellerDashboard({
     return null;
   }
 
+  const rating =
+    stats?.averageRating != null
+      ? t('ratingSummary', {
+          average: format.number(stats.averageRating, {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          }),
+          count: stats.reviewCount,
+        })
+      : t('noReviewsYet');
+
   return (
     <div className="min-h-screen py-8">
       <div className="container mx-auto px-4">
@@ -172,7 +183,7 @@ export default function SellerDashboard({
                   {t('totalProducts')}
                 </h3>
                 <p className="text-2xl font-bold">
-                  {stats?.totalProducts || 0}
+                  {stats ? format.number(stats.totalProducts) : '—'}
                 </p>
               </div>
               <Package className="h-8 w-8 text-blue-600" />
@@ -185,7 +196,9 @@ export default function SellerDashboard({
                 <h3 className="text-sm font-medium text-muted-foreground">
                   {t('totalOrders')}
                 </h3>
-                <p className="text-2xl font-bold">{stats?.totalOrders || 0}</p>
+                <p className="text-2xl font-bold">
+                  {stats ? format.number(stats.totalOrders) : '—'}
+                </p>
               </div>
               <ShoppingCart className="h-8 w-8 text-green-600" />
             </div>
@@ -198,7 +211,7 @@ export default function SellerDashboard({
                   {t('totalRevenue')}
                 </h3>
                 <p className="text-2xl font-bold">
-                  {formatPrice(stats?.totalRevenue || 0)}
+                  {stats ? formatPrice(stats.totalRevenue, locale) : '—'}
                 </p>
               </div>
               <DollarSign className="h-8 w-8 text-purple-600" />
@@ -211,9 +224,7 @@ export default function SellerDashboard({
                 <h3 className="text-sm font-medium text-muted-foreground">
                   {t('averageRating')}
                 </h3>
-                <p className="text-2xl font-bold">
-                  {stats?.averageRating || '0.0'}
-                </p>
+                <p className="text-2xl font-bold">{stats ? rating : '—'}</p>
               </div>
               <Star className="h-8 w-8 text-yellow-600" />
             </div>
@@ -290,7 +301,7 @@ export default function SellerDashboard({
                     <div>
                       <div className="font-medium">#{order.id.slice(-8)}</div>
                       <div className="text-sm text-muted-foreground">
-                        {new Date(order.createdAt).toLocaleDateString()}
+                        {new Date(order.createdAt).toLocaleDateString(locale)}
                       </div>
                     </div>
                     <div className="text-right">
@@ -300,7 +311,8 @@ export default function SellerDashboard({
                             (sum, item) =>
                               sum + item.unitPriceToman * item.quantity,
                             0
-                          )
+                          ),
+                          locale
                         )}
                       </div>
                       <Badge
@@ -361,8 +373,8 @@ export default function SellerDashboard({
                     <div className="flex-1">
                       <div className="font-medium">{product.title}</div>
                       <div className="text-sm text-muted-foreground">
-                        {formatPrice(product.priceToman)} • {product.stock}{' '}
-                        {t('inStock')}
+                        {formatPrice(product.priceToman, locale)} •{' '}
+                        {format.number(product.stock)} {t('inStock')}
                       </div>
                     </div>
                     <div className="flex gap-1">

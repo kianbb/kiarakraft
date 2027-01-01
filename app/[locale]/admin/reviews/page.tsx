@@ -387,7 +387,7 @@ export default function AdminReviewsPage() {
             onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
             disabled={currentPage === 1}
           >
-            <ChevronLeft className="h-4 w-4 mr-1" />
+            <ChevronLeft className="h-4 w-4 me-1 rtl:rotate-180" />
             {t('previous')}
           </Button>
 
@@ -404,7 +404,7 @@ export default function AdminReviewsPage() {
             disabled={!hasNext}
           >
             {t('next')}
-            <ChevronRight className="h-4 w-4 ml-1" />
+            <ChevronRight className="h-4 w-4 ms-1 rtl:rotate-180" />
           </Button>
         </div>
       )}

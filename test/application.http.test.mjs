@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import sanitizeHtml from 'sanitize-html';
 import { localDir, safeEnvironment } from '../scripts/dev/environment.mjs';
 import { connectLocal, verifyIdentity } from '../scripts/dev/database.mjs';
 
@@ -53,12 +54,12 @@ function assertReceiptMarkup(response, locale, receiptTitle) {
   assert.match(response.headers.get('content-type'), /text\/html/);
   assert.match(response.text, new RegExp(`<html[^>]*lang="${locale}"`));
   // The serialized translation dictionary can contain text never rendered.
-  const markup = response.text.replace(
-    /<script\b[^>]*>[\s\S]*?<\/script>/gi,
-    ''
-  );
+  const markup = sanitizeHtml(response.text, {
+    allowedTags: ['h1', 'a'],
+    allowedAttributes: { a: ['href'] },
+  });
   assert.ok(
-    markup.includes(`>${receiptTitle}</h1>`),
+    markup.includes(`<h1>${receiptTitle}</h1>`),
     `Missing visible ${locale} receipt title`
   );
   return markup;
@@ -612,11 +613,11 @@ async function run() {
         markup.includes(deliveryHelp[locale]),
         `Missing visible ${locale} delivery help`
       );
-      assert.match(
-        markup,
-        new RegExp(
-          `<a[^>]*href="/${locale}/contact"[^>]*>${supportLink[locale]}</a>`
-        )
+      assert.ok(
+        markup.includes(
+          `<a href="/${locale}/contact">${supportLink[locale]}</a>`
+        ),
+        `Missing visible ${locale} support link`
       );
     }
     assert.ok(

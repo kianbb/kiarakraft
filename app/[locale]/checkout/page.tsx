@@ -391,7 +391,7 @@ export default function CheckoutPage() {
                   </span>
                 </div>
                 {index < steps.length - 1 && (
-                  <ChevronRight className="w-4 h-4 mx-4 text-gray-400" />
+                  <ChevronRight className="w-4 h-4 mx-4 text-gray-400 rtl:rotate-180" />
                 )}
               </div>
             ))}
@@ -485,7 +485,7 @@ export default function CheckoutPage() {
                 onClick={handlePrevStep}
                 disabled={placing || currentStep === 1}
               >
-                <ChevronLeft className="w-4 h-4 mr-1" />
+                <ChevronLeft className="w-4 h-4 me-1 rtl:rotate-180" />
                 {common('previous')}
               </Button>
 
@@ -495,7 +495,7 @@ export default function CheckoutPage() {
                   disabled={!canProceedToStep(currentStep + 1)}
                 >
                   {common('next')}
-                  <ChevronRight className="w-4 h-4 ml-1" />
+                  <ChevronRight className="w-4 h-4 ms-1 rtl:rotate-180" />
                 </Button>
               ) : !revised ? (
                 <Button

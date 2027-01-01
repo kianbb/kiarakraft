@@ -61,7 +61,6 @@ function ReturnRequest({
 }) {
   const router = useRouter();
   const t = useTranslations('returns');
-  const isRTL = locale === 'fa';
 
   const [order, setOrder] = useState<Order | null>(null);
   const [selectedItem, setSelectedItem] = useState<string>('');
@@ -183,7 +182,7 @@ function ReturnRequest({
               }
               variant="outline"
             >
-              <ArrowLeft className={`h-4 w-4 ${isRTL ? 'ml-2' : 'mr-2'}`} />
+              <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
               {t('backToOrder')}
             </Button>
           </div>
@@ -199,7 +198,7 @@ function ReturnRequest({
         variant="ghost"
         className="mb-6"
       >
-        <ArrowLeft className={`h-4 w-4 ${isRTL ? 'ml-2' : 'mr-2'}`} />
+        <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
         {t('backToOrder')}
       </Button>
 
