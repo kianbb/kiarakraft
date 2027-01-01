@@ -308,7 +308,9 @@ export function ListingDraft({
             key === 'category' && !categories.some(c => c.slug === suggested)
               ? undefined
               : suggested;
-          if (!suggestion && !prior) return null;
+          // Nothing to decide when the form already says the same.
+          if (!prior && (!suggestion || suggestion === values[key]))
+            return null;
           const same = prior?.draftId === review.draftId;
           const redo = prior && !prior.applied && (same || !suggestion);
           const preview = redo ? prior.value : (suggestion ?? prior?.value);

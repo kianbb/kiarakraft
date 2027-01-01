@@ -8,7 +8,7 @@ const suggestion = {
     title: 'کاسه آبی',
     description: 'کاسه سفالی آبی با لعاب روشن و لبه‌ای باریک.',
     material: 'سفال',
-    category: 'ceramics',
+    category: 'woodwork',
     tags: 'سفال، کاسه',
   },
   photoTips: ['از لبهٔ کاسه هم عکس بگیرید.'],
@@ -97,9 +97,14 @@ for (const locale of locales) {
       await expect(tags).toHaveValue('');
       await action(t.use, seller.category).press('Enter');
       await expect(
-        main.getByRole('radio', { name: categories.ceramics })
+        main.getByRole('radio', { name: categories.woodwork })
       ).toBeChecked();
       await action(t.undo, seller.category).press('Enter');
+      // The same words in the form and the suggestion leave nothing to decide.
+      await expect(action(t.use, productFacts.material)).toHaveCount(1);
+      await material.fill(suggestion.fields.material);
+      await expect(action(t.use, productFacts.material)).toHaveCount(0);
+      await material.fill('گِل');
       await action(t.use, seller.productDescription).press('Enter');
       const chosen = suggestion.fields.description + ' قطر ۲۰ سانتی‌متر.';
       await description.fill(chosen);
