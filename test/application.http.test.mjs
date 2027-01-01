@@ -54,7 +54,19 @@ function assertReceiptMarkup(response, locale, receiptTitle) {
   assert.match(response.headers.get('content-type'), /text\/html/);
   assert.match(response.text, new RegExp(`<html[^>]*lang="${locale}"`));
   // The serialized translation dictionary can contain text never rendered.
-  const markup = sanitizeHtml(response.text, {
+  // Drop hidden elements first: the second pass keeps text but not its wrapper.
+  const visible = sanitizeHtml(response.text, {
+    allowedTags: false,
+    allowedAttributes: false,
+    allowVulnerableTags: true,
+    // Otherwise a bare `hidden` is dropped before the filter sees it.
+    nonBooleanAttributes: [],
+    // React streams content in <div hidden id="S:0"> and then reveals it.
+    exclusiveFilter: ({ attribs }) =>
+      ('hidden' in attribs && !/^S:/.test(attribs.id)) ||
+      attribs['aria-hidden'] === 'true',
+  });
+  const markup = sanitizeHtml(visible, {
     allowedTags: ['h1', 'a'],
     allowedAttributes: { a: ['href'] },
   });
