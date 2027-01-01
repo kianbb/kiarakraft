@@ -219,6 +219,32 @@ async function checkStats(tx: Prisma.TransactionClient) {
     else assert.equal(o.address?.fullName, address.fullName);
   }
 
+  // A return is recorded on the shipment, not on the order.
+  const ship = (orderId: string, data: object) =>
+    tx.orderShipping.create({
+      data: { orderId, method: 'STANDARD', priceToman: 0, ...data },
+    });
+  const back = await order('DELIVERED', 'PAID');
+  await ship(back.id, { status: 'RETURNED' });
+  const find = async (id: string, status = '') =>
+    (await orders(id, 1, status)).orders[0];
+  assert.equal((await find(back.id, 'RETURNED')).status, 'RETURNED');
+  assert.equal(await find(back.id, 'DELIVERED'), undefined);
+  assert.equal(
+    (await readDashboard(tx, seller.id)).orders.find(o => o.id === back.id)
+      ?.shipping?.status,
+    'RETURNED'
+  );
+
+  // Never offer a change that the status route must refuse.
+  const legacy = await order('PAID', 'PAID');
+  await ship(legacy.id, { history: { events: 'legacy value' } });
+  assert.equal((await find(legacy.id)).action, undefined);
+  const pickup = await order('PAID', 'PAID');
+  await ship(pickup.id, { method: 'PICKUP' });
+  assert.equal((await find(pickup.id, 'PAID')).action, 'mark_shipped');
+  assert.equal((await find(pickup.id)).method, 'PICKUP');
+
   // Older than the first fifty, with ties in createdAt across all pages.
   const range = Array.from({ length: 53 }, (_, i) => ({
     id: `${seller.id}-page-${String(i).padStart(2, '0')}`,

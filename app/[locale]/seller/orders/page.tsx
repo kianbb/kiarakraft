@@ -1,5 +1,8 @@
 import { useLocale, useTranslations } from 'next-intl';
-import { Thumbnail } from '@/components/checkout/PurchaseSummary';
+import {
+  shippingLabels,
+  Thumbnail,
+} from '@/components/checkout/PurchaseSummary';
 import {
   OrderCode,
   OrderDate,
@@ -27,7 +30,9 @@ function OrderCard({ order }: { order: Order }) {
   const t = useTranslations('orders');
   const seller = useTranslations('seller');
   const number = new Intl.NumberFormat(locale);
-  const { address } = order;
+  const checkout = useTranslations('checkout');
+  const { address, method } = order;
+  const pickup = method === 'PICKUP';
   return (
     <article className="space-y-4 rounded-panel border bg-card p-4 sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-2">
@@ -82,10 +87,18 @@ function OrderCard({ order }: { order: Order }) {
             <dt>{seller('ownSubtotal')}</dt>
             <dd className="font-bold">{formatPrice(order.subtotal, locale)}</dd>
           </dl>
+          {method && (
+            <dl className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+              <dt>{seller('deliveryMethod')}</dt>
+              <dd className="font-bold">{checkout(shippingLabels[method])}</dd>
+            </dl>
+          )}
         </div>
         {address && (
           <div className="min-w-0 grow basis-64 space-y-1 rounded-panel bg-muted p-4">
-            <h3 className="font-semibold">{t('deliveryAddress')}</h3>
+            <h3 className="font-semibold">
+              {t(pickup ? 'buyer' : 'deliveryAddress')}
+            </h3>
             <p>
               <Text value={address.fullName} />
             </p>
@@ -94,24 +107,29 @@ function OrderCard({ order }: { order: Order }) {
                 {displayDigits(latinDigits(address.phone), locale)}
               </bdi>
             </p>
-            <p>
-              <Text value={address.line1} />
-            </p>
-            {address.line2 && (
-              <p>
-                <Text value={address.line2} />
-              </p>
-            )}
-            <p>
-              <Text value={address.city} /> · <Text value={address.province} />
-            </p>
-            {address.postal && (
-              <p>
-                {t('postalCode')}{' '}
-                <bdi dir="ltr">
-                  {displayDigits(latinDigits(address.postal), locale)}
-                </bdi>
-              </p>
+            {!pickup && (
+              <>
+                <p>
+                  <Text value={address.line1} />
+                </p>
+                {address.line2 && (
+                  <p>
+                    <Text value={address.line2} />
+                  </p>
+                )}
+                <p>
+                  <Text value={address.city} /> ·{' '}
+                  <Text value={address.province} />
+                </p>
+                {address.postal && (
+                  <p>
+                    {t('postalCode')}{' '}
+                    <bdi dir="ltr">
+                      {displayDigits(latinDigits(address.postal), locale)}
+                    </bdi>
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
@@ -119,7 +137,7 @@ function OrderCard({ order }: { order: Order }) {
       {order.mixed ? (
         <p className="text-muted-foreground">{seller('supportDelivery')}</p>
       ) : order.action ? (
-        <ActionButton action={order.action} id={order.id} />
+        <ActionButton action={order.action} id={order.id} pickup={pickup} />
       ) : (
         (order.status === 'PAID' || order.status === 'SHIPPED') && (
           <p className="text-warning">{seller('supportReview')}</p>
@@ -134,11 +152,18 @@ export default async function SellerOrdersPage({
   searchParams,
 }: SellerPageProps) {
   const query = listQuery(await searchParams, orderFilters);
-  const { data } = await readSellerPage(params, '/orders', (tx, id, locale) =>
-    readOrders(tx, id, query, locale)
+  const { userId, data } = await readSellerPage(
+    params,
+    '/orders',
+    (tx, id, locale) => readOrders(tx, id, query, locale)
   );
   return (
-    <SellerList section="orders" query={query} result={data?.result ?? null}>
+    <SellerList
+      userId={userId}
+      section="orders"
+      query={query}
+      result={data?.result ?? null}
+    >
       {data && data.result.orders.length > 0 && (
         <ul role="list" className="space-y-5">
           {data.result.orders.map(order => (

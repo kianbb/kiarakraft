@@ -144,5 +144,34 @@ for (const locale of locales) {
       'mark_delivered',
     ]);
     await expect(single.getByRole('button')).toHaveCount(0);
+
+    // A lost connection looks like a sign-out to next-auth. Keep the page.
+    const wake = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange'))
+      );
+    const shopLink = page.locator(
+      `[data-site-navbar] a[href="/${locale}/seller"]`
+    );
+    await page.context().setOffline(true);
+    await wake();
+    // The header believes it; the page stays.
+    await expect(shopLink).toHaveCount(0);
+    await expect(single).toBeVisible();
+    await page.context().setOffline(false);
+    await expect(shopLink).not.toHaveCount(0);
+    await expect(single).toBeVisible();
+
+    // Signing out elsewhere must take the buyers' addresses off this screen.
+    await page.context().clearCookies();
+    // next-auth tells the other tabs in this way.
+    await page.evaluate(() =>
+      new BroadcastChannel('next-auth').postMessage({
+        event: 'session',
+        data: { trigger: 'signout' },
+      })
+    );
+    await expect(page).toHaveURL(new RegExp(`/${locale}/auth/login`));
+    await expect(page.getByText(scenario.search)).toHaveCount(0);
   });
 }

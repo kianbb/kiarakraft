@@ -7,6 +7,8 @@ import { loadRoute } from './helpers/load-route';
 import { jsx } from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as intl from 'next-intl';
+import { SessionProvider } from 'next-auth/react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { SellerList } from '../app/[locale]/seller/list';
 import en from '../locales/en.json';
 import fa from '../locales/fa.json';
@@ -311,19 +313,33 @@ async function sellerPageChecks() {
         async () => ({ current: 1, last: 1 })
       );
       assert.equal(data, null);
-      const html = renderToStaticMarkup(
-        jsx(intl.NextIntlClientProvider, {
-          locale,
-          messages,
-          timeZone: 'Asia/Tehran',
-          children: jsx(SellerList, {
-            section,
-            query: { page: 1, status: '', q: '' },
-            result: data,
-            children: null,
-          }),
-        })
-      );
+      const render = (signedInAs: string) =>
+        renderToStaticMarkup(
+          jsx(SessionProvider, {
+            session: {
+              user: { id: signedInAs, role: 'SELLER' },
+              expires: '2100-01-01',
+            },
+            children: jsx(AppRouterContext.Provider, {
+              value: {},
+              children: jsx(intl.NextIntlClientProvider, {
+                locale,
+                messages,
+                timeZone: 'Asia/Tehran',
+                children: jsx(SellerList, {
+                  userId: 'seller',
+                  section,
+                  query: { page: 1, status: '', q: '' },
+                  result: data,
+                  children: null,
+                }),
+              }),
+            }),
+          })
+        );
+      // Another account in the same browser must not see this page.
+      assert.equal(render('someone-else'), '');
+      const html = render('seller');
       assert.ok(html.includes('role="alert"'));
       assert.ok(html.includes(messages.seller.loadFailed));
       assert.ok(html.includes(messages.cart.retry));

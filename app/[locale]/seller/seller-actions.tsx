@@ -37,7 +37,7 @@ export function LoadError() {
 }
 
 type Target =
-  | { action: SellerAction; id: string }
+  | { action: SellerAction; id: string; pickup: boolean }
   | { action: 'delete'; id: string; title: string };
 const OpenDialog = createContext<
   (target: Target, button: HTMLButtonElement) => void
@@ -201,7 +201,9 @@ export function SellerActions({ children }: { children: ReactNode }) {
                   target.action === 'delete'
                     ? 'confirmDeleteProduct'
                     : target.action === 'mark_shipped'
-                      ? 'confirmShipped'
+                      ? target.pickup
+                        ? 'confirmPickup'
+                        : 'confirmShipped'
                       : 'confirmDelivered'
                 )}
               </DialogDescription>

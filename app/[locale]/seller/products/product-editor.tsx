@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import { ArrowLeft } from 'lucide-react';
+import { SameUser } from '@/components/SameUser';
 import { purchasePage } from '@/components/checkout/PurchaseSummary';
 import { listingTags } from '@/lib/product-input';
 import { displayDigits } from '@/lib/digits';
@@ -18,7 +19,7 @@ export async function ProductEditor({
   const path = id
     ? '/products/' + encodeURIComponent(id) + '/edit'
     : '/products/new';
-  const { locale, home, data } = await readSellerPage(
+  const { locale, home, userId, data } = await readSellerPage(
     params,
     path,
     async (tx, sellerId) => {
@@ -56,47 +57,49 @@ export async function ProductEditor({
     displayDigits(value?.toString() ?? '', locale);
 
   return (
-    <div className={purchasePage}>
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header className="space-y-3">
-          <a className={textLink} href={home + '/products'}>
-            <ArrowLeft
-              aria-hidden="true"
-              className="size-5 shrink-0 rtl:rotate-180"
+    <SameUser userId={userId}>
+      <div className={purchasePage}>
+        <div className="mx-auto max-w-3xl space-y-6">
+          <header className="space-y-3">
+            <a className={textLink} href={home + '/products'}>
+              <ArrowLeft
+                aria-hidden="true"
+                className="size-5 shrink-0 rtl:rotate-180"
+              />
+              {t('backToProducts')}
+            </a>
+            <h1 className="text-section font-extrabold">
+              {t(id ? 'editProduct' : 'addProduct')}
+            </h1>
+          </header>
+          {!data ? (
+            <LoadError />
+          ) : !data.result ? (
+            <p>{t('productMissing')}</p>
+          ) : (
+            <ProductForm
+              key={id ?? 'new'}
+              id={id}
+              approved={product?.eligibilityStatus === 'APPROVED'}
+              categories={data.result.categories.map(({ slug, name }) => ({
+                slug,
+                label: category.has(slug) ? category(slug) : name,
+              }))}
+              images={product?.images ?? []}
+              initial={{
+                title: product?.title ?? '',
+                description: product?.description ?? '',
+                category: product?.category?.slug ?? '',
+                price: number(product?.priceToman),
+                stock: number(product?.stock),
+                tags: listingTags(product?.tags ?? null, locale).join(
+                  locale === 'fa' ? '، ' : ', '
+                ),
+              }}
             />
-            {t('backToProducts')}
-          </a>
-          <h1 className="text-section font-extrabold">
-            {t(id ? 'editProduct' : 'addProduct')}
-          </h1>
-        </header>
-        {!data ? (
-          <LoadError />
-        ) : !data.result ? (
-          <p>{t('productMissing')}</p>
-        ) : (
-          <ProductForm
-            key={id ?? 'new'}
-            id={id}
-            approved={product?.eligibilityStatus === 'APPROVED'}
-            categories={data.result.categories.map(({ slug, name }) => ({
-              slug,
-              label: category.has(slug) ? category(slug) : name,
-            }))}
-            images={product?.images ?? []}
-            initial={{
-              title: product?.title ?? '',
-              description: product?.description ?? '',
-              category: product?.category?.slug ?? '',
-              price: number(product?.priceToman),
-              stock: number(product?.stock),
-              tags: listingTags(product?.tags ?? null, locale).join(
-                locale === 'fa' ? '، ' : ', '
-              ),
-            }}
-          />
-        )}
+          )}
+        </div>
       </div>
-    </div>
+    </SameUser>
   );
 }

@@ -929,9 +929,6 @@ export async function createListing(
   const view = listing.getByRole('link', { name: t.seller.view, exact: true });
   await expect(listing).toBeVisible();
   await expect(view).toHaveCount(0);
-  const { slug } = await response.json();
-  expect(slug).toContain(scenario.search);
-  await scenario.waitForReview(slug);
   const editLink = listing.getByRole('link', {
     name: t.seller.edit,
     exact: true,
@@ -942,5 +939,11 @@ export async function createListing(
   )?.[1];
   if (!editPath || !productId)
     throw new Error('The seller listing did not link to its editor.');
+  // The form navigates without reading its response, so ask the API instead.
+  const saved = await page.request.get(`/api/seller/products/${productId}/get`);
+  expect(saved.ok()).toBe(true);
+  const { slug } = await saved.json();
+  expect(slug).toContain(scenario.search);
+  await scenario.waitForReview(slug);
   return { slug, editPath, productId };
 }

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { displayDigits, latinDigits } from './digits';
+import { readableHistory } from './fulfillment';
 import { recordedTitle } from './listing-title';
 import { sellerOrderSelect, toSellerOrder } from './order-read';
 import {
@@ -113,6 +114,14 @@ export async function readProducts(
   return { products, current, last };
 }
 
+// Support records a return on the shipment and leaves the order state alone.
+export function shownStatus(order: {
+  status: string;
+  shipping: { status: string } | null;
+}) {
+  return order.shipping?.status === 'RETURNED' ? 'RETURNED' : order.status;
+}
+
 type Line = { quantity: number; unitPriceToman: number };
 function subtotal(items: Line[]) {
   return items.reduce(
@@ -128,12 +137,16 @@ export async function readOrders(
   locale: string
 ) {
   const own = { product: { sellerId } };
+  const returned = { shipping: { is: { status: 'RETURNED' } } };
   const where: Prisma.OrderWhereInput = {
     items: { some: own },
-    ...(status && {
-      status:
-        status === 'CANCELED' ? { in: ['CANCELED', 'CANCELLED'] } : status,
-    }),
+    ...(status === 'RETURNED'
+      ? { AND: { OR: [{ status }, returned] } }
+      : status && {
+          status:
+            status === 'CANCELED' ? { in: ['CANCELED', 'CANCELLED'] } : status,
+          NOT: returned,
+        }),
     ...(q && {
       OR: searchTerms(q).flatMap(term => [
         { id: term },
@@ -163,7 +176,7 @@ export async function readOrders(
     select: {
       ...sellerOrderSelect,
       _count: { select: { items: true } },
-      shipping: { select: { status: true } },
+      shipping: { select: { status: true, method: true, history: true } },
       items: {
         where: own,
         orderBy: { id: 'asc' },
@@ -180,15 +193,19 @@ export async function readOrders(
     // Compare the full count to the scoped rows without loading another maker’s items.
     const mixed = row._count.items !== row.items.length;
     const actions: SellerAction[] = ['mark_shipped', 'mark_delivered'];
-    const shipping = row.shipping?.status;
+    const { shipping } = row;
     const action =
-      !shipping || shipping === 'PROCESSING' || shipping === 'SHIPPED'
+      !shipping ||
+      (['PROCESSING', 'SHIPPED'].includes(shipping.status) &&
+        readableHistory(shipping.history ?? {}))
         ? actions.find(action =>
             nextStatusForSeller(row.status as OrderStatus, action, !mixed)
           )
         : undefined;
     return {
       ...toSellerOrder(row),
+      status: shownStatus(row),
+      method: shipping?.method,
       mixed,
       action,
       subtotal: subtotal(row.items),
@@ -251,6 +268,7 @@ export async function readDashboard(tx: Database, sellerId: string) {
       id: true,
       createdAt: true,
       status: true,
+      shipping: { select: { status: true } },
       items: { where: own, select: { quantity: true, unitPriceToman: true } },
     },
   });
