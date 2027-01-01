@@ -73,6 +73,13 @@ for (const locale of locales) {
       'content',
       /\/categories\/woodwork\.webp$/
     );
+    const metadata = await page
+      .locator('title, meta, link[rel="canonical"]')
+      .evaluateAll(tags => tags.map(tag => tag.outerHTML).join(''));
+    for (const value of shop.privateValues) {
+      expect(metadata).not.toContain(value);
+      await expect(main).not.toContainText(value);
+    }
     await expect(cards).toHaveCount(20);
     expect(await productLinks()).toEqual(productPaths.slice(0, 20));
     const cover = cards

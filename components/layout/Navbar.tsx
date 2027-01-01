@@ -111,6 +111,7 @@ export default function Navbar() {
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations('navigation');
+  const seller = useTranslations('seller');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -366,7 +367,7 @@ export default function Navbar() {
                   onClick={closeUserMenu}
                 >
                   <Settings className="size-4" aria-hidden="true" />
-                  {t('profile')}
+                  {isSeller ? seller('shopDetails') : t('profile')}
                 </Link>
                 <button
                   type="button"

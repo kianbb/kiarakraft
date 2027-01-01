@@ -138,7 +138,7 @@ export default async function SellerDashboard({
             {t('manageProducts')}
           </Link>
           <Link className={textLink} href={`${home}/profile`}>
-            {t('manageProfile')}
+            {t('shopDetails')}
           </Link>
         </nav>
         <div className="grid gap-8 lg:grid-cols-2">

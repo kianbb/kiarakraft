@@ -1,6 +1,7 @@
 import { checkLayout } from './layout.mjs';
 import {
   expect,
+  imageUrl,
   locales,
   messages,
   openPage,
@@ -10,6 +11,102 @@ import {
 
 for (const locale of locales) {
   const { seller: t, orders } = messages[locale];
+
+  test(`${locale} shop details, address conflict and photo retry`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    const main = page.getByRole('main');
+    await signIn(page, locale, 'seller', `/${locale}/seller/onboarding`);
+    await expect(
+      main.getByRole('link', { name: t.updateProfile })
+    ).toBeVisible();
+    await checkLayout(page, isMobile);
+    await openPage(page, locale, '/seller/settings');
+    await expect(page).toHaveURL(`/${locale}/seller/profile`);
+    await expect(
+      main.getByRole('heading', { name: t.shopDetails, exact: true })
+    ).toBeVisible();
+    await expect(main.getByLabel(t.email, { exact: true })).toHaveAttribute(
+      'readonly',
+      ''
+    );
+    const path = `/${locale}/shop/synthetic-studio`;
+    await expect(main.locator(`a[href="${path}"]`)).toHaveText(
+      new URL(path, page.url()).href
+    );
+    await checkLayout(page, isMobile);
+
+    const bio = main.getByLabel(t.bio, { exact: true });
+    await bio.fill('New handmade work');
+    const save = main.getByRole('button', { name: t.updateProfile });
+    const requests: unknown[] = [];
+    await page.route('**/api/seller/profile', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { error: 'HANDLE_TAKEN' } });
+    });
+    await main.getByRole('button', { name: t.changeHandle }).click();
+    await expect(main.getByText(t.handleWarning)).toBeVisible();
+    const handle = main.getByLabel(t.newHandle);
+    await handle.fill('bad handle');
+    await save.click();
+    await expect(handle).toBeFocused();
+    expect(requests).toHaveLength(0);
+    await handle.fill('taken');
+    await save.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await expect(main.getByText(t.handleTaken)).toBeVisible();
+    await expect(handle).toBeFocused();
+    await expect(bio).toHaveValue('New handmade work');
+    expect(requests).toEqual([
+      {
+        expectedUserId: 'kk_local_seller',
+        bio: 'New handmade work',
+        handle: 'taken',
+      },
+    ]);
+    await main.getByRole('button', { name: t.cancelHandle }).click();
+
+    let uploads = 0;
+    const replacement = '/categories/woodwork.webp';
+    await page.route('**/api/upload/image', route => {
+      uploads++;
+      if (uploads === 2)
+        return route.fulfill({
+          status: 500,
+          json: { error: 'Provider error' },
+        });
+      return route.fulfill({
+        json: { success: true, url: uploads === 1 ? imageUrl : replacement },
+      });
+    });
+    const group = main.getByRole('group', { name: t.profileImage });
+    const picture = group.getByRole('img');
+    const select = async (name: string) => {
+      const chooser = page.waitForEvent('filechooser');
+      await group.getByRole('button', { name }).click();
+      await (await chooser).setFiles('e2e/fixtures/synthetic-bowl.png');
+    };
+    await select(t.choosePhoto);
+    await expect(picture).toHaveAttribute('src', imageUrl);
+    await select(t.replacePhoto);
+    await expect(group.getByRole('alert')).toHaveText(t.uploadFailed);
+    await expect(picture).toHaveAttribute('src', imageUrl);
+    await expect(save).toBeDisabled();
+    await checkLayout(page, isMobile);
+    await group
+      .getByRole('button', { name: messages[locale].cart.retry })
+      .click();
+    await expect(picture).toHaveAttribute('src', replacement);
+    await expect(save).toBeEnabled();
+    await group.getByRole('button', { name: t.removePhoto }).click();
+    await expect(picture).toHaveCount(0);
+    await expect(bio).toHaveValue('New handmade work');
+    expect(uploads).toBe(3);
+  });
 
   test(`${locale} seller reviews own items and confirms each change once`, async ({
     scenario,

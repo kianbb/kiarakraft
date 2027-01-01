@@ -5,55 +5,37 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, sellerRateLimit } from '@/lib/rateLimit';
 import { revalidateSeller, revalidateProductsForSeller } from '@/lib/cache';
-import { z } from 'zod';
-import * as Sentry from '@sentry/nextjs';
 import { withCSRF } from '@/lib/csrf';
 import { sellerSelfProfileSelect } from '@/lib/seller-profile-read';
+import { shopChanges } from '@/lib/shop-details';
+import { productPhotoOwnerPrefix } from '@/lib/product-image-id';
+import { ownsShopPicture } from '@/lib/shop-picture';
 
 const profileUserSelect = {
   id: true,
   email: true,
   name: true,
   createdAt: true,
+  sellerProfile: { select: sellerSelfProfileSelect },
 } as const;
+
+const privateResponse = { headers: { 'Cache-Control': 'private, no-store' } };
 
 export const GET = withRateLimit(sellerRateLimit, async function GET() {
   try {
     const session = await auth();
-    if (session?.user?.role === 'SELLER') scheduleDueJobs();
-
-    if (!session?.user?.email || session.user.role !== 'SELLER') {
+    if (!session?.user?.id || session.user.role !== 'SELLER')
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    Sentry.setUser({ email: session.user.email });
-
+    scheduleDueJobs();
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-      select: {
-        ...profileUserSelect,
-        sellerProfile: { select: sellerSelfProfileSelect },
-      },
+      where: { id: session.user.id, role: 'SELLER' },
+      select: profileUserSelect,
     });
-
-    if (!user) {
+    if (!user)
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-
-    // Return user data with properly nested sellerProfile
-    const profileData = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      createdAt: user.createdAt,
-      sellerProfile: user.sellerProfile,
-    };
-
-    return NextResponse.json(profileData, {
-      headers: { 'Cache-Control': 'private, no-store' },
-    });
-  } catch (error) {
-    console.error('Error fetching seller profile:', error);
-    Sentry.captureException(error);
+    return NextResponse.json(user, privateResponse);
+  } catch {
+    console.error('Error fetching seller profile');
     return NextResponse.json(
       { error: 'Failed to fetch profile' },
       { status: 500 }
@@ -66,135 +48,76 @@ export const PUT = withRateLimit(
   withCSRF(async function PUT(request: NextRequest) {
     try {
       const session = await auth();
-      if (session?.user?.role === 'SELLER') scheduleDueJobs();
-
-      if (!session?.user?.email || session.user.role !== 'SELLER') {
+      if (!session?.user?.id)
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-      }
-      Sentry.setUser({ email: session.user.email });
-
-      const user = await prisma.user.findUnique({
-        where: { email: session.user.email },
-        select: profileUserSelect,
-      });
-
-      if (!user) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 });
-      }
+      if (session.user.role !== 'SELLER')
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
       const json = await readJsonObject(request);
       if (!json.ok) return json.response;
-      const body = json.data;
+      const id = session.user.id;
+      if (json.data.expectedUserId !== id)
+        return NextResponse.json({ error: 'Account changed' }, { status: 403 });
 
-      // V3-S1: Server-side validation (handle required pattern if provided)
-      const schema = z.object({
-        name: z.string().trim().min(1).max(100).optional(),
-        handle: z
-          .string()
-          .min(3)
-          .max(30)
-          .regex(/^[a-z0-9-]{3,30}$/)
-          .optional(),
-        shopName: z.string().optional(),
-        displayName: z.string().optional(),
-        bio: z.string().max(500).optional().nullable(),
-        avatarUrl: z.string().url().optional().nullable(),
-        bannerUrl: z.string().url().optional().nullable(),
-        phone: z.string().optional().nullable(),
-        address: z.string().optional().nullable(),
-        website: z.string().url().optional().nullable(),
+      const changes = shopChanges.safeParse(json.data);
+      if (!changes.success)
+        return NextResponse.json(
+          { fields: changes.error.issues.map(issue => issue.path[0]) },
+          { status: 400 }
+        );
+      const { name, ...profile } = changes.data;
+      const where = { id, role: 'SELLER' };
+      const user = await prisma.user.findUnique({
+        where,
+        select: profileUserSelect,
       });
+      if (!user?.sellerProfile)
+        return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
 
-      let data: z.infer<typeof schema>;
+      for (const field of ['avatarUrl', 'bannerUrl'] as const) {
+        const value = profile[field];
+        if (value === user.sellerProfile[field]) delete profile[field];
+        else if (
+          value != null &&
+          !ownsShopPicture(
+            value,
+            productPhotoOwnerPrefix(id),
+            process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+          )
+        )
+          return NextResponse.json({ fields: [field] }, { status: 400 });
+      }
+
+      const editingShop = Object.keys(profile).length > 0;
+      if (!editingShop && name === undefined)
+        return NextResponse.json(user, privateResponse);
+
+      // One atomic write, with the unique handle constraint deciding concurrent claims.
+      const updated = await prisma.user.update({
+        where,
+        data: {
+          name,
+          sellerProfile: editingShop ? { update: profile } : undefined,
+        },
+        select: profileUserSelect,
+      });
+      scheduleDueJobs();
       try {
-        data = schema.parse(body);
-      } catch (e) {
-        if (e instanceof z.ZodError) {
-          return NextResponse.json(
-            { error: 'Validation failed', issues: e.issues },
-            { status: 400 }
-          );
-        }
-        throw e;
+        await revalidateSeller(user.sellerProfile.id);
+        await revalidateProductsForSeller(user.sellerProfile.id);
+      } catch {
+        console.warn('Cache revalidation (seller) failed');
       }
-
-      // Normalize handle to lowercase if present
-      if (data.handle) data.handle = data.handle.toLowerCase();
-
-      // V3-S1: Validate handle uniqueness if provided
-      if (data.handle) {
-        const existingHandle = await prisma.sellerProfile.findUnique({
-          where: { handle: data.handle },
-          select: { userId: true },
-        });
-
-        if (existingHandle && existingHandle.userId !== user.id) {
-          return NextResponse.json(
-            { error: 'Handle already taken. Please choose a different one.' },
-            { status: 409 }
-          );
-        }
-      }
-
-      const fallbackHandle = `shop-${user.id.slice(0, 8)}`;
-      const contact = {
-        bio: data.bio,
-        avatarUrl: data.avatarUrl,
-        bannerUrl: data.bannerUrl,
-        phone: data.phone,
-        address: data.address,
-        website: data.website,
-      };
-      const updatedProfile = await prisma.$transaction(async tx => {
-        if (data.name !== undefined) {
-          await tx.user.update({
-            where: { id: user.id },
-            select: { id: true },
-            data: { name: data.name },
-          });
-        }
-        return tx.sellerProfile.upsert({
-          where: { userId: user.id },
-          select: sellerSelfProfileSelect,
-          create: {
-            userId: user.id,
-            handle: data.handle || fallbackHandle,
-            shopName: data.shopName || 'My Shop',
-            displayName: data.displayName || data.shopName || 'Seller',
-            ...contact,
-          },
-          update: {
-            handle: data.handle,
-            shopName: data.shopName || undefined,
-            displayName: data.displayName || undefined,
-            ...contact,
-          },
-        });
-      });
-
-      // Revalidate caches related to this seller (storefront + their products)
-      try {
-        await revalidateSeller(updatedProfile.id);
-        await revalidateProductsForSeller(updatedProfile.id);
-      } catch (e) {
-        console.warn('Cache revalidation (seller) failed:', e);
-      }
-
-      // Return data with properly nested sellerProfile
-      const profileData = {
-        id: user.id,
-        email: user.email,
-        name: data.name ?? user.name,
-        createdAt: user.createdAt,
-        sellerProfile: updatedProfile,
-      };
-
-      return NextResponse.json(profileData, {
-        headers: { 'Cache-Control': 'private, no-store' },
-      });
+      return NextResponse.json(updated, privateResponse);
     } catch (error) {
-      console.error('Error updating seller profile:', error);
-      Sentry.captureException(error);
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      )
+        return NextResponse.json({ error: 'HANDLE_TAKEN' }, { status: 409 });
+      console.error('Error updating seller profile');
       return NextResponse.json(
         { error: 'Failed to update profile' },
         { status: 500 }
