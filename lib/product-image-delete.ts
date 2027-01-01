@@ -4,12 +4,17 @@ import {
   extractPublicIdFromUrl,
 } from './cloudinary';
 import { withImageRevision } from './jobs/product-enqueue';
+import { log } from './log';
+import {
+  PRODUCT_PHOTO_PREFIX,
+  productPhotoOwnerPrefix,
+} from './product-image-id';
 
 export async function removeListingImage(
   db: Pick<PrismaClient, '$transaction' | '$queryRaw'>,
   productId: string,
-  sellerId: string,
-  imageId: string
+  imageId: string,
+  { sellerId, userId }: { sellerId: string; userId: string }
 ) {
   const { url } = await withImageRevision(db, productId, sellerId, tx =>
     tx.listingImage.delete({
@@ -23,6 +28,11 @@ export async function removeListingImage(
     // this cover hold a product lock, so they finish before the removal.
     // One statement also sees a consistent view of cart-to-order moves.
     const publicId = extractPublicIdFromUrl(url);
+    if (!publicId) return false;
+    // A listing URL can point to another account's photo.
+    const hasPairedId = publicId.startsWith(PRODUCT_PHOTO_PREFIX);
+    if (hasPairedId && !publicId.startsWith(productPhotoOwnerPrefix(userId)))
+      return false;
     const candidates = await db.$queryRaw<{ url: string }[]>`
       SELECT DISTINCT url FROM (
         SELECT "snapshotImageUrl" AS url FROM "WishlistItem"
@@ -38,11 +48,19 @@ export async function removeListingImage(
     const referenced = candidates.some(
       candidate =>
         candidate.url === url ||
-        (publicId && extractPublicIdFromUrl(candidate.url) === publicId)
+        extractPublicIdFromUrl(candidate.url) === publicId
     );
-    return !referenced && (await deleteImageFromCloudinary(url));
+    if (referenced) return false;
+    if (await deleteImageFromCloudinary(publicId)) {
+      if (
+        !hasPairedId ||
+        (await deleteImageFromCloudinary(publicId, 'authenticated'))
+      )
+        return true;
+    }
   } catch {
-    console.warn('Could not check or clean up a removed gallery asset');
-    return false;
+    // The listing change already committed.
   }
+  log.warn('product_image_delete_cleanup_failed');
+  return false;
 }
