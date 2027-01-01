@@ -66,3 +66,7 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 ## Forms (from the seller pages walk-through)
 
 - The arrow in every native dropdown touches the edge of the field. Style all of them together (language, sort, status, registration).
+
+## Not-found pages
+
+- The product not-found page is old: hidden test markers, plain look, and the locale is read from a header. Rebuild it like the shop one.

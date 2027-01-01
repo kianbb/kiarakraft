@@ -479,7 +479,7 @@ for (const locale of locales) {
         );
         await shopLink.click();
         await expect(
-          buyer.getByRole('heading', { name: shop.displayName, exact: true })
+          buyer.getByRole('heading', { name: shop.shopName, exact: true })
         ).toBeVisible();
         await expect(
           buyer.getByText(shop.fullName, { exact: true })

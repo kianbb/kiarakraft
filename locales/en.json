@@ -669,14 +669,22 @@
     "pendingDescription": "We’re checking this product before publication. The status updates automatically."
   },
   "shop": {
-    "verified": "Verified",
-    "seller": "Seller",
-    "memberSince": "Member since",
-    "products": "Products",
-    "productsFrom": "Products from",
-    "productsFound": "products found",
-    "noProducts": "No products available",
-    "checkBackLater": "Check back later for new products"
+    "verified": "Verified maker",
+    "website": "Shop website",
+    "productCount": "{count, plural, one {# product} other {# products}}",
+    "since": "On Kiara Kraft since <date>{month}</date>",
+    "products": "Shop products",
+    "empty": "No products are available in this shop right now.",
+    "browse": "Browse all products",
+    "metadata": {
+      "title": "{name} Shop",
+      "description": "Discover handmade products from {name} on Kiara Kraft."
+    },
+    "notFound": {
+      "title": "Shop not found",
+      "description": "This shop may have moved or closed.",
+      "home": "Back to home"
+    }
   },
   "categories": {
     "ceramics": "Ceramics",

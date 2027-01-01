@@ -48,6 +48,13 @@ type Scenario = {
   addEarlierReviews: () => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
+  addShop: (populated: boolean) => Promise<{
+    handle: string;
+    name: string;
+    bio: string;
+    privateValues: string[];
+    slugs: string[];
+  }>;
   changeBowlPrice: (price: number) => Promise<void>;
   bowlOrderTotals: () => Promise<number[]>;
   readSellerShop: () => Promise<{ handle: string; displayName: string }>;
@@ -127,6 +134,105 @@ export const test = base.extend<{ scenario: Scenario }>({
           search,
           sellerEmail,
           resetCartRateLimits,
+          addShop: async populated => {
+            const handle = `synthetic-${'studio'.repeat(12)}-${search}`;
+            const name = `Synthetic studio ${'wheel'.repeat(22)}`;
+            const bio = `این داستان کارگاه من است.\n${'سفال'.repeat(130)}\nاز همراهی شما سپاسگزارم.`;
+            const accountId = `${search}-maker-account`;
+            const phone = '+1-202-555-0174';
+            const address = `${search}-private-address`;
+            const notes = `${search}-verification-notes`;
+            const nationalIdHash = `${search}-national-id`;
+            const shopId = `${search}-shop`;
+            const first = `${handle}-21`;
+            await db.query('BEGIN');
+            try {
+              await db.query(
+                `INSERT INTO "User" (id, email, password, role, "updatedAt")
+                 VALUES ($1, $2, 'unused', 'SELLER', now())`,
+                [accountId, sellerEmail]
+              );
+              await db.query(
+                `INSERT INTO "SellerProfile" (id, "userId", handle, "shopName", "displayName", bio,
+                   phone, address, "verificationNotes", "nationalIdHash", city, province, website,
+                   "bannerUrl", "avatarUrl", verified, "createdAt", "updatedAt")
+                 VALUES ($1, $2, $3, $4, 'Synthetic maker', $5, $6, $7, $8, $9, 'Tehran', 'tehran',
+                         $10, $11, $12, $13, '2024-04-01 12:00:00', now())`,
+                [
+                  shopId,
+                  accountId,
+                  handle,
+                  name,
+                  populated ? bio : null,
+                  phone,
+                  address,
+                  notes,
+                  nationalIdHash,
+                  populated
+                    ? 'https://example.invalid/studio'
+                    : 'httpx://example.invalid/studio',
+                  populated ? '/categories/woodwork.webp' : null,
+                  populated ? '/categories/ceramics.webp' : null,
+                  populated,
+                ]
+              );
+              if (populated) {
+                // Tied timestamps straddle the page boundary.
+                await db.query(
+                  `INSERT INTO "Product" (id, "sellerId", title, slug, description, "priceToman",
+                     stock, "eligibilityStatus", "createdAt", "updatedAt")
+                   SELECT $2 || '-' || lpad(n::text, 2, '0'), $1, 'Synthetic listing ' || n,
+                          $2 || '-' || lpad(n::text, 2, '0'), 'Synthetic description', 100000,
+                          10, 'APPROVED', '2026-01-01', now()
+                   FROM generate_series(1, 21) AS n`,
+                  [shopId, handle]
+                );
+                await db.query(
+                  `INSERT INTO "ListingImage" (id, "productId", url, alt)
+                   VALUES ($1 || '-image', $1, '/categories/ceramics.webp', 'Synthetic saved alt')`,
+                  [first]
+                );
+                await db.query(
+                  `INSERT INTO "Review" (id, "productId", "userId", rating, status, "updatedAt")
+                   VALUES ($1 || '-approved', $1, $2, 4, 'APPROVED', now()),
+                          ($1 || '-pending', $1, 'kk_local_admin', 1, 'PENDING', now())`,
+                  [first, buyer]
+                );
+              }
+              await db.query(
+                `INSERT INTO "Product" (id, "sellerId", title, slug, description, "priceToman",
+                   "eligibilityStatus", active, "isTest", "updatedAt")
+                 VALUES ($2 || '-pending', $1, 'Pending listing', $2 || '-pending', '', 100000, 'PENDING', true, false, now()),
+                        ($2 || '-inactive', $1, 'Inactive listing', $2 || '-inactive', '', 100000, 'APPROVED', false, false, now()),
+                        ($2 || '-test', $1, 'Test listing', $2 || '-test', '', 100000, 'APPROVED', true, true, now())`,
+                [shopId, handle]
+              );
+              await db.query('COMMIT');
+            } catch (error) {
+              await db.query('ROLLBACK');
+              throw error;
+            }
+            return {
+              handle,
+              name,
+              bio,
+              privateValues: [
+                phone,
+                address,
+                notes,
+                nationalIdHash,
+                accountId,
+                sellerEmail,
+              ],
+              slugs: populated
+                ? Array.from(
+                    { length: 21 },
+                    (_, index) =>
+                      `${handle}-${String(21 - index).padStart(2, '0')}`
+                  )
+                : [],
+            };
+          },
           addBowlListing: async stock => {
             const inserted = await db.query(
               `INSERT INTO "Product" (id, "sellerId", "categoryId", title, slug, description,
@@ -676,7 +782,7 @@ export async function onboardSeller(
   await expect(
     operator.getByText(t.admin.statusVerified, { exact: true })
   ).toBeVisible();
-  return { ...shop, fullName };
+  return { ...shop, fullName, shopName };
 }
 
 export async function updateListing(
