@@ -6,9 +6,12 @@ export function mainlyPersian(value: string) {
   return persian.length > letters.length / 2;
 }
 
-// Marks Persian content on an English page, for the font and screen readers.
-export function contentLang(value: string) {
-  return mainlyPersian(value) ? 'fa' : undefined;
+// Marks content that is not in the page's language, for the font and for
+// screen readers. Text without letters has no language of its own.
+export function contentLang(value: string, locale: string) {
+  if (!/\p{L}/u.test(value)) return undefined;
+  const lang = mainlyPersian(value) ? 'fa' : 'en';
+  return lang === locale ? undefined : lang;
 }
 
 // English pages show the Latin shop handle when the maker's name is Persian.
