@@ -29,12 +29,29 @@ class CartConflict extends Error {
   }
 }
 
-// Validation schema for order creation
-const createOrderSchema = z.object({
-  itemIds: z.array(z.string().max(100)).min(1).max(50).optional(),
-  addressId: z.string().max(50),
-  shippingMethod: z.enum(SHIPPING_METHODS),
+// Match the database integer bounds. A listing may have a zero price.
+const itemId = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[a-zA-Z0-9_-]+$/);
+const reviewedLine = z.strictObject({
+  id: itemId,
+  quantity: z.int32().positive(),
+  unitPriceToman: z.int32().nonnegative(),
 });
+const createOrderSchema = z
+  .object({
+    itemIds: z.array(itemId).min(1).max(50).optional(),
+    reviewedLines: z.array(reviewedLine).min(1).max(50).optional(),
+    addressId: z.string().max(50),
+    shippingMethod: z.enum(SHIPPING_METHODS),
+  })
+  .refine(({ itemIds, reviewedLines }) => {
+    if (itemIds && reviewedLines) return false;
+    const ids = reviewedLines?.map(line => line.id) ?? itemIds ?? [];
+    return new Set(ids).size === ids.length;
+  }, 'Provide one selection with unique cart item IDs');
 
 export const POST = withRateLimit(
   orderRateLimit,
@@ -66,7 +83,10 @@ export const POST = withRateLimit(
         );
       }
 
-      const { addressId, shippingMethod, itemIds } = validation.data;
+      const { addressId, shippingMethod, reviewedLines } = validation.data;
+      const reviewed =
+        reviewedLines && new Map(reviewedLines.map(line => [line.id, line]));
+      const itemIds = reviewed ? [...reviewed.keys()] : validation.data.itemIds;
       const locale = listingLocale(request.url);
       const shippingPrice = SHIPPING_PRICES[shippingMethod];
 
@@ -126,20 +146,42 @@ export const POST = withRateLimit(
           })
         );
 
-        const lines = cartItems.map((item, index) => ({
-          ...item,
-          product: currentProducts[index],
-        }));
+        // A cart writer may have committed while we waited for the product
+        // locks. Only use quantities read under those locks for a review.
+        const selected = reviewed
+          ? await tx.cartItem.findMany({
+              where: {
+                cartId: cart.id,
+                id: { in: cartItems.map(item => item.id) },
+              },
+              orderBy: { productId: 'asc' },
+            })
+          : cartItems;
+        const products = new Map(
+          currentProducts.filter(Boolean).map(product => [product.id, product])
+        );
+        const lines = selected.flatMap(item => {
+          const product = products.get(item.productId);
+          return product ? [{ ...item, product }] : [];
+        });
         // A legacy request selects the whole cart. Every selected line
         // must pass preflight before any part of the order is written.
         const issues = collectPreflightIssues(lines, locale);
         const blocked = new Set(issues.map(issue => issue.productId));
         const validIds = new Set(
           lines
-            .filter(item => !blocked.has(item.productId))
+            .filter(item => {
+              if (blocked.has(item.productId)) return false;
+              if (!reviewed) return true;
+              const expected = reviewed.get(item.id);
+              return (
+                expected?.quantity === item.quantity &&
+                expected.unitPriceToman === item.product.priceToman
+              );
+            })
             .map(item => item.id)
         );
-        const affected = (itemIds ?? lines.map(item => item.id)).filter(
+        const affected = (itemIds ?? cartItems.map(item => item.id)).filter(
           id => !validIds.has(id)
         );
         if (affected.length)

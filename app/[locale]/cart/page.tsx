@@ -10,6 +10,8 @@ import { QuantitySelector } from '@/components/products/QuantitySelector';
 import {
   PurchasePage,
   purchaseGrid,
+  readCart,
+  trackCartWrite,
   summaryPanel,
   Thumbnail,
   Totals,
@@ -46,14 +48,40 @@ function Cart({ initialLines }: { initialLines: CartLine[] }) {
     (next?.querySelector<HTMLElement>('h2') ?? empty.current)?.focus();
   }, [lines]);
 
-  async function change(id: string, value: Edit, title: string) {
+  useEffect(() => {
+    let refresh: AbortController | undefined;
+    const reload = async () => {
+      if (document.visibilityState !== 'visible') return;
+      refresh?.abort();
+      refresh = new AbortController();
+      const { signal } = refresh;
+      try {
+        const data = await readCart(locale, signal);
+        if (!signal.aborted) setLines(data);
+      } catch {
+        if (!signal.aborted) toast.error(t('loadFailed'));
+      }
+    };
+    window.addEventListener('focus', reload);
+    document.addEventListener('visibilitychange', reload);
+    return () => {
+      refresh?.abort();
+      window.removeEventListener('focus', reload);
+      document.removeEventListener('visibilitychange', reload);
+    };
+  }, [locale, t]);
+
+  function change(id: string, value: Edit, title: string) {
     const active = writers.current;
     if (active.get(id) === 'remove') return;
     const busy = active.has(id);
     active.set(id, value);
     setPending(new Map(active));
-    if (busy) return;
+    if (!busy) void trackCartWrite(save(id, title));
+  }
 
+  async function save(id: string, title: string) {
+    const active = writers.current;
     try {
       while (active.has(id)) {
         const requested = active.get(id);
@@ -81,7 +109,9 @@ function Cart({ initialLines }: { initialLines: CartLine[] }) {
         if (updated.unavailable || active.get(id) === requested) break;
       }
     } catch {
-      toast.error(value === 'remove' ? t('removeFailed') : t('updateFailed'));
+      toast.error(
+        active.get(id) === 'remove' ? t('removeFailed') : t('updateFailed')
+      );
     } finally {
       active.delete(id);
       setPending(new Map(active));

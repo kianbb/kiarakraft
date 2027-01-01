@@ -46,7 +46,9 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
-  addSoldOutListing: () => Promise<string>;
+  addBowlListing: (stock: number) => Promise<string>;
+  changeBowlPrice: (price: number) => Promise<void>;
+  bowlOrderTotals: () => Promise<number[]>;
   readSellerShop: () => Promise<{ handle: string; displayName: string }>;
   readListingImages: (productId: string) => Promise<Array<{ id: string }>>;
   waitForReview: (slug: string) => Promise<void>;
@@ -117,11 +119,11 @@ export const test = base.extend<{ scenario: Scenario }>({
           search,
           sellerEmail,
           resetCartRateLimits,
-          addSoldOutListing: async () => {
+          addBowlListing: async stock => {
             const inserted = await db.query(
               `INSERT INTO "Product" (id, "sellerId", "categoryId", title, slug, description,
                  "priceToman", stock, "eligibilityStatus", "updatedAt")
-               SELECT $1, "sellerId", "categoryId", $2, $1, $3, 100000, 0, 'APPROVED', now()
+               SELECT $1, "sellerId", "categoryId", $2, $1, $3, 100000, $6, 'APPROVED', now()
                FROM "Product" WHERE id=$4 AND "sellerId"=$5`,
               [
                 search,
@@ -129,6 +131,7 @@ export const test = base.extend<{ scenario: Scenario }>({
                 'Synthetic bowl.\nSecond description line.',
                 bowlId,
                 seller,
+                stock,
               ]
             );
             assert.equal(inserted.rowCount, 1);
@@ -146,6 +149,20 @@ export const test = base.extend<{ scenario: Scenario }>({
               [search, buyer, 'kk_local_admin']
             );
             return search;
+          },
+          changeBowlPrice: async price => {
+            const updated = await db.query(
+              'UPDATE "Product" SET "priceToman"=$1, "updatedAt"=now() WHERE id=$2 AND title=$3 AND "sellerId"=$4',
+              [price, search, title, seller]
+            );
+            assert.equal(updated.rowCount, 1);
+          },
+          bowlOrderTotals: async () => {
+            const { rows } = await db.query<{ totalToman: number }>(
+              'SELECT o."totalToman" FROM "Order" o JOIN "OrderItem" i ON i."orderId"=o.id WHERE o."userId"=$1 AND i."productId"=$2',
+              [buyer, search]
+            );
+            return rows.map(row => row.totalToman);
           },
           readSellerShop: async () => {
             const { rows } = await db.query<{

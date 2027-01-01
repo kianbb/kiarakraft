@@ -144,6 +144,7 @@
     "cartLoadFailed": "The cart could not be loaded. Return to your cart before placing an order.",
     "cartChanged": "These items changed. No order was placed.",
     "reviewChanges": "Review the updated items, shipping and total. Confirm the revised order to continue.",
+    "acknowledgeRevision": "I’ve reviewed the updated items and total.",
     "confirmRevisedOrder": "Confirm revised order",
     "paymentPreflightIssues": "Some items can't be purchased right now",
     "paymentPreflightDescription": "One or more items in your order are inactive or don't have enough stock.",

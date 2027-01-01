@@ -229,6 +229,40 @@ function Loading({ page }: Pick<PageProps, 'page'>) {
   );
 }
 
+// These promises survive client navigation, but contain no cart data.
+// A read that overlaps a new edit must be repeated after that edit commits.
+const cartWrites = new Set<Promise<void>>();
+let writeVersion = 0;
+
+export async function trackCartWrite(write: Promise<void>) {
+  writeVersion++;
+  cartWrites.add(write);
+  try {
+    await write;
+  } finally {
+    cartWrites.delete(write);
+  }
+}
+
+export async function readCart(
+  locale: string,
+  signal: AbortSignal
+): Promise<CartLine[]> {
+  for (;;) {
+    while (cartWrites.size) await Promise.allSettled(cartWrites);
+    signal.throwIfAborted();
+    const version = writeVersion;
+    const response = await fetch(`/api/cart?locale=${locale}`, {
+      signal,
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (!Array.isArray(data)) throw new Error();
+    if (version === writeVersion) return data;
+  }
+}
+
 function LoadCart({ page, content: Content }: PageProps) {
   const locale = useLocale();
   const t = useTranslations('cart');
@@ -240,13 +274,7 @@ function LoadCart({ page, content: Content }: PageProps) {
     const { signal } = controller;
     async function load() {
       try {
-        const response = await fetch(`/api/cart?locale=${locale}`, {
-          signal,
-          cache: 'no-store',
-        });
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (!Array.isArray(data)) throw new Error();
+        const data = await readCart(locale, signal);
         if (!signal.aborted) setLines(data);
       } catch {
         if (!signal.aborted) setFailed(true);

@@ -522,6 +522,9 @@ for (const locale of locales) {
       'Confirm the revised offline order and open its receipt',
       async () => {
         await buyer
+          .getByRole('checkbox', { name: t.checkout.acknowledgeRevision })
+          .check();
+        await buyer
           .getByRole('button', {
             name: t.checkout.confirmRevisedOrder,
             exact: true,

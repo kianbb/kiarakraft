@@ -1,10 +1,12 @@
 import type { Page } from '@playwright/test';
 import {
+  addToCart,
   expect,
   fillSeededCart,
   locales,
   messages,
   openPage,
+  signIn,
   test,
 } from './support.mjs';
 
@@ -116,18 +118,81 @@ for (const locale of locales) {
     await checkWidths(page, isMobile);
   });
 
+  test(`${locale} cart refresh picks up another tab's change without undoing local edits`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    await openPage(page, locale, '/cart');
+    const quantity = page.getByRole('spinbutton', { name: product.quantity });
+    await expect(quantity).toHaveValue(number.format(1));
+
+    const other = await page.context().newPage();
+    await openPage(other, locale, '/cart');
+    const [saved] = await Promise.all([
+      other.waitForResponse('**/api/cart/*'),
+      other.getByRole('spinbutton', { name: product.quantity }).fill('2'),
+    ]);
+    expect(saved.status()).toBe(200);
+    const stale = await saved.json();
+    await other.close();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(quantity).toHaveValue(number.format(2));
+
+    const url = `**/api/cart?locale=${locale}`;
+    const release = Promise.withResolvers<void>();
+    await page.route(
+      url,
+      async route => {
+        await release.promise;
+        await route.fulfill({ json: [stale] });
+      },
+      { times: 1 }
+    );
+    try {
+      await Promise.all([
+        page.waitForRequest(url),
+        page.evaluate(() =>
+          document.dispatchEvent(new Event('visibilitychange'))
+        ),
+      ]);
+      await expect(quantity).toHaveValue(number.format(2));
+      const [local] = await Promise.all([
+        page.waitForResponse('**/api/cart/*'),
+        quantity.fill('3'),
+      ]);
+      expect(local.status()).toBe(200);
+      await expect(
+        page.getByRole('link', { name: cart.proceedToCheckout })
+      ).toBeVisible();
+      // Discard the stale response and fetch the post-edit cart.
+      const nextRead = page.waitForRequest(url);
+      release.resolve();
+      const fresh = await (await nextRead).response();
+      expect(fresh?.status()).toBe(200);
+      expect((await fresh!.json())[0].quantity).toBe(3);
+      await expect(quantity).toHaveValue(number.format(3));
+    } finally {
+      release.resolve();
+    }
+  });
+
   test(`${locale} keyboard selection, deletion and delivery use the remaining address`, async ({
     scenario,
     isMobile,
   }) => {
     const page = await scenario.newPage();
     await fillSeededCart(page, scenario, locale);
+    const freshHome = { ...home, line1: 'Synthetic house updated elsewhere' };
+    let addresses = [home, office];
     await page.route('**/api/addresses', route =>
-      route.fulfill({ json: [home, office] })
+      route.fulfill({ json: addresses })
     );
-    await page.route('**/api/addresses/office', route =>
-      route.fulfill({ json: {} })
-    );
+    await page.route('**/api/addresses/office', route => {
+      addresses = [freshHome];
+      return route.fulfill({ json: {} });
+    });
     await openPage(page, locale, '/checkout');
     const first = page.getByRole('radio', { name: /Synthetic house/ });
     const second = page.getByRole('radio', { name: /Synthetic office/ });
@@ -152,6 +217,9 @@ for (const locale of locales) {
     await expect(second).toHaveCount(0);
     await expect(first).toBeChecked();
     await expect(first).toBeFocused();
+    await expect(
+      page.getByText(freshHome.line1, { exact: true })
+    ).toBeVisible();
     await next.press('Enter');
     const heading = page.getByRole('heading', {
       name: t.shippingMethod,
@@ -169,7 +237,9 @@ for (const locale of locales) {
     await expect(
       page.getByRole('heading', { name: t.paymentReview })
     ).toBeFocused();
-    await expect(page.getByText(home.line1)).toBeVisible();
+    await expect(
+      page.getByText(freshHome.line1, { exact: true })
+    ).toBeVisible();
     await expect(page.getByText(office.line1)).toHaveCount(0);
     await expect(
       page.getByText(t.expressShipping, { exact: true })
@@ -182,11 +252,13 @@ for (const locale of locales) {
   }) => {
     const page = await scenario.newPage();
     await fillSeededCart(page, scenario, locale);
+    let saved: typeof home | undefined;
     const attempts: unknown[] = [];
     await page.route('**/api/addresses', route => {
       if (route.request().method() === 'GET')
-        return route.fulfill({ json: [] });
+        return route.fulfill({ json: saved ? [saved] : [] });
       attempts.push(route.request().postDataJSON());
+      if (attempts.length > 1) saved = home;
       return attempts.length === 1
         ? route.fulfill({
             status: 500,
@@ -221,11 +293,11 @@ for (const locale of locales) {
     expect(attempts).toHaveLength(2);
     expect(attempts[1]).toMatchObject({ phone: '+09 12', postal: '012' });
 
-    await page.route('**/api/addresses/home', route =>
-      route.fulfill({
-        json: { ...home, ...route.request().postDataJSON() },
-      })
-    );
+    await page.route('**/api/addresses/home', route => {
+      const update = { ...home, ...route.request().postDataJSON() };
+      saved = { ...update, city: 'Fresh city' };
+      return route.fulfill({ json: update });
+    });
     await page.getByRole('button', { name: new RegExp(t.editAddress) }).click();
     await page
       .getByLabel(t.addressLine1, { exact: true })
@@ -234,8 +306,62 @@ for (const locale of locales) {
       .getByRole('button', { name: t.updateAddress, exact: true })
       .click();
     await expect(
-      page.getByRole('radio', { name: /Synthetic updated house/ })
+      page.getByRole('radio', { name: /Synthetic updated house.*Fresh city/ })
     ).toBeChecked();
+  });
+
+  test(`${locale} a changed price requires a fresh review before placing exactly one order`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    const slug = await scenario.addBowlListing(4);
+    await signIn(page, locale, 'buyer', `/${locale}/product/${slug}`);
+    await addToCart(page, locale);
+    await openPage(page, locale, '/checkout');
+    const next = page.getByRole('button', { name: common.next, exact: true });
+    await next.click();
+    await page.getByText(t.standardShipping, { exact: true }).click();
+    await next.click();
+    const summary = page.getByRole('region', { name: t.orderSummary });
+    const total = summary.locator('dd').last();
+    await expect(total).toHaveText(
+      `${number.format(150000)} ${common.currency}`
+    );
+    await scenario.changeBowlPrice(135000);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const statuses: number[] = [];
+    page.on('response', response => {
+      if (
+        new URL(response.url()).pathname === '/api/orders' &&
+        response.request().method() === 'POST'
+      )
+        statuses.push(response.status());
+    });
+    await page
+      .getByRole('button', { name: t.placeOrder, exact: true })
+      .dblclick();
+    const changed = page.getByRole('alert').filter({ hasText: t.cartChanged });
+    await expect(changed).toBeFocused();
+    await expect(changed).toContainText(scenario.title);
+    await expect(total).toHaveText(
+      `${number.format(185000)} ${common.currency}`
+    );
+    const confirm = page.getByRole('button', {
+      name: t.confirmRevisedOrder,
+      exact: true,
+    });
+    await expect(confirm).toBeDisabled();
+    expect(statuses).toEqual([409]);
+    expect(await scenario.bowlOrderTotals()).toEqual([]);
+    await page.getByRole('checkbox', { name: t.acknowledgeRevision }).check();
+    await confirm.click();
+    await expect(page).toHaveURL(
+      url =>
+        url.pathname === `/${locale}/order/failed` &&
+        url.searchParams.get('reason') === 'manual'
+    );
+    expect(statuses).toEqual([409, 200]);
+    expect(await scenario.bowlOrderTotals()).toEqual([185000]);
   });
 
   test(`${locale} payment setup failure opens the created order exactly once`, async ({

@@ -195,13 +195,39 @@ async function run() {
     const line = selected.find(item => item.productId === withdrawn)!;
     const other = selected.find(item => item.productId === sale)!;
     assert.ok(line && other);
+    const purchaseState = () =>
+      prisma.$transaction([
+        prisma.cart.findUnique({ where: { userId: id } }),
+        prisma.cartItem.findMany({
+          where: { cart: { userId: id } },
+          orderBy: { id: 'asc' },
+        }),
+        prisma.product.findMany({
+          where: { id: { in: [sale, withdrawn] } },
+          select: { id: true, stock: true, priceToman: true, updatedAt: true },
+          orderBy: { id: 'asc' },
+        }),
+        prisma.order.count({ where: { userId: id } }),
+        prisma.orderItem.count({ where: orderFilter }),
+        prisma.orderShipping.count({ where: orderFilter }),
+        prisma.payment.count({ where: orderFilter }),
+        prisma.event.count({ where: { actorId: id, type: 'ORDER_PLACED' } }),
+      ]);
+    const expectNoWrites = async (
+      request: () => Promise<Response>,
+      status: number
+    ) => {
+      const before = await purchaseState();
+      const result = await request();
+      assert.equal(result.status, status);
+      assert.deepEqual(await purchaseState(), before);
+      return result.json();
+    };
     const expectConflict = async (
       submitted: string[] | undefined,
       affected: string[]
     ) => {
-      const result = await checkout(submitted);
-      assert.equal(result.status, 409);
-      const body = await result.json();
+      const body = await expectNoWrites(() => checkout(submitted), 409);
       assert.deepEqual(body.itemIds, affected);
       assert.doesNotMatch(JSON.stringify(body), /PRIVATE/);
       assert.equal(await prisma.order.count({ where: { userId: id } }), 0);
@@ -210,6 +236,43 @@ async function run() {
         [...itemIds].sort()
       );
     };
+    const reviewed = selected.map(item => {
+      assert.ok(!item.unavailable);
+      return {
+        id: item.id,
+        quantity: item.quantity,
+        unitPriceToman: item.product.priceToman,
+      };
+    });
+    const submitReview = (reviewedLines: typeof reviewed) =>
+      place(post({ addressId: id, shippingMethod: 'PICKUP', reviewedLines }));
+    const expectRevision = async (affected: string[]) => {
+      const body = await expectNoWrites(() => submitReview(reviewed), 409);
+      assert.deepEqual(body.itemIds, affected);
+      assert.deepEqual(body.revisedCart.sort(byId), (await read()).sort(byId));
+    };
+    const byId = (a: cart.CartLine, b: cart.CartLine) =>
+      a.id.localeCompare(b.id);
+
+    await expectNoWrites(() => submitReview([reviewed[0], reviewed[0]]), 400);
+    await prisma.cartItem.update({
+      where: { id: other.id },
+      data: { quantity: 3 },
+    });
+    await expectRevision([other.id]);
+    await update(withdrawn, { priceToman: 1300 });
+    await expectRevision(itemIds);
+    await prisma.cartItem.update({
+      where: { id: other.id },
+      data: { quantity: 2 },
+    });
+    await expectRevision([line.id]);
+    await update(withdrawn, { priceToman: 1100 });
+    await expectRevision([line.id]);
+    await update(withdrawn, { priceToman: 1200 });
+    console.log(
+      '✓ Reviewed quantity and price changes return every affected line without writes'
+    );
     await expectConflict([other.id, 'missing'], ['missing']);
     await expectConflict(['missing'], ['missing']);
     for (const stock of [0, 1]) {
@@ -285,16 +348,15 @@ async function run() {
     console.log(
       '✓ Wishlist reads and export keep buyer snapshots and legacy placeholders'
     );
-    const localizedConflict = await checkout(itemIds, 'en');
-    assert.equal(localizedConflict.status, 409);
-    const localizedBody = await localizedConflict.json();
+    const localizedBody = await expectNoWrites(
+      () => checkout(itemIds, 'en'),
+      409
+    );
     assert.deepEqual(localizedBody.itemIds, [line.id]);
     assert.deepEqual(
       localizedBody.details.map((issue: { title: string }) => issue.title),
       ['English ' + withdrawn]
     );
-    const byId = (a: cart.CartLine, b: cart.CartLine) =>
-      a.id.localeCompare(b.id);
     assert.deepEqual(
       localizedBody.revisedCart.sort(byId),
       (await read('en')).sort(byId)
@@ -303,7 +365,19 @@ async function run() {
     await update(sale, { stock: 0 });
     await expectConflict(itemIds, itemIds);
     await update(sale, { stock: 4 });
-    const order = await (await checkout([other.id])).json();
+    const accepted = await submitReview(
+      reviewed.filter(item => item.id === other.id)
+    );
+    assert.equal(accepted.status, 200);
+    const order = await accepted.json();
+    assert.equal(await prisma.order.count({ where: { userId: id } }), 1);
+    assert.deepEqual(
+      await prisma.orderItem.findMany({
+        where: orderFilter,
+        select: { quantity: true, unitPriceToman: true },
+      }),
+      [{ quantity: 2, unitPriceToman: 1200 }]
+    );
     console.log(
       '✓ Explicit selections and legacy full-cart checkout reject unavailable lines without creating an order'
     );
@@ -336,9 +410,8 @@ async function run() {
         imageUrl: null,
       },
     ]);
-    const blocked = await checkout();
-    assert.equal(blocked.status, 409);
-    assert.doesNotMatch(await blocked.text(), /PRIVATE/);
+    const blocked = await expectNoWrites(() => checkout(), 409);
+    assert.doesNotMatch(JSON.stringify(blocked), /PRIVATE/);
     assert.equal(
       (
         await remove(
@@ -715,9 +788,12 @@ async function run() {
           : undefined;
       let savedOrderId: string | undefined;
       if (snapshot === 'order') {
-        const result = await checkout();
+        const [legacyLine] = await read();
+        const result = await checkout([legacyLine.id]);
         assert.equal(result.status, 200);
-        savedOrderId = (await result.json()).id;
+        const legacyOrder = await result.json();
+        assert.equal(legacyOrder.totalToman, 9999);
+        savedOrderId = legacyOrder.id;
         await prisma.listingImage.update({
           where: { id: cover.id },
           data: { url },

@@ -62,7 +62,7 @@ export function AddressSelector({
   const [target, setTarget] = useState<Address | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const previousId = useRef(selected?.id);
+  const preferredId = useRef(selected?.id);
   const trigger = useRef<HTMLButtonElement>(null);
   const section = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
@@ -82,7 +82,7 @@ export function AddressSelector({
         if (!Array.isArray(data)) throw new Error();
         setAddresses(data);
         onSelect(
-          data.find(a => a.id === previousId.current) ??
+          data.find(a => a.id === preferredId.current) ??
             data.find(a => a.isDefault) ??
             data[0] ??
             null
@@ -95,13 +95,24 @@ export function AddressSelector({
     return () => controller.abort();
   }, [attempt, onSelect]);
 
+  // Both mutations can change defaults, and other tabs can edit the list.
+  // Keep Next unavailable until the server confirms the remaining choices.
+  function reload(preferred?: string) {
+    preferredId.current = preferred;
+    onSelect(null);
+    moveFocus.current = true;
+    setAddresses(null);
+    setEditing(null);
+    setAttempt(current => current + 1);
+  }
+
   function focusSelection() {
     section.current
       ?.querySelector<HTMLInputElement>('input:checked, input[name="fullName"]')
       ?.focus();
   }
   useEffect(() => {
-    if (moveFocus.current) {
+    if (addresses && moveFocus.current) {
       moveFocus.current = false;
       focusSelection();
     }
@@ -144,10 +155,7 @@ export function AddressSelector({
         );
         return;
       }
-      const remaining = addresses.filter(a => a.id !== address.id);
-      setAddresses(remaining);
-      if (selected?.id === address.id)
-        onSelect(remaining.find(a => a.isDefault) ?? remaining[0] ?? null);
+      reload(selected?.id === address.id ? undefined : selected?.id);
       trigger.current = null;
       setTarget(null);
     } catch {
@@ -162,15 +170,7 @@ export function AddressSelector({
       {!addresses.length || editing ? (
         <AddressForm
           address={editing === 'new' ? null : editing}
-          onSave={saved => {
-            const others = addresses
-              .filter(a => a.id !== saved.id)
-              .map(a => (saved.isDefault ? { ...a, isDefault: false } : a));
-            setAddresses([saved, ...others]);
-            onSelect(saved);
-            moveFocus.current = true;
-            setEditing(null);
-          }}
+          onSave={saved => reload(saved.id)}
           onCancel={
             addresses.length
               ? () => {

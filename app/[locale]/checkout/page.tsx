@@ -58,6 +58,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
     useState<keyof typeof payments>('cash_on_delivery');
   const [lines, setLines] = useState<CartLine[] | null>(initialLines);
   const [changes, setChanges] = useState<string[]>([]);
+  const [acknowledged, setAcknowledged] = useState(false);
   const revisionNotice = useRef<HTMLDivElement>(null);
   const moving = useRef(false);
   const [placing, setPlacing] = useState(false);
@@ -86,6 +87,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
     if (locked.current) return;
     moving.current = true;
     setError('');
+    setAcknowledged(false);
     setStep(next);
   }
 
@@ -122,20 +124,30 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
   }
 
   async function placeOrder() {
-    if (locked.current || !address || !shipping || !items.length) return;
+    if (
+      locked.current ||
+      !address ||
+      !shipping ||
+      !items.length ||
+      (revised && !acknowledged)
+    )
+      return;
     locked.current = true;
     setPlacing(true);
     setError('');
-    const itemIds = items.map(item => item.id);
+    const reviewedLines = items.map(({ id, quantity, product }) => ({
+      id,
+      quantity,
+      unitPriceToman: product.priceToman,
+    }));
     try {
       const response = await fetch(`/api/orders?locale=${locale}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          itemIds,
+          reviewedLines,
           addressId: address.id,
           shippingMethod: shipping,
-          shippingPrice,
           paymentMethod: payment,
         }),
       });
@@ -146,10 +158,13 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
         const titles = items
           .filter(item => affected.includes(item.id))
           .map(item => item.product.title);
+        setAcknowledged(false);
         setChanges(titles.length ? titles : [cart('unavailable')]);
         setLines(
           Array.isArray(revisedCart)
-            ? revisedCart.filter((line: CartLine) => itemIds.includes(line.id))
+            ? revisedCart.filter((line: CartLine) =>
+                reviewedLines.some(item => item.id === line.id)
+              )
             : null
         );
       } else {
@@ -256,8 +271,9 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
         </Button>
       ) : (
         <Button
+          key={revised ? 'confirm' : 'place'}
           className="min-w-0 grow"
-          disabled={placing}
+          disabled={placing || (revised && !acknowledged)}
           onClick={placeOrder}
         >
           {placing
@@ -397,6 +413,18 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
           <div className="border-t pt-4">
             <Totals subtotal={subtotal} shipping={shippingPrice} />
           </div>
+          {step === 3 && revised && (
+            <label className="flex min-h-control cursor-pointer items-start gap-3 font-semibold">
+              <input
+                type="checkbox"
+                className="mt-1 size-5 shrink-0 accent-primary"
+                checked={acknowledged}
+                disabled={placing}
+                onChange={event => setAcknowledged(event.target.checked)}
+              />
+              {t('acknowledgeRevision')}
+            </label>
+          )}
           {error && <Notice>{error}</Notice>}
           {step === 3 && navigation}
         </section>

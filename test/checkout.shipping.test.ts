@@ -17,7 +17,8 @@ async function placeOrder(
     active: boolean;
     isTest: boolean;
     eligibilityStatus: string;
-  }> = {}
+  }> = {},
+  quantityAfterLock = 2
 ) {
   const createdOrders: Record<string, unknown>[] = [];
   const createdShipping: Record<string, unknown>[] = [];
@@ -48,7 +49,16 @@ async function placeOrder(
     event: { create: async () => ({}) },
     orderItem: { create: async () => ({}) },
     productTranslation: { findMany: async () => [] },
-    cartItem: { deleteMany: async () => ({ count: 1 }) },
+    cartItem: {
+      findMany: async () => [
+        {
+          id: 'synthetic-line',
+          productId: product.id,
+          quantity: quantityAfterLock,
+        },
+      ],
+      deleteMany: async () => ({ count: 1 }),
+    },
   };
   const prisma = {
     user: { findUnique: async () => ({ id: 'synthetic-buyer' }) },
@@ -165,8 +175,65 @@ async function run() {
     assert.equal(result.createdOrders.length, 0);
     assert.equal(result.createdShipping.length, 0);
   }
+  const selection = {
+    addressId: 'synthetic-address',
+    shippingMethod: 'PICKUP',
+  };
+  const line = { id: 'synthetic-line', quantity: 2, unitPriceToman: 250000 };
+  for (const reviewedLines of [
+    null,
+    [],
+    [line, line],
+    [{ ...line, id: '' }],
+    [{ ...line, id: 'x'.repeat(101) }],
+    [{ ...line, extra: 1 }],
+    [{ ...line, quantity: 0 }],
+    [{ ...line, quantity: 1.5 }],
+    [{ ...line, quantity: '2' }],
+    [{ ...line, quantity: 2147483648 }],
+    [{ ...line, unitPriceToman: -1 }],
+    [{ ...line, unitPriceToman: 1.5 }],
+    [{ ...line, unitPriceToman: '250000' }],
+    [{ ...line, unitPriceToman: 2147483648 }],
+    Array.from({ length: 51 }, (_, i) => ({ ...line, id: String(i) })),
+  ]) {
+    const result = await placeOrder({ ...selection, reviewedLines });
+    assert.equal(result.response.status, 400);
+    assert.equal(result.transactions, 0);
+  }
+  const ambiguous = await placeOrder({
+    ...selection,
+    reviewedLines: [line],
+    itemIds: [line.id],
+  });
+  assert.equal(ambiguous.response.status, 400);
+  assert.equal(ambiguous.transactions, 0);
+  for (const changed of [
+    { quantity: 1 },
+    { unitPriceToman: 250001 },
+    { unitPriceToman: 249999 },
+  ]) {
+    const result = await placeOrder({
+      ...selection,
+      reviewedLines: [{ ...line, ...changed }],
+    });
+    assert.equal(result.response.status, 409);
+    assert.equal(result.createdOrders.length, 0);
+    assert.equal(result.createdShipping.length, 0);
+  }
+  // The initial cart matches the review, but a writer commits before the lock.
+  const raced = await placeOrder(
+    { ...selection, reviewedLines: [line] },
+    {},
+    3
+  );
+  assert.equal(raced.response.status, 409);
+  assert.equal(raced.createdOrders.length, 0);
+  const accepted = await placeOrder({ ...selection, reviewedLines: [line] });
+  assert.equal(accepted.response.status, 200);
+  assert.equal(accepted.createdOrders[0].totalToman, 500000);
   console.log(
-    '✓ checkout shipping/orderability handler regressions passed (28 requests)'
+    '✓ checkout shipping, reviewed lines and orderability handler regressions passed'
   );
 }
 

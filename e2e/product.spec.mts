@@ -38,7 +38,7 @@ for (const locale of locales) {
     scenario,
     isMobile,
   }) => {
-    const slug = await scenario.addSoldOutListing();
+    const slug = await scenario.addBowlListing(0);
     const page = await scenario.newPage();
     await openPage(page, locale, `/product/${slug}`);
     const main = page.getByRole('main');
@@ -166,7 +166,18 @@ for (const locale of locales) {
     await openPage(page, locale, '/cart');
     const cartQuantity = page.getByRole('spinbutton', { name: t.quantity });
     await expect(cartQuantity).toHaveValue(number.format(2));
-    await cartQuantity.fill('٣');
+    const [saved] = await Promise.all([
+      page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname.startsWith('/api/cart/') &&
+          response.request().method() === 'PUT'
+      ),
+      cartQuantity.fill('٣'),
+    ]);
+    expect(saved.status()).toBe(200);
+    expect((await saved.json()).quantity).toBe(3);
+    await expect(cartQuantity).toHaveValue(number.format(3));
+    await page.reload();
     await expect(cartQuantity).toHaveValue(number.format(3));
   });
 }
