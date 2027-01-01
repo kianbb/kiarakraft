@@ -1,8 +1,8 @@
 # Kiara Kraft status
 
-Updated 1 January 2027 by Claude Code. Target: a presentable product with the main features working (see the plan's target). The live site has not changed yet.
+Updated 2 January 2027 by Claude Code. Target: a presentable product with the main features working (see the plan's target). The live site has not changed yet.
 
-**Current phase:** Phase 2 (Design and UX). Buyer pages are being rebuilt one by one.
+**Current phase:** Phase 2 (Design and UX). The buyer pages are done; seller pages are being rebuilt.
 
 ## Done
 
@@ -22,19 +22,17 @@ Updated 1 January 2027 by Claude Code. Target: a presentable product with the ma
 - One photo pipeline: private originals, public copies without hidden metadata (#372).
 - Approved look, Persian first: shared header, footer and components (#365), home page (#373), product page (#374), browse and search (#376).
 - Early add-to-cart no longer sends signed-in buyers to login (#371). Real seller ratings and revenue (#375).
-
-## In progress
-
-- Cart and checkout in the new look; the order must match exactly what the buyer reviewed.
-- Request limits per signed-in buyer instead of per internet address, for cart, orders and payment setup.
+- Cart and checkout: the order must match exactly what the buyer reviewed (#378). Request limits per signed-in buyer (#379). One order page and a calm result page (#380).
+- Shop page (#381). Seller dashboard, product list and order list (#382).
+- One form for adding and editing a product: categories and tags are saved, phone photos are reduced before upload, and a price or stock change keeps an approved product on sale.
 
 ## Next
 
-1. After the order: result page, one order page, order list.
-2. Shop page, then seller pages.
-3. 3C: assisted listing for sellers.
+1. Shop profile, settings and onboarding.
+2. 3C: assisted listing for sellers.
+3. Operator pages in the new look.
 
-**Waiting on the owner:** which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
+**Waiting on the owner:** whether sellers' phone numbers may be public; which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
 
 ## Before any deployment (Tier 1)
 
