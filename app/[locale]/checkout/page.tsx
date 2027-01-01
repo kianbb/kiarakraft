@@ -30,7 +30,7 @@ import { formatPrice } from '@/lib/utils';
 import { displayDigits } from '@/lib/digits';
 import { contentLang } from '@/lib/persian-text';
 import { SHIPPING_PRICES, type ShippingMethod } from '@/lib/shipping';
-import type { Address } from '@/types/database';
+import { checkoutRequest, type DeliveryAddress } from '@/lib/checkout-review';
 import type { CartLine } from '@/lib/cart';
 
 const payments = {
@@ -52,30 +52,36 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
   const [step, setStep] = useState(1);
   const heading = useRef<HTMLHeadingElement>(null);
   const paymentGroup = useRef<HTMLFieldSetElement>(null);
-  const [address, setAddress] = useState<Address | null>(null);
+  const [address, setAddress] = useState<DeliveryAddress | null>(null);
   const [shipping, setShipping] = useState<ShippingMethod | null>(null);
   const [payment, setPayment] =
     useState<keyof typeof payments>('cash_on_delivery');
-  const [lines, setLines] = useState<CartLine[] | null>(initialLines);
-  const [changes, setChanges] = useState<string[]>([]);
+  const [revisedLines, setRevisedLines] = useState<CartLine[] | null>();
+  const lines = revisedLines === undefined ? initialLines : revisedLines;
+  const [prices, setPrices] = useState(SHIPPING_PRICES);
+  const [changes, setChanges] = useState<{
+    titles: string[];
+    address?: 'addressChanged' | 'addressGone';
+    shipping: boolean;
+  } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const revisionNotice = useRef<HTMLDivElement>(null);
   const moving = useRef(false);
   const [placing, setPlacing] = useState(false);
   const locked = useRef(false);
   const [error, setError] = useState('');
-  const revised = changes.length > 0;
+  const revised = changes !== null;
   const items = (lines ?? [])
     .filter(item => !item.unavailable)
-    .filter(item => !revised || item.quantity <= item.product.stock);
+    .filter(item => !revisedLines || item.quantity <= item.product.stock);
   const subtotal = items.reduce(
     (sum, item) => sum + item.product.priceToman * item.quantity,
     0
   );
-  const shippingPrice = shipping ? SHIPPING_PRICES[shipping] : null;
+  const shippingPrice = shipping ? prices[shipping] : null;
 
   useEffect(() => {
-    if (changes.length) revisionNotice.current?.focus();
+    if (changes) revisionNotice.current?.focus();
   }, [changes]);
 
   useEffect(() => {
@@ -128,6 +134,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
       locked.current ||
       !address ||
       !shipping ||
+      shippingPrice === null ||
       !items.length ||
       (revised && !acknowledged)
     )
@@ -135,38 +142,61 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
     locked.current = true;
     setPlacing(true);
     setError('');
-    const reviewedLines = items.map(({ id, quantity, product }) => ({
-      id,
-      quantity,
-      unitPriceToman: product.priceToman,
-    }));
+    const request = checkoutRequest(items, address, shipping, shippingPrice);
     try {
       const response = await fetch(`/api/orders?locale=${locale}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          reviewedLines,
-          addressId: address.id,
-          shippingMethod: shipping,
-          paymentMethod: payment,
-        }),
+        body: JSON.stringify(request),
       });
       if (response.status === 409) {
-        const { itemIds: affected, revisedCart } = await response.json();
+        const {
+          itemIds: affected,
+          revisedCart,
+          revisedAddress,
+          shippingPriceToman,
+        }: {
+          itemIds: string[];
+          revisedCart: CartLine[] | null;
+          revisedAddress?: DeliveryAddress | null;
+          shippingPriceToman?: number;
+        } = await response.json();
         // Name private or withdrawn lines only from the last review. A cart
         // addition in another tab never becomes part of this order.
         const titles = items
           .filter(item => affected.includes(item.id))
           .map(item => item.product.title);
         setAcknowledged(false);
-        setChanges(titles.length ? titles : [cart('unavailable')]);
-        setLines(
-          Array.isArray(revisedCart)
-            ? revisedCart.filter((line: CartLine) =>
-                reviewedLines.some(item => item.id === line.id)
-              )
-            : null
-        );
+        if (revisedAddress !== undefined) setAddress(revisedAddress);
+        if (revisedAddress === null) setStep(1);
+        if (shippingPriceToman !== undefined) {
+          setPrices(current => ({
+            ...current,
+            [shipping]: shippingPriceToman,
+          }));
+        }
+        setChanges({
+          titles:
+            affected.length && !titles.length ? [cart('unavailable')] : titles,
+          address:
+            revisedAddress === null
+              ? 'addressGone'
+              : revisedAddress
+                ? 'addressChanged'
+                : undefined,
+          shipping: shippingPriceToman !== undefined,
+        });
+        // A delivery-only conflict leaves the reviewed selection intact, even
+        // if the separate cart refresh failed or picked up a later edit.
+        if (affected.length) {
+          setRevisedLines(
+            Array.isArray(revisedCart)
+              ? revisedCart.filter(line =>
+                  request.reviewed.lines.some(item => item.id === line.id)
+                )
+              : null
+          );
+        }
       } else {
         if (!response.ok) throw new Error();
         // A successful POST has committed, even if the body was lost in transit.
@@ -194,16 +224,32 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
       tabIndex={-1}
       className="space-y-2 rounded-panel bg-warning-surface p-4 text-warning"
     >
-      <p className="font-bold">{t('cartChanged')}</p>
-      <ul className="list-disc ps-5">
-        {changes.map((title, index) => (
-          <li key={index}>
-            <bdi lang={contentLang(title, locale)}>
-              {displayDigits(title, locale)}
-            </bdi>
-          </li>
-        ))}
-      </ul>
+      {changes.address && (
+        <p className="font-bold">
+          {t(
+            step !== 1 && changes.address === 'addressGone'
+              ? 'addressChanged'
+              : changes.address
+          )}
+        </p>
+      )}
+      {changes.shipping && (
+        <p className="font-bold">{t('deliveryPriceChanged')}</p>
+      )}
+      {!!changes.titles.length && (
+        <>
+          <p className="font-bold">{t('cartChanged')}</p>
+          <ul className="list-disc ps-5">
+            {changes.titles.map((title, index) => (
+              <li key={index}>
+                <bdi lang={contentLang(title, locale)}>
+                  {displayDigits(title, locale)}
+                </bdi>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {!!items.length && <p>{t('reviewChanges')}</p>}
       <Link
         className="inline-flex min-h-control items-center underline"
@@ -294,6 +340,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
           <h2 tabIndex={-1} ref={heading} className="text-intro font-bold">
             {t(stepTitles[step - 1])}
           </h2>
+          {step === 1 && changeNotice}
           {step === 1 && (
             <AddressSelector selected={address} onSelect={setAddress}>
               {navigation}
@@ -302,6 +349,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
           {step === 2 && (
             <>
               <ShippingMethodSelector
+                prices={prices}
                 selectedMethod={shipping}
                 onMethodSelect={setShipping}
               />
@@ -385,7 +433,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
           <h2 id="summary" className="text-intro font-bold">
             {t('orderSummary')}
           </h2>
-          {changeNotice}
+          {step !== 1 && changeNotice}
           <ul role="list" className="divide-y">
             {items.map(({ id, product, quantity }) => (
               <li className="flex flex-wrap items-start gap-3 py-3" key={id}>

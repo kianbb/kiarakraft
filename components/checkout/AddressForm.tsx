@@ -38,6 +38,10 @@ export function AddressForm({
     if (lock.current) return;
     lock.current = true;
     const form = new FormData(event.currentTarget);
+    const isDefault = form.has('isDefault');
+    const defaultOnly =
+      address &&
+      fields.every(([name]) => form.get(name) === (address[name] ?? ''));
     setSaving(true);
     setError('');
     try {
@@ -46,22 +50,28 @@ export function AddressForm({
         {
           method: address ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...Object.fromEntries(form),
-            country: address?.country ?? 'IR',
-            phone: latinDigits(String(form.get('phone'))),
-            postal: latinDigits(String(form.get('postal'))),
-            isDefault: form.has('isDefault'),
-          }),
+          body: JSON.stringify(
+            defaultOnly
+              ? { isDefault }
+              : {
+                  ...Object.fromEntries(form),
+                  country: address?.country ?? 'IR',
+                  phone: latinDigits(String(form.get('phone'))),
+                  postal: latinDigits(String(form.get('postal'))),
+                  isDefault,
+                }
+          ),
         }
       );
       if (!response.ok) {
         const data = await response.json().catch(() => null);
         setError(
-          typeof data?.error === 'string' &&
-            data.error.startsWith('Maximum of ')
-            ? t('addressLimit')
-            : t('addressSaveFailed')
+          response.status === 409
+            ? t('addressLocked')
+            : typeof data?.error === 'string' &&
+                data.error.startsWith('Maximum of ')
+              ? t('addressLimit')
+              : t('addressSaveFailed')
         );
         return;
       }

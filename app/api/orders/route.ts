@@ -1,3 +1,4 @@
+import type { DeliveryAddress } from '@/lib/checkout-review';
 import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -23,9 +24,17 @@ class CartConflict extends Error {
     readonly itemIds: string[],
     readonly details: PreflightIssue[] = [],
     readonly cartId?: string,
-    readonly selectedIds?: string[]
+    readonly selectedIds?: string[],
+    readonly delivery: {
+      revisedAddress?: DeliveryAddress | null;
+      shippingPriceToman?: number;
+    } = {}
   ) {
-    super('Stock validation failed');
+    super(
+      Object.keys(delivery).length
+        ? 'Order review changed'
+        : 'Stock validation failed'
+    );
   }
 }
 
@@ -40,18 +49,46 @@ const reviewedLine = z.strictObject({
   quantity: z.int32().positive(),
   unitPriceToman: z.int32().nonnegative(),
 });
-const createOrderSchema = z
-  .object({
-    itemIds: z.array(itemId).min(1).max(50).optional(),
-    reviewedLines: z.array(reviewedLine).min(1).max(50).optional(),
-    addressId: z.string().max(50),
+const addressSchema = z.strictObject({
+  id: z.string().min(1).max(50),
+  fullName: z.string(),
+  phone: z.string(),
+  country: z.string(),
+  province: z.string(),
+  city: z.string(),
+  line1: z.string(),
+  line2: z.string().nullable(),
+  postal: z.string().nullable(),
+});
+const reviewedSchema = z.strictObject({
+  reviewed: z.strictObject({
+    lines: z
+      .array(reviewedLine)
+      .min(1)
+      .max(50)
+      .refine(
+        lines => new Set(lines.map(line => line.id)).size === lines.length
+      ),
+    address: addressSchema,
     shippingMethod: z.enum(SHIPPING_METHODS),
-  })
-  .refine(({ itemIds, reviewedLines }) => {
-    if (itemIds && reviewedLines) return false;
-    const ids = reviewedLines?.map(line => line.id) ?? itemIds ?? [];
-    return new Set(ids).size === ids.length;
-  }, 'Provide one selection with unique cart item IDs');
+    shippingPriceToman: z.int32().nonnegative(),
+  }),
+});
+const legacySchema = z.object({
+  addressId: z.string().max(50),
+  shippingMethod: z.enum(SHIPPING_METHODS),
+  itemIds: z
+    .array(itemId)
+    .min(1)
+    .max(50)
+    .refine(ids => new Set(ids).size === ids.length)
+    .optional(),
+  // Never downgrade an obsolete or malformed review to a full-cart order.
+  reviewedLines: z.never().optional(),
+  lines: z.never().optional(),
+  address: z.never().optional(),
+  shippingPriceToman: z.never().optional(),
+});
 
 export const POST = withRateLimit(
   orderRateLimit,
@@ -74,7 +111,10 @@ export const POST = withRateLimit(
       const json = await readJsonObject(request);
       if (!json.ok) return json.response;
       const body = json.data;
-      const validation = createOrderSchema.safeParse(body);
+      const validation =
+        'reviewed' in body
+          ? reviewedSchema.safeParse(body)
+          : legacySchema.safeParse(body);
 
       if (!validation.success) {
         return NextResponse.json(
@@ -83,21 +123,20 @@ export const POST = withRateLimit(
         );
       }
 
-      const { addressId, shippingMethod, reviewedLines } = validation.data;
+      const data = validation.data;
+      const { review, addressId, shippingMethod, itemIds } =
+        'reviewed' in data
+          ? {
+              review: data.reviewed,
+              addressId: data.reviewed.address.id,
+              shippingMethod: data.reviewed.shippingMethod,
+              itemIds: data.reviewed.lines.map(line => line.id),
+            }
+          : { ...data, review: undefined };
       const reviewed =
-        reviewedLines && new Map(reviewedLines.map(line => [line.id, line]));
-      const itemIds = reviewed ? [...reviewed.keys()] : validation.data.itemIds;
+        review && new Map(review.lines.map(line => [line.id, line]));
       const locale = listingLocale(request.url);
       const shippingPrice = SHIPPING_PRICES[shippingMethod];
-
-      // Validate address belongs to user
-      const address = await prisma.address.findFirst({
-        where: { id: addressId, userId: user.id },
-      });
-
-      if (!address) {
-        return NextResponse.json({ error: 'Invalid address' }, { status: 400 });
-      }
 
       // Get cart items with proper typing
       const cart = await prisma.cart.findUnique({
@@ -112,15 +151,37 @@ export const POST = withRateLimit(
         },
       });
 
-      if (!cart || cart.items.length === 0) {
-        if (itemIds) throw new CartConflict(itemIds);
-        return NextResponse.json({ error: 'Cart is empty' }, { status: 400 });
-      }
-
-      const cartItems = cart.items;
-
-      // Create order in a transaction with stock validation and price verification
       const order = await prisma.$transaction(async tx => {
+        // Take the destination lock before any product lock. The address PUT
+        // must see the committed order if it waits for this transaction.
+        const [current] = await tx.$queryRaw<DeliveryAddress[]>`
+          SELECT id, "fullName", phone, country, province, city, line1, line2, postal
+          FROM "Address" WHERE id = ${addressId} AND "userId" = ${user.id}
+          FOR SHARE
+        `;
+        const delivery: CartConflict['delivery'] = {};
+        if (review) {
+          if (
+            !current ||
+            Object.entries(review.address).some(
+              ([key, value]) => current[key as keyof DeliveryAddress] !== value
+            )
+          ) {
+            delivery.revisedAddress = current ?? null;
+          }
+          if (review.shippingPriceToman !== shippingPrice)
+            delivery.shippingPriceToman = shippingPrice;
+        } else if (!current) {
+          return { error: 'Invalid address' };
+        }
+
+        if (!cart || cart.items.length === 0) {
+          if (itemIds)
+            throw new CartConflict(itemIds, [], undefined, itemIds, delivery);
+          return { error: 'Cart is empty' };
+        }
+        const cartItems = cart.items;
+
         // Lock and verify products with current prices
         const currentProducts = await Promise.all(
           cartItems.map(async item => {
@@ -184,8 +245,8 @@ export const POST = withRateLimit(
         const affected = (itemIds ?? cartItems.map(item => item.id)).filter(
           id => !validIds.has(id)
         );
-        if (affected.length)
-          throw new CartConflict(affected, issues, cart.id, itemIds);
+        if (affected.length || Object.keys(delivery).length)
+          throw new CartConflict(affected, issues, cart.id, itemIds, delivery);
 
         const subtotal = lines.reduce(
           (sum, item) => sum + item.product.priceToman * item.quantity,
@@ -271,6 +332,7 @@ export const POST = withRateLimit(
           { status: 400 }
         );
       }
+      if ('error' in order) return NextResponse.json(order, { status: 400 });
       return NextResponse.json(order);
     } catch (error) {
       if (error instanceof CartConflict) {
@@ -302,6 +364,7 @@ export const POST = withRateLimit(
             error: error.message,
             itemIds: error.itemIds,
             details: error.details,
+            ...error.delivery,
             revisedCart,
           },
           { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
