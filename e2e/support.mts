@@ -425,8 +425,8 @@ export const test = base.extend<{ scenario: Scenario }>({
         await db.query('BEGIN');
         try {
           const account = (
-            await db.query<{ id: string; shopId: string }>(
-              'SELECT u.id, s.id AS "shopId" FROM "User" u JOIN "SellerProfile" s ON s."userId"=u.id WHERE u.email=$1 AND u.role=\'SELLER\'',
+            await db.query<{ id: string; shopId: string | null }>(
+              `SELECT u.id, s.id AS "shopId" FROM "User" u LEFT JOIN "SellerProfile" s ON s."userId"=u.id WHERE u.email=$1 AND u.role IN ('SELLER','BUYER')`,
               [sellerEmail]
             )
           ).rows[0];
@@ -692,13 +692,19 @@ export async function onboardSeller(
     email: scenario.sellerEmail,
     password: randomBytes(18).toString('base64url') + 'Aa7!',
   };
-  const shopName = `Synthetic studio ${scenario.search}`;
+  const shopName =
+    locale === 'fa' ? 'کارگاه سفال آبی' : `Synthetic studio ${scenario.search}`;
   const displayName = 'Synthetic Maker';
-  await openPage(page, locale, '/auth/register');
+  await openPage(page, locale, '/sell');
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: t.sell.getStarted })
+    .click();
+  await expect(page).toHaveURL(`/${locale}/auth/register?role=seller`);
   const form = page.getByRole('main').locator('form');
   await form.getByLabel(t.auth.name, { exact: true }).fill('Synthetic Seller');
   await form.getByLabel(t.auth.email, { exact: true }).fill(credentials.email);
-  await form.getByLabel(t.auth.role, { exact: true }).selectOption('SELLER');
+  await expect(form.getByRole('radio', { name: t.auth.seller })).toBeChecked();
   await form.getByLabel(t.auth.shopName, { exact: true }).fill(shopName);
   await form.getByLabel(t.auth.displayName, { exact: true }).fill(displayName);
   try {
@@ -722,8 +728,11 @@ export async function onboardSeller(
     form.getByRole('button', { name: t.auth.register, exact: true }).click(),
   ]);
   expectResponse(registered);
-  await expect(page).toHaveURL(`/${locale}/auth/login`);
-  await signIn(page, locale, credentials, `/${locale}/seller/onboarding`);
+  await expect(page).toHaveURL(`/${locale}/seller`);
+  await expect(
+    page.getByRole('heading', { name: t.seller.dashboard, exact: true })
+  ).toBeVisible();
+  await openPage(page, locale, '/seller/onboarding');
   await expect(
     page.getByRole('heading', { name: t.seller.sellerOnboarding })
   ).toBeVisible();

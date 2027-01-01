@@ -1,36 +1,75 @@
-import { readJsonObject } from '@/lib/json-input';
+import { INVALID_JSON, readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { withRateLimit, authRateLimit } from '@/lib/rateLimit';
 import { validatePasswordComplexity, validateEmail } from '@/lib/auth-security';
+import { shopHandle } from '@/lib/shop-handle';
 import { verifyHumanUser } from '@/lib/captcha';
 
-const registerSchema = z.object({
-  email: z.string().email(),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters long')
-    .max(72),
-  name: z.string().min(1),
-  role: z.enum(['BUYER', 'SELLER']).default('BUYER'),
-  // Seller-specific fields
-  shopName: z.string().optional(),
-  displayName: z.string().optional(),
-  bio: z.string().optional(),
-  region: z.string().optional(),
-  // Bot protection fields
-  turnstileToken: z.string().optional(),
-  honeypot: z.string().optional(),
-});
+const registerSchema = z
+  .object({
+    email: z.string().trim().email(),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters long')
+      .max(72),
+    name: z.string().trim().min(1).max(100),
+    role: z.enum(['BUYER', 'SELLER']).default('BUYER'),
+    // Seller-specific fields
+    shopName: z.string().trim().max(100).default(''),
+    displayName: z.string().trim().max(100).default(''),
+    bio: z.string().trim().max(500).default(''),
+    region: z.string().trim().max(100).default(''),
+    // Bot protection fields
+    turnstileToken: z.string().optional(),
+    honeypot: z.string().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.role !== 'SELLER') return;
+    for (const field of ['shopName', 'displayName'] as const) {
+      if (!data[field])
+        ctx.addIssue({ code: 'custom', path: [field], message: 'Required' });
+    }
+  });
+
+function emailTaken() {
+  return NextResponse.json(
+    { code: 'EMAIL_TAKEN', error: 'User already exists' },
+    { status: 400 }
+  );
+}
+
+// Prisma 7's pg adapter reports the unique index under the driver error.
+function uniqueField(error: unknown) {
+  const failure = error as {
+    code?: string;
+    meta?: {
+      target?: string[];
+      driverAdapterError?: {
+        cause?: { constraint?: { index?: string; fields?: string[] } };
+      };
+    };
+  };
+  if (failure?.code !== 'P2002') return;
+  const constraint = failure.meta?.driverAdapterError?.cause?.constraint;
+  if (constraint?.index === 'SellerProfile_handle_key') return 'handle';
+  if (constraint?.index === 'User_email_key') return 'email';
+  const fields = constraint?.fields ?? failure.meta?.target;
+  if (fields?.length === 1) return fields[0];
+}
 
 export const POST = withRateLimit(
   authRateLimit,
   async function (request: NextRequest) {
     try {
       const json = await readJsonObject(request);
-      if (!json.ok) return json.response;
+      if (!json.ok)
+        return NextResponse.json(
+          { code: 'INVALID_INPUT', error: INVALID_JSON },
+          { status: 400 }
+        );
       const body = json.data;
       const {
         email,
@@ -60,7 +99,10 @@ export const POST = withRateLimit(
 
       if (!humanCheck.isHuman) {
         return NextResponse.json(
-          { error: humanCheck.error || 'Bot detection failed' },
+          {
+            code: 'HUMAN_CHECK',
+            error: humanCheck.error || 'Bot detection failed',
+          },
           { status: 403 }
         );
       }
@@ -68,7 +110,7 @@ export const POST = withRateLimit(
       // Validate email format
       if (!validateEmail(email)) {
         return NextResponse.json(
-          { error: 'Invalid email format' },
+          { code: 'INVALID_EMAIL', error: 'Invalid email format' },
           { status: 400 }
         );
       }
@@ -78,6 +120,7 @@ export const POST = withRateLimit(
       if (!passwordValidation.valid) {
         return NextResponse.json(
           {
+            code: 'INVALID_PASSWORD',
             error: 'Password does not meet security requirements',
             details: passwordValidation.errors,
           },
@@ -88,65 +131,75 @@ export const POST = withRateLimit(
       // Check if user already exists
       const existingUser = await prisma.user.findUnique({
         where: { email },
+        select: { id: true },
       });
+      if (existingUser) return emailTaken();
 
-      if (existingUser) {
-        return NextResponse.json(
-          { error: 'User already exists' },
-          { status: 400 }
-        );
-      }
-
-      // Hash password
-      const hashedPassword = await bcrypt.hash(password, 10);
-
-      // Build data object; if SELLER ensure sellerProfile.create has handle
-      const user = await prisma.user.create({
-        data: {
-          email,
-          password: hashedPassword,
-          name,
-          role,
-          ...(role === 'SELLER' && shopName && displayName
-            ? {
-                sellerProfile: {
-                  create: {
-                    shopName,
-                    displayName,
-                    bio: bio || null,
-                    region: region || null,
-                    handle:
-                      (shopName || displayName)
-                        .toLowerCase()
-                        .replace(/[^a-z0-9-]+/g, '-')
-                        .slice(0, 30) || `shop-${Date.now()}`,
-                  },
+      const hash = await bcrypt.hash(password, 10);
+      // Each nested write is atomic. Retry the entire write only for a taken handle.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const user = await prisma.user.create({
+            data: {
+              email,
+              password: hash,
+              name,
+              role,
+              sellerProfile:
+                role === 'SELLER'
+                  ? {
+                      create: {
+                        shopName,
+                        displayName,
+                        bio: bio || null,
+                        region: region || null,
+                        handle: shopHandle(shopName, attempt > 0),
+                      },
+                    }
+                  : undefined,
+            },
+            select: {
+              id: true,
+              email: true,
+              name: true,
+              role: true,
+              sellerProfile: {
+                select: {
+                  id: true,
+                  handle: true,
+                  shopName: true,
+                  displayName: true,
+                  region: true,
+                  bio: true,
                 },
-              }
-            : {}),
-        },
-        include: { sellerProfile: true },
-      });
-
-      // Remove password from response
-      const { password: _password, ...userWithoutPassword } = user;
-
-      return NextResponse.json({
-        message: 'User created successfully',
-        user: userWithoutPassword,
-      });
+              },
+            },
+          });
+          return NextResponse.json({
+            message: 'User created successfully',
+            user,
+          });
+        } catch (error) {
+          const field = uniqueField(error);
+          if (field === 'email') return emailTaken();
+          if (field !== 'handle' || role !== 'SELLER' || attempt >= 3)
+            throw error;
+        }
+      }
     } catch (error) {
-      console.error('Registration failed');
-
       if (error instanceof z.ZodError) {
         return NextResponse.json(
-          { error: 'Invalid input', details: error.issues },
+          {
+            code: 'INVALID_INPUT',
+            error: 'Invalid input',
+            details: error.issues.map(({ path, code }) => ({ path, code })),
+          },
           { status: 400 }
         );
       }
-
+      console.error('Registration failed');
       return NextResponse.json(
-        { error: 'Internal server error' },
+        { code: 'REGISTRATION_FAILED', error: 'Internal server error' },
         { status: 500 }
       );
     }

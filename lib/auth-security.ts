@@ -5,7 +5,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { withinBcryptLimit } from './password-reset';
+import { failedPasswordRules } from './password-rules';
 
 // Configuration constants
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -20,45 +20,8 @@ export function validatePasswordComplexity(password: string): {
   valid: boolean;
   errors: string[];
 } {
-  const errors: string[] = [];
-
-  if (password.length < 8) {
-    errors.push('Password must be at least 8 characters long');
-  }
-
-  if (!withinBcryptLimit(password)) {
-    errors.push('Password must not exceed 72 UTF-8 bytes');
-  }
-
-  if (!/[a-z]/.test(password)) {
-    errors.push('Password must contain at least one lowercase letter');
-  }
-
-  if (!/[A-Z]/.test(password)) {
-    errors.push('Password must contain at least one uppercase letter');
-  }
-
-  if (!/[0-9]/.test(password)) {
-    errors.push('Password must contain at least one number');
-  }
-
-  // Check for common patterns
-  const commonPatterns = [
-    /(.)\1{3,}/, // 4+ repeated characters
-    /123456|654321|qwerty|password|admin/i, // Common sequences
-  ];
-
-  for (const pattern of commonPatterns) {
-    if (pattern.test(password)) {
-      errors.push('Password contains common patterns that are not secure');
-      break;
-    }
-  }
-
-  return {
-    valid: errors.length === 0,
-    errors,
-  };
+  const errors = failedPasswordRules(password).map(rule => rule.error);
+  return { valid: errors.length === 0, errors };
 }
 
 function remainingSeconds(resetTime: Date): number {

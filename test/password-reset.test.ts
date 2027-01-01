@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import * as rules from '../lib/password-rules';
+import { shopHandle } from '../lib/shop-handle';
 import * as resets from '../lib/password-reset';
 import * as rateWindow from '../lib/rate-limit-window';
 import { loadRoute } from './helpers/load-route';
@@ -145,7 +147,7 @@ async function run() {
     validateEmail: (email: string) => boolean;
   }>('lib/auth-security.ts', {
     './prisma': { prisma: {} },
-    './password-reset': resets,
+    './password-rules': rules,
   });
   const dependencies = {
     'next/server': { NextResponse },
@@ -434,6 +436,26 @@ async function run() {
       },
     }
   );
+  for (const [value, valid] of [
+    ['ababaBA1', true],
+    ['Ab1!xyxyxy', true],
+    ['Ab1!xxxx', false],
+    ['Ab1!xxxz', true],
+    ['Ab1!qwerty', false],
+    ['Abcdefg1', true],
+    ['Abcdef1', false],
+    ['Aa1!' + 'شک'.repeat(17), true],
+    ['Aa1!' + 'شک'.repeat(17) + 'a', false],
+  ] as const) {
+    const browser = rules.failedPasswordRules(value);
+    const server = security.validatePasswordComplexity(value);
+    assert.equal(browser.length === 0, valid);
+    assert.equal(server.valid, valid);
+    assert.deepEqual(
+      server.errors,
+      browser.map(rule => rule.error)
+    );
+  }
   const freshPassword = 'Aa1!'.repeat(18);
   assert.equal(security.validatePasswordComplexity(freshPassword).valid, true);
   assert.equal(
@@ -457,15 +479,46 @@ async function run() {
     'A legacy current password above72 bytes must remain usable to select a bounded new password'
   );
   assert.equal(changing.state().user.password, 'synthetic-changed-hash');
+  assert.equal(shopHandle('  --Clay  &  WOOD---  '), 'clay-wood');
+  assert.equal(shopHandle('a'.repeat(29) + ' b'), 'a'.repeat(29));
+  assert.equal(shopHandle('b'.repeat(40)), 'b'.repeat(30));
+  for (const name of ['سفال لالجین', 'آب', '--', 'x', 'ab']) {
+    assert.match(shopHandle(name), /^shop-[a-z0-9]{8}$/);
+  }
+  assert.match(shopHandle('a'.repeat(20) + ' bb', true), /^a{20}-[a-z0-9]{8}$/);
   const register = loadRoute<{ POST: Handler }>(
     'app/api/auth/register/route.ts',
     {
       '@/lib/json-input': jsonInput,
+      '@/lib/shop-handle': { shopHandle },
       ...dependencies,
       '@/lib/db': { prisma: {} },
       '@/lib/captcha': { verifyHumanUser: async () => ({ isHuman: true }) },
     }
   );
+  const seller = {
+    name: 'Maker',
+    email: 'maker@example.invalid',
+    role: 'SELLER',
+    password: freshPassword,
+    shopName: 'Clay',
+    displayName: 'Maker',
+  };
+  for (const invalid of [
+    { name: ' ' },
+    { shopName: ' ' },
+    { displayName: ' ' },
+    ...['name', 'shopName', 'displayName', 'region'].map(field => ({
+      [field]: 'a'.repeat(101),
+    })),
+    { bio: 'a'.repeat(501) },
+  ]) {
+    const response = await register.POST(
+      request('register', { ...seller, ...invalid })
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, 'INVALID_INPUT');
+  }
   for (const tooLong of [freshPassword + 'x', 'Aa1!' + 'چx'.repeat(23)]) {
     const attempt = await accountRoute.POST(
       request('account/password', {

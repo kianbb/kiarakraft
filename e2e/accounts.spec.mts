@@ -1,0 +1,154 @@
+import { randomBytes } from 'node:crypto';
+import { type Page } from '@playwright/test';
+import { checkLayout } from './layout.mjs';
+import {
+  expect,
+  locales,
+  messages,
+  openPage,
+  seededBowl,
+  test,
+} from './support.mjs';
+
+for (const locale of locales) {
+  const t = messages[locale].auth;
+  for (const [route, title] of [
+    ['/sell', messages[locale].sell.title],
+    ['/auth/register?role=seller', t.register],
+    ['/auth/login', t.login],
+    ['/forgot-password', t.forgotPassword],
+    ['/reset-password?token=synthetic', t.resetPassword],
+  ]) {
+    test(`${locale} ${route} account page layout`, async ({
+      scenario,
+      isMobile,
+    }) => {
+      const page = await scenario.newPage();
+      const main = page.getByRole('main');
+      if (route.startsWith('/reset-password')) {
+        // Render the valid form without sending email or changing an account.
+        await page.route('**/api/auth/reset-password?token=synthetic', route =>
+          route.fulfill({
+            json: { valid: true, email: scenario.sellerEmail },
+          })
+        );
+      }
+      await openPage(page, locale, route);
+      await expect(
+        main.getByRole('heading', { level: 1, name: title })
+      ).toBeVisible();
+      if (route !== '/sell') {
+        await expect(main.locator('button[type=submit]')).toBeEnabled();
+        await expect(main.locator('form')).toHaveAttribute('method', 'post');
+      }
+      if (route.startsWith('/reset-password')) {
+        await expect(
+          main.getByLabel(t.newPassword, { exact: true })
+        ).toBeVisible();
+        await expect(page).toHaveURL(`/${locale}/reset-password`);
+        await expect(page.locator('a[href*="token="]')).toHaveCount(0);
+      }
+      await checkLayout(page, isMobile);
+    });
+  }
+}
+
+async function fillBuyer(page: Page, email: string) {
+  const t = messages.fa.auth;
+  const form = page.getByRole('main').locator('form');
+  await form.getByLabel(t.name, { exact: true }).fill('خریدار آزمایشی');
+  await form.getByLabel(t.email, { exact: true }).fill(email);
+  const password = randomBytes(16).toString('base64url') + 'Aa7!';
+  try {
+    await form.getByLabel(t.password, { exact: true }).fill(password);
+    await form.getByLabel(t.confirmPassword, { exact: true }).fill(password);
+  } catch {
+    throw new Error('Could not fill synthetic passwords.');
+  }
+  await form.getByRole('button', { name: t.register }).click();
+}
+
+test('buyer returns to the product after registration', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  const product = `/fa/product/${seededBowl}`;
+  const callback = '?callbackUrl=' + encodeURIComponent(product);
+  const main = page.getByRole('main');
+  await openPage(page, 'fa', '/auth/login' + callback);
+  await main
+    .getByRole('link', { name: messages.fa.auth.register, exact: true })
+    .click();
+  await expect(page).toHaveURL('/fa/auth/register' + callback);
+  await expect(
+    main.getByRole('link', { name: messages.fa.auth.login, exact: true })
+  ).toHaveAttribute('href', '/fa/auth/login' + callback);
+  await fillBuyer(page, scenario.sellerEmail);
+  await expect(page).toHaveURL(product);
+  await openPage(page, 'fa', '/sell');
+  await expect(main.getByText(messages.fa.sell.separateAccount)).toBeVisible();
+});
+
+test('wrong password keeps the email', async ({ scenario }) => {
+  const page = await scenario.newPage();
+  const t = messages.en.auth;
+  await openPage(page, 'en', '/auth/login');
+  const main = page.getByRole('main');
+  const email = main.getByLabel(t.email, { exact: true });
+  await email.fill('buyer@kiarakraft.invalid');
+  await main.getByLabel(t.password, { exact: true }).fill('incorrect');
+  await main.getByRole('button', { name: t.login, exact: true }).click();
+  await expect(main.getByRole('alert')).toHaveText(t.invalidCredentials);
+  await expect(email).toHaveValue('buyer@kiarakraft.invalid');
+});
+
+test('a lost registration response leaves the details and offers sign-in', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  const t = messages.fa.auth;
+  await page.route('**/api/auth/register', route =>
+    route.abort('connectionreset')
+  );
+  await openPage(page, 'fa', '/auth/register');
+  await fillBuyer(page, scenario.sellerEmail);
+  const main = page.getByRole('main');
+  const notice = main.getByRole('alert');
+  await expect(notice).toContainText(t.uncertain);
+  await expect(notice.getByRole('link', { name: t.login })).toHaveAttribute(
+    'href',
+    '/fa/auth/login'
+  );
+  await expect(main.getByLabel(t.email, { exact: true })).toHaveValue(
+    scenario.sellerEmail
+  );
+});
+
+test('seller fields follow the selected role and focus the first error', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  const t = messages.fa.auth;
+  await openPage(page, 'fa', '/auth/register');
+  const main = page.getByRole('main');
+  const submit = main.getByRole('button', { name: t.register, exact: true });
+  const email = main.getByLabel(t.email, { exact: true });
+  await main.getByLabel(t.name, { exact: true }).fill('نام آزمایشی');
+  await main.getByRole('radio', { name: t.seller }).check();
+  await submit.click();
+  await expect(email).toBeFocused();
+  await expect(main.getByText(t.shopNameRequired)).toBeVisible();
+  await expect(main.getByText(t.displayNameRequired)).toBeVisible();
+  await email.fill(scenario.sellerEmail);
+  await submit.click();
+  await expect(main.getByLabel(t.shopName, { exact: true })).toBeFocused();
+  const toggle = main.getByRole('checkbox', { name: t.showPassword });
+  await toggle.check();
+  await expect(main.getByLabel(t.password, { exact: true })).toHaveAttribute(
+    'type',
+    'text'
+  );
+  await expect(
+    main.getByLabel(t.confirmPassword, { exact: true })
+  ).toHaveAttribute('type', 'text');
+});

@@ -7,9 +7,7 @@ const TOKEN_PATTERN = /^v1\.(0|[1-9]\d{0,15})\.([A-Za-z0-9_-]{43})$/;
 const TOKEN_LIFETIME_MS = 60 * 60 * 1000;
 export const MAX_RESET_BODY_BYTES = 8192;
 
-export function withinBcryptLimit(value: string): boolean {
-  return Buffer.byteLength(value, 'utf8') <= 72;
-}
+export { withinBcryptLimit } from './password-rules';
 
 export class ResetInputError extends Error {
   constructor(public readonly status: 400 | 413) {

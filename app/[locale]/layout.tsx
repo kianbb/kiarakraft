@@ -178,6 +178,14 @@ export default async function LocaleLayout({
       className={`${inter.variable} ${vazirmatn.variable}`}
     >
       <head>
+        {/* The reset page reads the email link on the server. Strip the token
+            before analytics and the language switcher read the browser URL. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "if (/^\\/(fa|en)\\/reset-password\\/?$/.test(location.pathname) && location.search) history.replaceState(history.state, '', location.pathname)",
+          }}
+        />
         {!staging && (
           <>
             <link
