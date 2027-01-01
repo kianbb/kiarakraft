@@ -12,6 +12,7 @@ import {
 } from '@/lib/product-moderation';
 import { prisma } from '@/lib/prisma';
 import { Button } from '@/components/ui/button';
+import { ProductFacts } from '@/components/products/ProductFacts';
 import { reviewProduct } from './actions';
 
 export default async function ProductModerationPage({
@@ -30,7 +31,7 @@ export default async function ProductModerationPage({
   const [t, categories, entries] = await Promise.all([
     getTranslations({ locale, namespace: 'admin' }),
     getTranslations({ locale, namespace: 'categories' }),
-    // Keep the gallery and the submitted revision on the same snapshot.
+    // Keep facts, gallery and submitted revision on the same snapshot.
     prisma.$transaction(tx => tx.product.findMany(reviewPageQuery(page)), {
       isolationLevel: 'RepeatableRead',
     }),
@@ -42,7 +43,9 @@ export default async function ProductModerationPage({
 
   return (
     <div className="container mx-auto space-y-6 px-4 py-8">
-      <h1 className="text-3xl font-bold">{t('productModeration')}</h1>
+      <h1 className="text-3xl font-bold wrap-anywhere">
+        {t('productModeration')}
+      </h1>
       {query.notice === 'changed' && (
         <p role="alert">{t('moderationChanged')}</p>
       )}
@@ -94,6 +97,11 @@ export default async function ProductModerationPage({
                   </ul>
                 )}
                 <p className="whitespace-pre-wrap">{product.description}</p>
+                <ProductFacts
+                  attributes={product.attributes}
+                  locale={locale}
+                  heading="h3"
+                />
                 <dl className="space-y-2">
                   <div>
                     <dt className="font-semibold">{t('reviewCategory')}</dt>

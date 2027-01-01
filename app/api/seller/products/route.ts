@@ -7,6 +7,8 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
   createProductSchema,
+  changedFacts,
+  sellerProductWithFacts,
   resolveCategory,
   ProductInputError,
   readProductInput,
@@ -107,6 +109,9 @@ export const POST = withRateLimit(
           data: {
             title: data.name,
             description: data.description,
+            attributes: data.facts
+              ? { create: changedFacts(data.facts) }
+              : undefined,
             priceToman: data.price,
             stock: data.stock,
             slug: data.slug || generateSlug(data.name),
@@ -139,13 +144,16 @@ export const POST = withRateLimit(
         await recordEvent(tx, { ...attribution, type: 'LISTING_SUBMITTED' });
         return tx.product.findUniqueOrThrow({
           where: { id: created.id },
-          include: { images: { orderBy: { sortOrder: 'asc' } } },
+          include: {
+            images: { orderBy: { sortOrder: 'asc' } },
+            attributes: { select: { key: true, value: true } },
+          },
         });
       });
 
       if (!manualReview) scheduleJobs();
       return NextResponse.json({
-        ...product,
+        ...sellerProductWithFacts(product),
         message:
           'Product is under review. You will be notified once the review is complete.',
       });

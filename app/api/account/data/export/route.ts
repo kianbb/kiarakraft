@@ -118,6 +118,7 @@ export async function GET() {
                   title: true,
                   slug: true,
                   priceToman: true,
+                  attributes: { select: { key: true, value: true } },
                   stock: true,
                   active: true,
                   createdAt: true,

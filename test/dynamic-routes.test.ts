@@ -505,6 +505,7 @@ async function run() {
   };
   const sellerProduct = {
     id: 'owned-product',
+    attributes: [{ key: 'MATERIAL', value: 'Clay' }],
     title: 'Handmade bowl',
     slug: 'handmade-bowl',
     priceToman: 250_000,
@@ -604,9 +605,9 @@ async function run() {
               where: { userId: string };
               select: Record<
                 string,
-                boolean | { select: Record<string, boolean> }
+                boolean | { select: Record<string, unknown> }
               > & {
-                products: { select: Record<string, boolean> };
+                products: { select: Record<string, unknown> };
               };
             }) => {
               sellerProfileLookups++;
@@ -616,10 +617,15 @@ async function run() {
                 Object.entries(sellerProfileRead.sellerSelfProfileSelect).sort()
               );
               assert.deepEqual(
-                Object.entries(products.select).sort(),
+                Object.entries(structuredClone(products.select)).sort(),
                 Object.keys(sellerProduct)
                   .sort()
-                  .map(key => [key, true])
+                  .map(key => [
+                    key,
+                    key === 'attributes'
+                      ? { select: { key: true, value: true } }
+                      : true,
+                  ])
               );
               return {
                 ...Object.fromEntries(

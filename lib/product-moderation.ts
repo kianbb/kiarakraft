@@ -170,6 +170,7 @@ export function reviewPageQuery(page: number) {
       eligibilityReasons: true,
       title: true,
       description: true,
+      attributes: { select: { key: true, value: true } },
       category: { select: { slug: true, name: true } },
       tags: true,
       images: {

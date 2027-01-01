@@ -7,6 +7,8 @@ import { Notice } from '@/components/checkout/PurchasePage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
+  factNames,
+  type ProductFacts,
   isListingText,
   parseProductNumber,
   parseTags,
@@ -24,9 +26,22 @@ const labels = {
   stock: 'productStock',
   tags: 'productTags',
 } as const;
-type Field = keyof typeof labels;
-type Values = Record<Field, string>;
+const fields = [
+  'title',
+  'description',
+  'category',
+  ...factNames,
+  'price',
+  'stock',
+  'tags',
+] as const;
+type Field = (typeof fields)[number];
+type Values = Record<keyof typeof labels, string> & ProductFacts;
 type Errors = Partial<Record<Field | 'images', string>>;
+
+function isBaseField(name: Field): name is keyof typeof labels {
+  return Object.hasOwn(labels, name);
+}
 
 export function ProductForm({
   id,
@@ -46,6 +61,7 @@ export function ProductForm({
   images: Photo[];
 }) {
   const t = useTranslations('seller');
+  const details = useTranslations('productFacts');
   const locale = useLocale();
   const router = useRouter();
   const ready = useHydrated();
@@ -60,9 +76,9 @@ export function ProductForm({
   const price = parseProductNumber(values.price);
   const stock = parseProductNumber(values.stock);
   const changed = (field: Field) =>
-    values[field] !== initial[field] ||
+    (values[field] ?? '') !== (initial[field] ?? '') ||
     (field === 'tags' && removed.length > 0);
-  const fieldsChanged = (Object.keys(labels) as Field[]).some(changed);
+  const fieldsChanged = fields.some(changed);
   const dirty =
     fieldsChanged || (!id && photos.items.length > 0) || photos.pending;
 
@@ -78,6 +94,7 @@ export function ProductForm({
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  const shortFactError = t('factError', { max: limits.fact });
   const invalid = {
     images: photos.failures.length ? t('resolveUploads') : t('photoRequired'),
     title: t('nameError', { max: limits.title }),
@@ -86,6 +103,11 @@ export function ProductForm({
       max: limits.description,
     }),
     category: t('selectCategory'),
+    material: shortFactError,
+    technique: shortFactError,
+    region: shortFactError,
+    dimensions: shortFactError,
+    care: t('factError', { max: limits.care }),
     price: t('priceError'),
     stock: t('stockError'),
     tags: t('tagsError', { count: limits.tags, max: limits.tag }),
@@ -93,9 +115,7 @@ export function ProductForm({
 
   function showErrors(next: Errors) {
     setErrors(next);
-    const first = ['images', ...Object.keys(labels)].find(
-      key => next[key as keyof Errors]
-    );
+    const first = next.images ? 'images' : fields.find(key => next[key]);
     if (first)
       requestAnimationFrame(() => {
         const control = document.getElementById(first);
@@ -132,6 +152,15 @@ export function ProductForm({
     )
       next.description = invalid.description;
     if (!values.category) next.category = invalid.category;
+    const facts: ProductFacts = {};
+    for (const name of factNames) {
+      if (!changed(name)) continue;
+      const value = values[name] ?? '';
+      if (value.length > (name === 'care' ? limits.care : limits.fact))
+        next[name] = invalid[name];
+      else if (!isListingText(value)) next[name] = t('plainText');
+      facts[name] = value;
+    }
     if (price === null || price < limits.priceMin) next.price = invalid.price;
     if (stock === null) next.stock = invalid.stock;
     if (
@@ -182,13 +211,18 @@ export function ProductForm({
         {
           method: id ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...body, useAI: false }),
+          body: JSON.stringify({
+            ...body,
+            facts: Object.keys(facts).length ? facts : undefined,
+            useAI: false,
+          }),
         }
       );
       if (response.status === 400) {
         const { fields } = await response.json();
         for (const path of Object.keys(fields ?? {})) {
-          const key = path.split('.')[0];
+          const [root, child] = path.split('.');
+          const key = root === 'facts' ? child : root;
           const field =
             key === 'name' ? 'title' : key === 'priceToman' ? 'price' : key;
           if (Object.hasOwn(invalid, field))
@@ -235,22 +269,22 @@ export function ProductForm({
     const numeric = name === 'price' || name === 'stock';
     const props = {
       id: name,
-      value: values[name],
-      required: name !== 'tags',
+      value: values[name] ?? '',
+      required: name !== 'tags' && isBaseField(name),
       disabled: saving,
       'aria-invalid': !!errors[name],
       'aria-describedby': name + '-hint',
       dir: numeric ? 'ltr' : 'auto',
     };
     return (
-      <div className="min-w-0 space-y-1">
+      <div key={name} className="min-w-0 space-y-1">
         <label className="block font-semibold" htmlFor={name}>
-          {t(labels[name])}
+          {isBaseField(name) ? t(labels[name]) : details(name)}
         </label>
-        {name === 'description' ? (
+        {name === 'description' || name === 'care' ? (
           <textarea
             {...props}
-            rows={5}
+            rows={name === 'care' ? 3 : 5}
             onChange={event => change(name, event.target.value)}
             className="block w-full rounded-control border border-input bg-background px-3 py-2 aria-invalid:border-destructive"
           />
@@ -331,6 +365,15 @@ export function ProductForm({
             {errors.category}
           </p>
         )}
+      </fieldset>
+      <fieldset className="min-w-0 space-y-4 border-t pt-4 wrap-anywhere">
+        <legend className="max-w-full pe-3 font-bold">
+          {details('heading')}{' '}
+          <span className="font-normal text-muted-foreground">
+            {t('factsOptional')}
+          </span>
+        </legend>
+        {factNames.map(name => field(name, t(`factExamples.${name}`)))}
       </fieldset>
       <div className="flex flex-wrap gap-5 [&>*]:grow [&>*]:basis-56">
         {field('price', price ? formatPrice(price, locale) : t('priceHelp'))}

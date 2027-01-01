@@ -10,6 +10,8 @@ import {
   updateProductSchema,
   resolveCategory,
   changedTags,
+  changedFacts,
+  sellerProductWithFacts,
   ProductInputError,
   readProductInput,
 } from '@/lib/product-input';
@@ -60,6 +62,7 @@ export async function GET(
       include: {
         images: { orderBy: { sortOrder: 'asc' } },
         category: true,
+        attributes: { select: { key: true, value: true } },
       },
     });
 
@@ -67,7 +70,7 @@ export async function GET(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    return NextResponse.json(product);
+    return NextResponse.json(sellerProductWithFacts(product));
   } catch (error) {
     console.error('❌ [API GET] Error fetching product:', error);
     const Sentry = await getSentry();
@@ -155,6 +158,15 @@ async function handlePUT(
       const previous = await lockProduct(tx, productId, sellerProfile.id);
       if (!previous) return null;
       const categoryId = await resolveCategory(tx, data.category);
+      const changes = data.facts
+        ? changedFacts(
+            data.facts,
+            await tx.productAttribute.findMany({
+              where: { productId },
+              select: { key: true, value: true },
+            })
+          )
+        : [];
       const textChanged =
         (data.title !== undefined && data.title !== previous.title) ||
         (data.description !== undefined &&
@@ -175,6 +187,7 @@ async function handlePUT(
         previous.eligibilityStatus === 'APPROVED' &&
         data.active === undefined &&
         !textChanged &&
+        !changes.length &&
         !categoryChanged &&
         tags === undefined
       ) {
@@ -182,6 +195,16 @@ async function handlePUT(
         return { product, submitted: false };
       }
 
+      for (const { key, value } of changes) {
+        const where = { productId_key: { productId, key } };
+        if (value)
+          await tx.productAttribute.upsert({
+            where,
+            create: { productId, key, value },
+            update: { value },
+          });
+        else await tx.productAttribute.delete({ where });
+      }
       const updated = await tx.product.update({
         where,
         data: {

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { productFacts } from '@/lib/product-fields';
 import { AIBudgetError } from '@/lib/ai-budget';
 import { recordEvent } from '@/lib/events';
 import { revalidateProduct } from '@/lib/cache';
@@ -20,10 +21,11 @@ import {
   type JobHandlers,
 } from './registry';
 
-function currentProduct(id: string, revision: number) {
+function currentProduct(id: string, revision: number, forAssessment = false) {
   return prisma.product.findUnique({
     where: { id, revision },
     include: {
+      attributes: forAssessment && { select: { key: true, value: true } },
       images: { orderBy: { sortOrder: 'asc' }, select: { url: true }, take: 1 },
       category: { select: { slug: true, name: true } },
       seller: { select: { userId: true } },
@@ -167,7 +169,7 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
   { productId },
   { sourceRevision, signal }
 ) => {
-  const product = await currentProduct(productId, sourceRevision);
+  const product = await currentProduct(productId, sourceRevision, true);
   if (!product || !canAssess(product)) return { note: 'superseded' };
   await advanceProgress(productId, sourceRevision, 'step3');
   let result: JobResult = {};
@@ -182,6 +184,7 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
         categorySlug: product.category?.slug,
         categoryName: product.category?.name,
         tags: reviewTags(product.tags),
+        facts: productFacts(product.attributes),
         price: product.priceToman,
         userId: product.seller.userId,
         signal,

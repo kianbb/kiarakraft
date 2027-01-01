@@ -354,6 +354,13 @@ async function run() {
   const metadata = {
     categorySlug: 'ceramics',
     categoryName: 'Ceramics',
+    facts: {
+      material: 'گل رس',
+      technique: 'Hand thrown',
+      region: 'لالجین',
+      dimensions: 'قطر ۲۰ سانتی‌متر',
+      care: 'Wash by hand',
+    },
     tags: ['آبی', 'changed "tag"'],
   };
   const triage = fixture(undefined, {

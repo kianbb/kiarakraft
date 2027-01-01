@@ -429,6 +429,14 @@
     "validatingToken": "Checking your reset link…",
     "checkFailed": "We couldn’t check the link. Check your connection and reopen the link in your email."
   },
+  "productFacts": {
+    "heading": "Product details",
+    "material": "Material",
+    "technique": "How it’s made",
+    "region": "Where it’s made",
+    "dimensions": "Dimensions",
+    "care": "Care instructions"
+  },
   "seller": {
     "sellerOnboarding": "Seller Onboarding",
     "onboardingDescription": "Complete your shop information to start selling on Kiara Kraft",
@@ -513,7 +521,16 @@
     "stockError": "Enter how many you have as a whole number. Use zero if sold out.",
     "tagsError": "Use up to {count, number} tags of at most {max, number} characters each.",
     "plainText": "Remove links and code from this text.",
-    "approvedChanges": "We review changes to text, category, tags or photos before buyers see them, while price and stock changes take effect immediately.",
+    "factsOptional": "(optional)",
+    "factExamples": {
+      "material": "For example, red clay and glaze",
+      "technique": "For example, shaped on a potter’s wheel",
+      "region": "For example, Lalejin, Hamadan",
+      "dimensions": "For example, 20 cm across and 8 cm tall",
+      "care": "For example, wash by hand with a soft sponge."
+    },
+    "factError": "Use up to {max, number} characters.",
+    "approvedChanges": "We review changes to text, product details, category, tags or photos before buyers see them. Price and stock changes take effect immediately.",
     "productSaveFailed": "We couldn’t confirm the save. Your entries are still here. Please try again.",
     "chooseImages": "Add photos",
     "photoHelp": "Add up to {count, number} photos. The first is the cover buyers see.",

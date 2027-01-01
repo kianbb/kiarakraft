@@ -51,9 +51,17 @@ const eventTypes = ['EventType', 'EventActorRole'];
 const eventPrivileges = 'SELECT, INSERT';
 const viewTables = ['ProductViewDaily'];
 const viewPrivileges = jobPrivileges;
+const attributeTables = ['ProductAttribute'];
+const attributeTypes = ['ProductAttributeKey'];
+const attributePrivileges = jobPrivileges;
 export const grants = {
   ...baseGrants,
-  [jobPrivileges]: [...baseGrants[jobPrivileges], ...jobTables, ...viewTables],
+  [jobPrivileges]: [
+    ...baseGrants[jobPrivileges],
+    ...jobTables,
+    ...viewTables,
+    ...attributeTables,
+  ],
   [eventPrivileges]: [...baseGrants[eventPrivileges], ...eventTables],
 };
 
@@ -80,6 +88,7 @@ export function runtimeGrantSql(login) {
     jobGrantSql(login),
     grantSql(login, eventTables, eventPrivileges, eventTypes),
     grantSql(login, viewTables, viewPrivileges),
+    grantSql(login, attributeTables, attributePrivileges, attributeTypes),
   ].join('\n');
 }
 
@@ -115,6 +124,15 @@ export async function verifyEventGrants(client) {
 export async function verifyRuntimeGrants(client) {
   await verifyJobGrants(client);
   await verifyEventGrants(client);
+  if (
+    !(await hasGrants(
+      client,
+      attributeTables,
+      attributePrivileges,
+      attributeTypes
+    ))
+  )
+    throw new Error('Missing runtime product attribute privileges');
 }
 
 // Print SQL only. This tool never connects to a database.

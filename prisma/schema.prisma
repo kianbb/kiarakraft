@@ -92,6 +92,7 @@ model Product {
   tags                  Json? // Array of strings for product tags
   cartItems             CartItem[]
   images                ListingImage[]
+  attributes            ProductAttribute[]
   orderItems            OrderItem[]
   wishlistItems         WishlistItem[]
   category              Category?                     @relation(fields: [categoryId], references: [id])
@@ -102,6 +103,24 @@ model Product {
 
   @@index([description(ops: raw("gin_trgm_ops"))], map: "product_desc_trgm_idx", type: Gin)
   @@index([title(ops: raw("gin_trgm_ops"))], map: "product_title_trgm_idx", type: Gin)
+}
+
+enum ProductAttributeKey {
+  MATERIAL
+  TECHNIQUE
+  REGION
+  DIMENSIONS
+  CARE
+}
+
+model ProductAttribute {
+  id        String              @id @default(cuid())
+  productId String
+  key       ProductAttributeKey
+  value     String
+  product   Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, key])
 }
 
 model ProductTranslation {

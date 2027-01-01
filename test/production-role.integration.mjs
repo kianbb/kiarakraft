@@ -66,7 +66,7 @@ async function checkGrants(runtime) {
       }
     }
   }
-  assert.equal(checked, 196);
+  assert.equal(checked, 203);
 }
 
 async function verifyFixtureCommerce(runtime, id) {
@@ -212,6 +212,7 @@ async function verifyJobWriters(guarded) {
           slug: id,
           name: 'کاسه',
           description: 'Synthetic listing',
+          facts: { material: 'Clay' },
           price: 250000,
           stock: 2,
           useAI: false,
@@ -552,13 +553,14 @@ async function main() {
        CROSS JOIN LATERAL aclexplode(t.typacl) acl
        JOIN pg_roles r ON r.oid = acl.grantee
        WHERE n.nspname = 'public' AND r.rolname = $1
-         AND t.typname IN ('EventActorRole', 'EventType') AND acl.privilege_type = 'USAGE'
+         AND t.typname IN ('EventActorRole', 'EventType', 'ProductAttributeKey') AND acl.privilege_type = 'USAGE'
        ORDER BY t.typname`,
       [roleName]
     );
     assert.deepEqual(enumGrants.rows, [
       { name: 'EventActorRole' },
       { name: 'EventType' },
+      { name: 'ProductAttributeKey' },
     ]);
     await owner.query(`REVOKE INSERT ON TABLE ${table('Event')} FROM ${role}`);
     await assert.rejects(
@@ -573,6 +575,15 @@ async function main() {
     await assert.rejects(
       verifyRuntimeGrants(runtime),
       /Missing runtime product view privileges/
+    );
+    await owner.query(grantSql);
+    await verifyRuntimeGrants(runtime);
+    await owner.query(
+      `REVOKE DELETE ON TABLE ${table('ProductAttribute')} FROM ${role}`
+    );
+    await assert.rejects(
+      verifyRuntimeGrants(runtime),
+      /Missing runtime product attribute privileges/
     );
     await owner.query(grantSql);
     await verifyRuntimeGrants(runtime);
@@ -631,5 +642,5 @@ async function main() {
 
 await main();
 console.log(
-  'Restricted login, 196 table privilege checks, listing and order events, offline capture, job batch, daily view retention, denials and rollback passed.'
+  'Restricted login, 203 table privilege checks, listing and order events, offline capture, job batch, daily view retention, denials and rollback passed.'
 );

@@ -11,6 +11,7 @@ import {
 } from '@/lib/translator';
 import { Badge } from '@/components/ui/badge';
 import { ProductGallery } from '@/components/products/ProductGallery';
+import { ProductFacts } from '@/components/products/ProductFacts';
 import { ProductCard } from '@/components/products/ProductCard';
 import { ProductRating } from '@/components/products/ProductRating';
 import { RatingStars } from '@/components/products/RatingStars';
@@ -216,10 +217,19 @@ export default async function Page({ params }: { params: Params }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
 
-  const product = await db.product.findFirst({
-    where: { slug, ...publicProductWhere },
-    select: publicProductSelect,
-  });
+  // Prisma can fetch relations separately. Read approval and facts together
+  // so a concurrent seller edit cannot expose an unreviewed revision.
+  const product = await db.$transaction(
+    tx =>
+      tx.product.findFirst({
+        where: { slug, ...publicProductWhere },
+        select: {
+          ...publicProductSelect,
+          attributes: { select: { key: true, value: true } },
+        },
+      }),
+    { isolationLevel: 'RepeatableRead' }
+  );
   if (!product) notFound();
 
   const [t, tCategories, tHome, tNav, tCommon, reviews, related] =
@@ -498,6 +508,8 @@ export default async function Page({ params }: { params: Params }) {
                 </p>
               </div>
             )}
+
+            <ProductFacts attributes={product.attributes} locale={locale} />
 
             {tagLabels.length > 0 && (
               <ul

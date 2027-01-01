@@ -2,12 +2,35 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { readJsonInput, JsonInputError } from './json-input';
 import {
+  factKeys,
+  factNames,
+  productFacts,
+  type FactRow,
+  type ProductFacts,
   hasTagSeparator,
   isListingText,
   parseTags,
   PRODUCT_INPUT_LIMITS,
 } from './product-fields';
 export { PRODUCT_INPUT_LIMITS };
+
+export function sellerProductWithFacts<T extends { attributes: FactRow[] }>({
+  attributes,
+  ...product
+}: T) {
+  return { ...product, facts: productFacts(attributes) };
+}
+
+// Omitted keys leave stored values alone. Only an explicit empty value clears one.
+export function changedFacts(submitted: ProductFacts, stored: FactRow[] = []) {
+  const current = productFacts(stored);
+  return factNames.flatMap(name => {
+    const value = submitted[name];
+    return value === undefined || value === (current[name] ?? '')
+      ? []
+      : [{ key: factKeys[name], value }];
+  });
+}
 
 export async function resolveCategory(
   tx: Prisma.TransactionClient,
@@ -87,6 +110,16 @@ const description = z
   .trim()
   .min(PRODUCT_INPUT_LIMITS.descriptionMin)
   .refine(isListingText);
+const fact = (max: number) =>
+  z.string().max(max).trim().refine(isListingText).optional();
+const shortFact = fact(PRODUCT_INPUT_LIMITS.fact);
+export const productFactsSchema = z.strictObject({
+  material: shortFact,
+  technique: shortFact,
+  region: shortFact,
+  dimensions: shortFact,
+  care: fact(PRODUCT_INPUT_LIMITS.care),
+});
 const category = z
   .string()
   .max(PRODUCT_INPUT_LIMITS.category)
@@ -141,6 +174,7 @@ export const createProductSchema = z
     expectedUserId: z.string().optional(),
     name: title,
     description,
+    facts: productFactsSchema.optional(),
     price,
     // Preserve the database default and the API's existing optional-image behavior.
     stock: nonnegativeInteger.default(0),
@@ -160,6 +194,7 @@ export const updateProductSchema = z
   .object({
     title: title.optional(),
     description: description.optional(),
+    facts: productFactsSchema.optional(),
     priceToman: price.optional(),
     stock: nonnegativeInteger.optional(),
     active: z.boolean().optional(),
@@ -179,6 +214,7 @@ export const updateProductSchema = z
       [
         data.title,
         data.description,
+        data.facts,
         data.priceToman,
         data.stock,
         data.active,

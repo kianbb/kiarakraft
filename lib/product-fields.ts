@@ -7,6 +7,8 @@ export const PRODUCT_INPUT_LIMITS = {
   title: 200,
   description: 5000,
   descriptionMin: 10,
+  fact: 160,
+  care: 400,
   category: 80,
   slug: 200,
   images: 8,
@@ -16,6 +18,28 @@ export const PRODUCT_INPUT_LIMITS = {
   tag: 80,
   tagsText: 2000,
 } as const;
+
+// The form and both description lists follow this order.
+export const factKeys = {
+  material: 'MATERIAL',
+  technique: 'TECHNIQUE',
+  region: 'REGION',
+  dimensions: 'DIMENSIONS',
+  care: 'CARE',
+} as const;
+export type FactName = keyof typeof factKeys;
+export const factNames = Object.keys(factKeys) as FactName[];
+export type ProductFacts = Partial<Record<FactName, string>>;
+export type FactRow = { key: (typeof factKeys)[FactName]; value: string };
+
+export function productFacts(rows: FactRow[]) {
+  const facts: ProductFacts = {};
+  for (const name of factNames) {
+    const value = rows.find(row => row.key === factKeys[name])?.value;
+    if (value) facts[name] = value;
+  }
+  return facts;
+}
 
 export function parseProductNumber(input: string) {
   const value = latinDigits(input.trim());

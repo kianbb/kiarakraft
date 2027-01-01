@@ -4,6 +4,7 @@ import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { sellerProductWithFacts } from '@/lib/product-input';
 
 export const runtime = 'nodejs';
 
@@ -41,6 +42,7 @@ export async function GET(
           orderBy: { sortOrder: 'asc' },
         },
         category: true,
+        attributes: { select: { key: true, value: true } },
       },
     });
 
@@ -48,7 +50,7 @@ export async function GET(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    return NextResponse.json(product, {
+    return NextResponse.json(sellerProductWithFacts(product), {
       headers: {
         'Cache-Control': 'no-store, must-revalidate',
       },

@@ -289,6 +289,7 @@ async function main() {
         },
       },
       '@/lib/events': events,
+      '@/lib/product-fields': await import('../lib/product-fields'),
       '@/lib/ai-budget': {},
       '@/lib/cache': {},
       '@/lib/product-moderation': moderation,

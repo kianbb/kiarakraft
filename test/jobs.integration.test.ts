@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import { loadRoute } from './helpers/load-route';
 import * as progress from '../lib/progress-messages';
 import * as productInput from '../lib/product-input';
+import * as productFields from '../lib/product-fields';
 import { JOB_TICK_IDENTIFIER, reserveDueBatch } from '../lib/jobs/throttle';
 import * as policy from '../lib/jobs/policy';
 import * as registry from '../lib/jobs/registry';
@@ -52,6 +53,7 @@ async function checkListingWrites() {
           },
           '@/lib/prisma': {
             prisma: {
+              product: tx.product,
               user: {
                 findUnique: async () => ({
                   id: 'kk_local_seller',
@@ -87,10 +89,11 @@ async function checkListingWrites() {
           'app/api/seller/products/route.ts',
           dependencies
         );
-        const { PUT } = loadRoute<{ PUT: Write }>(
-          'app/api/seller/products/[id]/route.ts',
-          dependencies
-        );
+        const { PUT, GET, DELETE } = loadRoute<{
+          PUT: Write;
+          GET: Write;
+          DELETE: Write;
+        }>('app/api/seller/products/[id]/route.ts', dependencies);
         const slug = 'form-' + randomUUID();
         const original = {
           name: 'کاسه',
@@ -116,6 +119,7 @@ async function checkListingWrites() {
         }
         const counts = async () => [
           await tx.product.count(),
+          await tx.productAttribute.count(),
           await tx.listingImage.count(),
           await tx.event.count(),
         ];
@@ -131,9 +135,26 @@ async function checkListingWrites() {
         );
         assert.deepEqual(await counts(), beforeCreate);
         await write(POST, { ...original, slug: slug + '-legacy' });
-        id = (
-          await write(POST, { ...original, expectedUserId: 'kk_local_seller' })
-        ).id;
+        const facts = {
+          material: 'گل رس',
+          dimensions: '20 cm',
+          care: 'Wash by hand',
+        };
+        const submitted = await write(POST, {
+          ...original,
+          expectedUserId: 'kk_local_seller',
+          facts: { ...facts, material: ' گل رس ', region: '  ' },
+        });
+        id = submitted.id;
+        assert.deepEqual(submitted.facts, facts);
+        async function readFacts(status = 200) {
+          const result = await GET(new Request('http://localhost'), {
+            params: { id },
+          });
+          assert.equal(result.status, status);
+          return (await result.json()).facts;
+        }
+        assert.deepEqual(await readFacts(), facts);
         const where = { id };
         const read = () => tx.product.findUniqueOrThrow({ where });
         const jobs = () =>
@@ -147,6 +168,26 @@ async function checkListingWrites() {
         for (const handler of [POST, PUT]) {
           const base =
             handler === POST ? { ...original, slug: slug + '-invalid' } : {};
+          const beforeInvalid = await counts();
+          for (const invalid of [
+            { extra: 'unknown' },
+            { material: 'a'.repeat(161) },
+            { care: 'a'.repeat(401) },
+            { technique: 'https://example.invalid' },
+            { region: '<script>alert(1)</script>' },
+          ]) {
+            const result = await write(
+              handler,
+              { ...base, stock: 1, facts: { dimensions: '12 cm', ...invalid } },
+              400
+            );
+            assert.ok(
+              Object.keys(result.fields).some(path => path.startsWith('facts'))
+            );
+          }
+          assert.deepEqual(await counts(), beforeInvalid);
+          assert.deepEqual(await read(), created);
+          assert.deepEqual(await readFacts(), facts);
           for (const description of [
             'A <script>alert(1)</script>',
             'See https://example.invalid',
@@ -158,6 +199,8 @@ async function checkListingWrites() {
           assert.ok(result.fields.category);
         }
         sellerId = 'another-shop';
+        assert.equal(await readFacts(404), undefined);
+        await write(PUT, { facts: { material: 'Wood', care: '' } }, 404);
         await write(
           PUT,
           { title: 'Foreign edit', stock: 1, category: 'ceramics', tags: [] },
@@ -165,6 +208,7 @@ async function checkListingWrites() {
         );
         assert.deepEqual(await read(), created);
         sellerId = created.sellerId;
+        assert.deepEqual(await readFacts(), facts);
 
         const approve = () =>
           tx.product.update({ where, data: { eligibilityStatus: 'APPROVED' } });
@@ -195,6 +239,9 @@ async function checkListingWrites() {
             where: { productId: id, type: 'LISTING_SUBMITTED' },
           });
         await write(PUT, { stock: 2 });
+        assert.deepEqual(await readFacts(), facts);
+        await write(PUT, { facts: { ...facts, care: ' Wash by hand ' } });
+        assert.deepEqual(await readFacts(), facts);
         await write(PUT, {
           priceToman: 1200,
           title: original.name,
@@ -208,6 +255,7 @@ async function checkListingWrites() {
         assert.equal(visible.stock, 2);
         assert.equal(visible.priceToman, 1200);
         assert.equal(visible.revision, created.revision);
+        assert.deepEqual(await readFacts(), facts);
         assert.deepEqual(await jobs(), queued);
         assert.equal(await submissions(), 1);
         assert.deepEqual(
@@ -220,6 +268,42 @@ async function checkListingWrites() {
         const other = await tx.category.create({
           data: { slug, name: 'Synthetic category' },
         });
+        const edited = { ...facts, material: 'Porcelain' };
+        const added = { ...edited, region: 'لالجین' };
+        const remaining = {
+          material: added.material,
+          region: added.region,
+          dimensions: added.dimensions,
+        };
+        for (const [patch, expected] of [
+          [{ material: ' Porcelain ' }, edited],
+          [{ region: 'لالجین' }, added],
+          [{ care: '  ' }, remaining],
+        ] as const) {
+          const before = await approve();
+          await write(PUT, { facts: patch });
+          const after = await read();
+          assert.equal(after.revision, before.revision + 1);
+          assert.equal(after.eligibilityStatus, 'PENDING');
+          assert.equal(
+            await tx.product.findFirst({
+              where: { id, ...publicProductWhere },
+            }),
+            null
+          );
+          assert.deepEqual(await readFacts(), expected);
+          assert.equal(
+            await tx.productAttribute.count({ where: { productId: id } }),
+            Object.keys(expected).length
+          );
+          assert.ok(
+            (await jobs()).some(
+              job =>
+                job.type === 'PRODUCT_ASSESSMENT' &&
+                job.sourceRevision === after.revision
+            )
+          );
+        }
         for (const patch of [
           { category: slug },
           { tags: 'کاسه، bowl' },
@@ -252,7 +336,12 @@ async function checkListingWrites() {
         assert.deepEqual((await read()).tags, { fa: ['آبی'], en: ['azure'] });
         // Run the real worker up to the provider boundary on this transaction.
         let assessed:
-          | { tags: string[]; categorySlug: string; categoryName: string }
+          | {
+              tags: string[];
+              categorySlug: string;
+              categoryName: string;
+              facts: productFields.ProductFacts;
+            }
           | undefined;
         const { assessProduct } = loadRoute<
           typeof import('../lib/jobs/products')
@@ -261,6 +350,7 @@ async function checkListingWrites() {
           {
             ...dependencies,
             '@/lib/prisma': { prisma: tx },
+            '@/lib/product-fields': productFields,
             '@/lib/ai-budget': {},
             '@/lib/progress-messages': progress,
             './policy': policy,
@@ -287,6 +377,7 @@ async function checkListingWrites() {
         assert.deepEqual(assessed?.tags.slice().sort(), ['azure', 'آبی']);
         assert.equal(assessed?.categorySlug, slug);
         assert.equal(assessed?.categoryName, other.name);
+        assert.deepEqual(assessed?.facts, remaining);
         await tx.product.update({
           where,
           data: { eligibilityStatus: 'REVIEW' },
@@ -297,6 +388,10 @@ async function checkListingWrites() {
           select: query.select,
         });
         assert.equal(reviewed.revision, revision);
+        assert.deepEqual(
+          productFields.productFacts(reviewed.attributes),
+          remaining
+        );
         assert.deepEqual(reviewed.category, { slug, name: other.name });
         assert.deepEqual(reviewed.tags, { fa: ['آبی'], en: ['azure'] });
         await approve();
@@ -358,6 +453,15 @@ async function checkListingWrites() {
               : ['PRODUCT_TRANSLATION']
           );
         }
+        const deleted = await DELETE(
+          new Request('http://localhost', { method: 'DELETE' }),
+          { params: { id } }
+        );
+        assert.equal(deleted.status, 200);
+        assert.equal(
+          await tx.productAttribute.count({ where: { productId: id } }),
+          0
+        );
         throw rollback;
       },
       { timeout: 15000 }
@@ -820,6 +924,7 @@ async function run() {
     const limited = loadRoute<typeof import('../lib/jobs/products')>(
       'lib/jobs/products.ts',
       {
+        '@/lib/product-fields': productFields,
         '@/lib/prisma': { prisma },
         '@/lib/events': events,
         '@/lib/ai-budget': {},

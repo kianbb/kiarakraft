@@ -1,16 +1,109 @@
 import sharp from 'sharp';
 import { checkLayout } from './layout.mjs';
 import {
+  createListing,
   expect,
   imageUrl,
   locales,
   messages,
+  openPage,
+  seededBowl,
   signIn,
   test,
 } from './support.mjs';
 
 for (const locale of locales) {
-  const { seller: t, categories, cart } = messages[locale];
+  const {
+    seller: t,
+    categories,
+    cart,
+    productFacts: labels,
+    admin,
+  } = messages[locale];
+
+  test(
+    locale + ' a maker submits product details for review and publication',
+    async ({ scenario, isMobile }) => {
+      const seller = await scenario.newPage();
+      const buyer = await scenario.newPage();
+      const operator = await scenario.newPage();
+      await openPage(buyer, locale, '/product/' + seededBowl);
+      await expect(
+        buyer.getByRole('heading', { name: labels.heading, exact: true })
+      ).toHaveCount(0);
+
+      await signIn(seller, locale, 'seller', '/' + locale + '/seller');
+      const { slug, editPath } = await createListing(seller, scenario, locale);
+      await seller.goto(editPath);
+      const form = seller.getByRole('main');
+      const save = form.getByRole('button', {
+        name: t.updateProduct,
+        exact: true,
+      });
+      await expect(save).toBeEnabled();
+      const facts = [
+        [labels.material, 'گل رس قرمز'],
+        [labels.technique, 'x'.repeat(160)],
+        [labels.region, 'لالجین'],
+        [labels.dimensions, 'قطر ۲۰ و ارتفاع ۸ سانتی‌متر'],
+        [labels.care, 'Wash by hand'],
+      ] as const;
+      for (const [name, value] of facts)
+        await form.getByLabel(name, { exact: true }).fill(value);
+      const technique = form.getByLabel(labels.technique, { exact: true });
+      await technique.fill('x'.repeat(161));
+      await save.click();
+      await expect(technique).toBeFocused();
+      await expect(technique).toHaveAttribute('aria-invalid', 'true');
+      await expect(form.getByLabel(labels.care, { exact: true })).toHaveValue(
+        'Wash by hand'
+      );
+      await technique.fill(facts[1][1]);
+      await checkLayout(seller, isMobile);
+      await save.click();
+      await expect(seller).toHaveURL('/' + locale + '/seller/products');
+      await seller.goto(editPath);
+      await expect(technique).toHaveValue('x'.repeat(160));
+      await buyer.goto('/' + locale + '/product/' + slug);
+      await expect(buyer.getByTestId('404-page')).toBeAttached();
+
+      await signIn(
+        operator,
+        locale,
+        'admin',
+        '/' + locale + '/admin/moderation'
+      );
+      const listing = operator
+        .getByRole('article')
+        .filter({ hasText: scenario.title });
+      const expected = facts.map(([, value]) => value);
+      await expect(
+        listing.getByRole('heading', { name: labels.heading, exact: true })
+      ).toBeVisible();
+      await expect(listing.locator('dl').first().locator('dd')).toHaveText(
+        expected
+      );
+      await checkLayout(operator, isMobile);
+      await listing
+        .getByRole('button', { name: admin.approve, exact: true })
+        .click();
+      await expect(listing).toHaveCount(0);
+      await openPage(buyer, locale, '/product/' + slug);
+      const main = buyer.getByRole('main');
+      await expect(
+        main.getByRole('heading', { name: labels.heading, exact: true })
+      ).toBeVisible();
+      await expect(main.locator('dl dt')).toHaveText(
+        facts.map(([name]) => name)
+      );
+      const values = main.locator('dl dd');
+      await expect(values).toHaveText(expected);
+      await expect(values.first()).toHaveAttribute('dir', 'auto');
+      if (locale === 'en')
+        await expect(values.first()).toHaveAttribute('lang', 'fa');
+      await checkLayout(buyer, isMobile);
+    }
+  );
 
   test(
     locale +
@@ -103,8 +196,12 @@ for (const locale of locales) {
       await main.getByLabel(t.productPrice).fill('۱٬۲۰۰٬۰۰۰');
       await main.getByLabel(t.productStock).fill('۳');
       await main.getByLabel(t.productTags).fill('سفال، bowl');
+      await main.getByLabel(labels.material, { exact: true }).fill('Clay');
       let saves = 0;
       await page.route('**/api/seller/products', route => {
+        expect(route.request().postDataJSON().facts).toEqual({
+          material: 'Clay',
+        });
         expect(route.request().postDataJSON().expectedUserId).toBe(
           'kk_local_seller'
         );
@@ -123,6 +220,9 @@ for (const locale of locales) {
         'A better fit between the handles.'
       );
       await expect(main.getByLabel(t.productTags)).toHaveValue('سفال، bowl');
+      await expect(
+        main.getByLabel(labels.material, { exact: true })
+      ).toHaveValue('Clay');
       await expect(gallery).toHaveCount(3);
       await checkLayout(page, isMobile);
       // Even with a valid draft and three photos, losing access must block
