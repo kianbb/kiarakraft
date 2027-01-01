@@ -121,6 +121,10 @@ export const POST = withRateLimit(
       // Use transaction to prevent race conditions
       try {
         const cartItem = await prisma.$transaction(async tx => {
+          // One addition at a time per cart, so none is lost and the limit holds.
+          // Always before the product lock. Checkout never locks the cart row.
+          await tx.$queryRaw`SELECT id FROM "Cart" WHERE id = ${cart.id} FOR NO KEY UPDATE`;
+
           // Check cart item limit to prevent resource exhaustion
           const cartItemCount = await tx.cartItem.count({
             where: { cartId: cart.id },
