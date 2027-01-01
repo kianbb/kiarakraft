@@ -252,7 +252,7 @@ export default function Navbar() {
             name="q"
             placeholder={t('search')}
             aria-label={t('search')}
-            className="bg-muted ps-control pe-3 text-[15px] leading-normal"
+            className="bg-muted ps-control pe-3 text-[0.9375rem] leading-normal"
           />
           <Suspense>
             <SearchQuerySync

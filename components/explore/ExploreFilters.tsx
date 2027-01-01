@@ -190,6 +190,7 @@ function PriceFilters({
               type="text"
               inputMode="numeric"
               defaultValue={priceText(filters[name])}
+              className="py-1"
               onBlur={formatPriceInput}
               aria-invalid={invalid || undefined}
               aria-describedby={invalid ? 'explore-price-error' : undefined}

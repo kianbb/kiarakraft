@@ -265,7 +265,7 @@ export default async function ExplorePage(props: PageProps) {
 
       {products.length ? (
         <>
-          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5.5">
+          <div className="mt-6 grid grid-cols-pair gap-3 lg:grid-cols-4 lg:gap-5.5">
             {products.map((product, index) => (
               <ProductCard
                 key={product.id}

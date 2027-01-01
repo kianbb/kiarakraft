@@ -15,7 +15,7 @@ export default function ExploreLoading() {
         ))}
       </div>
       <div className="h-24 rounded-panel bg-muted" />
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5.5">
+      <div className="mt-6 grid grid-cols-pair gap-3 lg:grid-cols-4 lg:gap-5.5">
         {Array.from({ length: 4 }, (_, index) => (
           <div key={index} className="rounded-panel border">
             <div className="aspect-square rounded-t-panel bg-muted" />
