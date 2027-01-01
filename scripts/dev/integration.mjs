@@ -36,6 +36,7 @@ try {
     'ai-gateway',
     'identity-fingerprint',
     'seller-documents',
+    'seller-stats',
     'jobs',
     'events',
   ]) {

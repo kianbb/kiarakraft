@@ -47,7 +47,7 @@ function OrderSuccessContent() {
             <Link href="/explore">
               <Button variant="outline" size="lg" className="w-full">
                 {t('continueShopping')}
-                <ArrowRight className="h-4 w-4 ml-2" />
+                <ArrowRight className="h-4 w-4 ms-2 rtl:rotate-180" />
               </Button>
             </Link>
           </div>

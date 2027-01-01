@@ -202,7 +202,7 @@ function ResetPasswordFormContent({ token }: { token: string | null }) {
               className="w-full"
               onClick={handleBackToLogin}
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
               {t('backToLogin')}
             </Button>
           </div>
@@ -367,7 +367,7 @@ function ResetPasswordFormContent({ token }: { token: string | null }) {
               className="w-full"
               onClick={handleBackToLogin}
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4 me-2 rtl:rotate-180" />
               {t('backToLogin')}
             </Button>
           </div>

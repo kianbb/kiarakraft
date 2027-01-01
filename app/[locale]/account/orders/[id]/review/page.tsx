@@ -251,9 +251,7 @@ export default function ReviewPage() {
           href={`/${locale}/account/orders/${orderId}`}
           className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4"
         >
-          <ArrowLeft
-            className={`h-4 w-4 ${locale === 'fa' ? 'rotate-180' : ''}`}
-          />
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           {t('backToOrder')}
         </Link>
 

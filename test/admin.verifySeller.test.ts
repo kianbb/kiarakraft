@@ -211,7 +211,10 @@ async function checkVerification(
       approved ? 'Seller Verification Approved' : 'Seller Verification Rejected'
     )
   );
-  assert.ok(email.includes('https://www.kiarakraft.com/fa/seller'));
+  const dashboardLink = email.match(/<a\b[^>]*\shref="([^"]+)"/);
+  assert.ok(dashboardLink, 'Missing seller dashboard link');
+  const dashboardUrl = new URL(dashboardLink[1]);
+  assert.equal(dashboardUrl.href, 'https://www.kiarakraft.com/fa/seller');
   assert.ok(!email.includes(notes.trim()));
   assert.ok(!email.includes('Admin notes:'));
   assert.ok(!email.includes('یادداشت مدیر:'));

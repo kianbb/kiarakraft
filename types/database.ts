@@ -145,7 +145,8 @@ export interface SellerStats {
   totalProducts: number;
   totalOrders: number;
   totalRevenue: number;
-  averageRating: number;
+  averageRating: number | null;
+  reviewCount: number;
 }
 
 // API Response types
