@@ -66,13 +66,18 @@ export default function Navbar() {
   const userMenuTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const lastSearchLocation = useRef<string | null>(null);
+  const submittedQuery = useRef<string | null>(null);
   const syncSearchQuery = useCallback((location: string, query: string) => {
     const field = searchInput.current;
     if (!field || lastSearchLocation.current === location) return;
+    const editedSinceSubmit =
+      submittedQuery.current === query && field.value !== query;
+    submittedQuery.current = null;
     // The visible form is outside Suspense and may already have been edited.
     if (
-      lastSearchLocation.current !== null ||
-      field.value === field.defaultValue
+      !editedSinceSubmit &&
+      (lastSearchLocation.current !== null ||
+        field.value === field.defaultValue)
     ) {
       if (field.value !== query) field.value = query;
     }
@@ -137,6 +142,7 @@ export default function Navbar() {
     if (searchInput.current && searchInput.current.value !== query) {
       searchInput.current.value = query;
     }
+    submittedQuery.current = query;
     const search = params.toString();
     router.push(search ? `${explore}?${search}` : explore);
     closeMenu();

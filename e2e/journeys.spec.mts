@@ -208,6 +208,29 @@ for (const locale of locales) {
     ).toHaveCount(1);
     await expect(ceramics).toHaveAttribute('aria-current', 'true');
 
+    // Text typed while results load must survive their arrival.
+    const release = Promise.withResolvers<void>();
+    await page.route('**/explore?*q=zzzslow*', async route => {
+      await release.promise;
+      await route.fallback();
+    });
+    await search.fill('zzzslow');
+    await search.press('Enter');
+    await search.fill('zzzslow blue');
+    release.resolve();
+    await expect(page).toHaveURL(
+      url => url.searchParams.get('q') === 'zzzslow'
+    );
+    await expect(
+      main.getByRole('heading', {
+        name: t.explore.searchResultsFor.replace('{query}', 'zzzslow'),
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(search).toHaveValue('zzzslow blue');
+    await page.goBack();
+    await expect(search).toHaveValue(query);
+
     await page.goBack();
     await expect(search).toHaveValue('');
     await expect(ceramics).toHaveAttribute('aria-current', 'true');
@@ -254,13 +277,24 @@ for (const locale of locales) {
     await openPage(page, locale);
     await page.addStyleTag({ content: 'html { font-size: 32px }' });
     const card = page.getByRole('main').getByRole('article').first();
-    const width = await card
-      .getByRole('button', { name: /سبد|cart/i })
-      .evaluate(button => {
-        const row = button.parentElement!;
-        return row.firstElementChild!.clientWidth / row.clientWidth;
+    const numberLines = () =>
+      card.evaluate(element => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const number = /[\d۰-۹]+(?:[,٬][\d۰-۹]{3})+/.exec(node.textContent!);
+          if (!number) continue;
+          const range = document.createRange();
+          range.setStart(node, number.index);
+          range.setEnd(node, number.index + number[0].length);
+          return new Set([...range.getClientRects()].map(box => box.top)).size;
+        }
+        return 0;
       });
-    expect(width).toBeGreaterThan(0.9);
+    expect(await numberLines()).toBe(1);
+    // The check must notice a card too narrow for its price.
+    await card.evaluate(element => (element.style.width = '110px'));
+    expect(await numberLines()).toBeGreaterThan(1);
   });
 
   test(`${locale} seller lists, operator publishes, buyer orders and operator fulfils`, async ({
