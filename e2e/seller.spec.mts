@@ -1,3 +1,4 @@
+import { type Route } from '@playwright/test';
 import { checkLayout } from './layout.mjs';
 import {
   expect,
@@ -148,21 +149,19 @@ for (const locale of locales) {
       }
 
       // Let the real write commit, then lose its answer.
-      await page.route(
-        path,
-        async route => {
-          if (route.request().method() === 'GET')
-            return loseRead ? route.abort('failed') : route.fallback();
-          const response = await route.fetch();
-          expect(response.ok()).toBe(true);
-          return route.abort('failed');
-        },
-        { times: 2 }
-      );
+      const loseAnswer = async (route: Route) => {
+        if (route.request().method() === 'GET')
+          return loseRead ? route.abort('failed') : route.fallback();
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        return route.abort('failed');
+      };
+      await page.route(path, loseAnswer);
       await save.click();
       await expect(
         main.getByText(loseRead ? t.profileUnknown : t.profileUpdated)
       ).toBeVisible();
+      await page.unroute(path, loseAnswer);
       expect((await scenario.readSellerShop()).handle).toBe(scenario.search);
       await expect(handle).toHaveValue(scenario.search);
       if (loseRead) {
