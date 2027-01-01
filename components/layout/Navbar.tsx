@@ -1,12 +1,19 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { useSession, signOut } from 'next-auth/react';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
   ShoppingCart,
@@ -21,6 +28,30 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 
+function SearchQuerySync({
+  onExplore,
+  sync,
+}: {
+  onExplore: boolean;
+  sync: (location: string, query: string) => void;
+}) {
+  const params = useSearchParams();
+  const location = onExplore ? `?${params.toString()}` : '';
+  const query = onExplore ? (params.get('q')?.trim() ?? '') : '';
+
+  useEffect(() => {
+    sync(location, query);
+  }, [location, query, sync]);
+
+  if (!onExplore) return null;
+  return ['category', 'minPrice', 'maxPrice', 'verified', 'sort'].map(name => {
+    const value = params.get(name);
+    return value ? (
+      <input key={name} type="hidden" name={name} value={value} />
+    ) : null;
+  });
+}
+
 export default function Navbar() {
   const { data: session } = useSession();
   const pathname = usePathname();
@@ -33,6 +64,20 @@ export default function Navbar() {
   const [cartCount, setCartCount] = useState(0);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const userMenuTrigger = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const lastSearchLocation = useRef<string | null>(null);
+  const syncSearchQuery = useCallback((location: string, query: string) => {
+    const field = searchInput.current;
+    if (!field || lastSearchLocation.current === location) return;
+    // The visible form is outside Suspense and may already have been edited.
+    if (
+      lastSearchLocation.current !== null ||
+      field.value === field.defaultValue
+    ) {
+      if (field.value !== query) field.value = query;
+    }
+    lastSearchLocation.current = location;
+  }, []);
 
   // Cart mutations outside the header notify it through cart:updated.
   useEffect(() => {
@@ -83,7 +128,17 @@ export default function Navbar() {
     const query = String(
       new FormData(event.currentTarget).get('q') ?? ''
     ).trim();
-    router.push(query ? `${explore}?q=${encodeURIComponent(query)}` : explore);
+    const params = new URLSearchParams(
+      pathname === explore ? window.location.search : ''
+    );
+    params.delete('page');
+    if (query) params.set('q', query);
+    else params.delete('q');
+    if (searchInput.current && searchInput.current.value !== query) {
+      searchInput.current.value = query;
+    }
+    const search = params.toString();
+    router.push(search ? `${explore}?${search}` : explore);
     closeMenu();
     closeUserMenu();
   };
@@ -192,12 +247,19 @@ export default function Navbar() {
             <Search className="size-5" aria-hidden="true" />
           </Button>
           <Input
+            ref={searchInput}
             type="search"
             name="q"
             placeholder={t('search')}
             aria-label={t('search')}
             className="bg-muted ps-control pe-3 text-[15px] leading-normal"
           />
+          <Suspense>
+            <SearchQuerySync
+              onExplore={pathname === explore}
+              sync={syncSearchQuery}
+            />
+          </Suspense>
         </form>
 
         <div className="flex shrink-0 items-center gap-1 lg:gap-2">

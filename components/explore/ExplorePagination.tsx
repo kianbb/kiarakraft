@@ -1,160 +1,53 @@
-'use client';
-
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
-import { Button } from '@/components/ui/button';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { getTranslations } from 'next-intl/server';
+import { exploreHref, type ExploreParams } from '@/lib/explore-params';
 
-interface ExplorePaginationProps {
-  currentPage: number;
-  totalPages: number;
-  searchParams: Record<string, string | undefined>;
-  locale: string;
-}
-
-export function ExplorePagination({
+export async function ExplorePagination({
   currentPage,
   totalPages,
-  searchParams,
+  filters,
   locale,
-}: ExplorePaginationProps) {
-  const t = useTranslations('common');
-
-  const isFa = locale === 'fa';
-  const toFaDigits = (val: number | string) =>
-    String(val).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
-
-  const createPageUrl = (page: number) => {
-    const params = new URLSearchParams();
-
-    // Add existing search params
-    Object.entries(searchParams).forEach(([key, value]) => {
-      if (value && key !== 'page') {
-        params.set(key, value);
-      }
-    });
-
-    // Add page param if not first page
-    if (page > 1) {
-      params.set('page', page.toString());
-    }
-
-    const queryString = params.toString();
-    return `/${locale}/explore${queryString ? `?${queryString}` : ''}`;
-  };
-
-  // Generate page numbers to show
-  const getVisiblePages = () => {
-    const delta = 2; // Show 2 pages on each side of current
-    const range = [];
-    const rangeWithDots = [];
-
-    for (
-      let i = Math.max(2, currentPage - delta);
-      i <= Math.min(totalPages - 1, currentPage + delta);
-      i++
-    ) {
-      range.push(i);
-    }
-
-    if (currentPage - delta > 2) {
-      rangeWithDots.push(1, '...');
-    } else {
-      rangeWithDots.push(1);
-    }
-
-    rangeWithDots.push(...range);
-
-    if (currentPage + delta < totalPages - 1) {
-      rangeWithDots.push('...', totalPages);
-    } else if (totalPages > 1) {
-      rangeWithDots.push(totalPages);
-    }
-
-    return rangeWithDots;
-  };
-
+}: {
+  currentPage: number;
+  totalPages: number;
+  filters: ExploreParams;
+  locale: string;
+}) {
   if (totalPages <= 1) return null;
 
-  const visiblePages = getVisiblePages();
+  const t = await getTranslations({ locale, namespace: 'explore.pagination' });
+  const format = new Intl.NumberFormat(locale);
+  const pages = [1];
+  for (
+    let page = Math.max(2, currentPage - 2);
+    page <= Math.min(totalPages - 1, currentPage + 2);
+    page++
+  ) {
+    pages.push(page);
+  }
+  pages.push(totalPages);
 
   return (
-    <div
-      className="flex items-center justify-center space-x-2"
-      dir={isFa ? 'rtl' : undefined}
+    <nav
+      aria-label={t('label')}
+      className="mt-8 flex flex-wrap items-center justify-center gap-2"
     >
-      {/* Previous Button */}
-      {currentPage > 1 ? (
-        <Link href={createPageUrl(currentPage - 1)}>
-          <Button variant="outline" size="sm">
-            {isFa ? (
-              <ChevronRight className="h-4 w-4 ml-1" />
-            ) : (
-              <ChevronLeft className="h-4 w-4 mr-1" />
-            )}
-            {t('previous')}
-          </Button>
-        </Link>
-      ) : (
-        <Button variant="outline" size="sm" disabled>
-          {isFa ? (
-            <ChevronRight className="h-4 w-4 ml-1" />
-          ) : (
-            <ChevronLeft className="h-4 w-4 mr-1" />
+      {pages.map((page, index) => (
+        <div key={page} className="flex items-center gap-2">
+          {index > 0 && page - pages[index - 1] > 1 && (
+            <span aria-hidden="true">…</span>
           )}
-          {t('previous')}
-        </Button>
-      )}
-
-      {/* Page Numbers */}
-      {/* Force LTR flow for numerals in Persian to keep increasing order visually */}
-      <div
-        className="flex items-center space-x-1"
-        dir={isFa ? 'ltr' : undefined}
-      >
-        {visiblePages.map((page, index) => (
-          <div key={index}>
-            {page === '...' ? (
-              <span className="px-3 py-2 text-sm text-muted-foreground">
-                ...
-              </span>
-            ) : (
-              <Link href={createPageUrl(page as number)}>
-                <Button
-                  variant={currentPage === page ? 'default' : 'outline'}
-                  size="sm"
-                  className="min-w-[2.5rem]"
-                >
-                  {isFa ? toFaDigits(page as number) : (page as number)}
-                </Button>
-              </Link>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* Next Button */}
-      {currentPage < totalPages ? (
-        <Link href={createPageUrl(currentPage + 1)}>
-          <Button variant="outline" size="sm">
-            {t('next')}
-            {isFa ? (
-              <ChevronLeft className="h-4 w-4 mr-1" />
-            ) : (
-              <ChevronRight className="h-4 w-4 ml-1" />
-            )}
-          </Button>
-        </Link>
-      ) : (
-        <Button variant="outline" size="sm" disabled>
-          {t('next')}
-          {isFa ? (
-            <ChevronLeft className="h-4 w-4 mr-1" />
-          ) : (
-            <ChevronRight className="h-4 w-4 ml-1" />
-          )}
-        </Button>
-      )}
-    </div>
+          <Link
+            href={exploreHref(locale, filters, { page })}
+            prefetch={false}
+            aria-label={t('page', { page })}
+            aria-current={currentPage === page ? 'page' : undefined}
+            className="inline-flex min-h-control min-w-control items-center justify-center rounded-control border border-input bg-card px-2 text-caption font-semibold hover:bg-accent aria-[current=page]:border-primary aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground"
+          >
+            {format.format(page)}
+          </Link>
+        </div>
+      ))}
+    </nav>
   );
 }
