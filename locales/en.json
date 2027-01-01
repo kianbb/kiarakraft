@@ -1,15 +1,19 @@
 {
   "navigation": {
+    "brand": "Kiara Kraft",
+    "mainNavigation": "Main navigation",
+    "toggleMenu": "Toggle menu",
+    "userMenu": "User menu",
     "home": "Home",
     "explore": "Explore",
     "cart": "Cart",
-    "login": "Login",
+    "login": "Sign in",
     "register": "Register",
     "dashboard": "Dashboard",
     "logout": "Logout",
     "search": "Search products...",
     "profile": "Profile",
-    "sellOnKiaraKraft": "Sell on KiaraKraft"
+    "sellOnKiaraKraft": "Become a seller"
   },
   "common": {
     "search": "Search...",
@@ -673,6 +677,8 @@
     "painting": "Painting"
   },
   "footer": {
+    "address": "Tehran, Iran",
+    "phone": "+98 21 1234 5678",
     "about": "About Kiara Kraft",
     "contact": "Contact Us",
     "help": "Help",
@@ -1250,5 +1256,37 @@
     "applySubtitle": "Complete your application to start selling on KiaraKraft",
     "applyComingSoon": "Application form coming soon. Please check back later.",
     "backToSell": "Back to Seller Info"
+  },
+  "components": {
+    "title": "Design system components",
+    "buttons": "Buttons",
+    "badges": "Badges",
+    "fields": "Form controls",
+    "primary": "Primary",
+    "secondary": "Secondary",
+    "outline": "Outline",
+    "ghost": "Quiet",
+    "link": "Link",
+    "danger": "Remove",
+    "disabled": "Unavailable",
+    "productName": "Product name",
+    "description": "Description",
+    "required": "Enter a description.",
+    "pickRegion": "Choose a region",
+    "otherRegion": "Kashan, Isfahan",
+    "cardAndPrice": "Card and price in toman",
+    "empty": "Empty state",
+    "skeleton": "Loading skeleton",
+    "loading": "Loading product",
+    "add": "Add",
+    "handmade": "Handmade",
+    "shipped": "Shipped",
+    "toShip": "Ready to ship",
+    "region": "Region",
+    "regions": "By region",
+    "firstRegion": "Lalejin, Hamadan",
+    "productExample": "Clay bowl",
+    "noDrafts": "No drafts yet",
+    "noDraftsDescription": "When you save an unfinished listing, it will appear here."
   }
 }

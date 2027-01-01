@@ -1,15 +1,19 @@
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations, useLocale, useFormatter } from 'next-intl';
 import Link from 'next/link';
+import Image from 'next/image';
 import { Mail, Phone, MapPin } from 'lucide-react';
 
 export default function Footer() {
   const locale = useLocale();
   const t = useTranslations('footer');
+  const navigation = useTranslations('navigation');
+  const format = useFormatter();
+  const year = format.number(new Date().getFullYear(), { useGrouping: false });
   const tCategories = useTranslations('categories');
 
   const footerLinks = [
     {
-      title: 'Kiara Kraft',
+      title: navigation('brand'),
       links: [
         { name: t('about'), href: `/${locale}/about` },
         { name: t('contact'), href: `/${locale}/contact` },
@@ -53,57 +57,55 @@ export default function Footer() {
   ];
 
   return (
-    <footer className="bg-muted/30 border-t border-border">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-          {/* Brand Section */}
-          <div className="lg:col-span-1">
+    <footer className="border-t border-border bg-muted text-[15px] text-muted-foreground">
+      <div className="mx-auto max-w-page px-gutter pt-11 pb-7">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-7 lg:grid-cols-[1.6fr_1fr_1fr_1fr] lg:gap-x-7">
+          <div className="min-w-0">
             <Link
               href={`/${locale}`}
-              className="flex items-center space-x-2 mb-4"
+              className="inline-flex min-h-control w-fit min-w-0 items-center gap-2.5 text-xl leading-tight font-extrabold text-foreground mb-2.5"
             >
-              <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-                <span className="text-primary-foreground font-bold text-lg">
-                  K
-                </span>
-              </div>
-              <span className="text-xl font-bold text-foreground">
-                Kiara Kraft
-              </span>
+              <Image
+                src="/kk-logo.webp"
+                alt=""
+                width={36}
+                height={36}
+                unoptimized
+                className="shrink-0 rounded-sm"
+              />
+              {navigation('brand')}
             </Link>
-            <p className="text-muted-foreground text-sm mb-4 max-w-xs">
-              {t('brandDescription')}
-            </p>
+            <p className="mb-4 max-w-xs">{t('brandDescription')}</p>
 
-            {/* Contact Info */}
-            <div className="space-y-2 text-sm text-muted-foreground">
-              <div className="flex items-center space-x-2">
-                <Mail className="w-4 h-4" />
-                <span>info@kiarakraft.com</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Phone className="w-4 h-4" />
-                <span>+98 21 1234 5678</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <MapPin className="w-4 h-4" />
-                <span>Tehran, Iran</span>
-              </div>
-            </div>
+            <ul className="space-y-2 text-caption">
+              <li className="flex items-start gap-2">
+                <Mail className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                <bdi className="[overflow-wrap:anywhere]">
+                  info@kiarakraft.com
+                </bdi>
+              </li>
+              <li className="flex items-start gap-2">
+                <Phone className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                <bdi dir="ltr">{t('phone')}</bdi>
+              </li>
+              <li className="flex items-start gap-2">
+                <MapPin className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                <span>{t('address')}</span>
+              </li>
+            </ul>
           </div>
 
-          {/* Footer Links */}
           {footerLinks.map(section => (
-            <div key={section.title}>
-              <h3 className="text-sm font-semibold text-foreground uppercase tracking-wider mb-4">
+            <div key={section.title} className="min-w-0">
+              <h3 className="mb-2 text-base font-semibold text-foreground">
                 {section.title}
               </h3>
-              <ul className="space-y-2">
+              <ul>
                 {section.links.map(link => (
-                  <li key={link.name}>
+                  <li key={link.href}>
                     <Link
                       href={link.href}
-                      className="text-sm text-muted-foreground hover:text-primary transition-colors"
+                      className="inline-flex min-h-control items-center py-1 transition-colors hover:text-primary hover:underline"
                     >
                       {link.name}
                     </Link>
@@ -114,26 +116,14 @@ export default function Footer() {
           ))}
         </div>
 
-        {/* Bottom Section */}
-        <div className="mt-8 pt-8 border-t border-border">
-          <div className="flex flex-col md:flex-row justify-between items-center">
-            <div className="text-sm text-muted-foreground">
-              <p className="mb-2 md:mb-0">
-                {`© ${new Date().getFullYear()} Kiara Kraft. ${t('allRightsReserved')}.`}
-              </p>
-            </div>
-
-            <div className="flex items-center space-x-1 text-sm text-muted-foreground">
-              <span>{t('madeWith')}</span>
-            </div>
-          </div>
-
-          {/* Support Iranian Crafts Message */}
-          <div className="mt-4 text-center">
-            <p className="text-xs text-muted-foreground">
-              {t('supportMessage')}
+        <div className="mt-7 border-t border-border pt-4 text-caption">
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-2">
+            <p>
+              © {year} {navigation('brand')}. {t('allRightsReserved')}.
             </p>
+            <p>{t('madeWith')}</p>
           </div>
+          <p className="mt-2">{t('supportMessage')}</p>
         </div>
       </div>
     </footer>

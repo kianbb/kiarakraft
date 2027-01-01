@@ -71,6 +71,7 @@ async function main() {
     case 'test':
       for (const file of [
         'chooseLocale',
+        'class-merge',
         'admin.verifySeller',
         'orderStatus',
         'preflight',

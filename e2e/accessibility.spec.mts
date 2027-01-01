@@ -43,7 +43,7 @@ for (const locale of locales) {
           page
             .getByRole('navigation')
             .getByRole('link', { name: new RegExp(t.navigation.cart) })
-            .getByText('1', { exact: true })
+            .getByText(locale === 'fa' ? '۱' : '1', { exact: true })
         ).toBeVisible();
       }
       if (name === 'checkout') {
@@ -52,6 +52,15 @@ for (const locale of locales) {
         ).toBeVisible();
       }
       const scan = async (state: string) => {
+        // A colour measured halfway through a fade is not the page's colour.
+        await page.evaluate(() =>
+          Promise.allSettled(
+            document
+              .getAnimations()
+              .filter(animation => animation instanceof CSSTransition)
+              .map(transition => transition.finished)
+          )
+        );
         const { violations } = await new AxeBuilder({ page }).analyze();
         const blocking = violations.filter(
           rule => rule.impact === 'serious' || rule.impact === 'critical'
@@ -95,4 +104,50 @@ for (const locale of locales) {
       }
     });
   }
+}
+
+for (const locale of locales) {
+  test(`${locale} keyboard focus is never left behind the header`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await page.setViewportSize({ width: 844, height: 320 });
+    await openPage(page, locale, '');
+    const nav = page.locator('[data-site-navbar]');
+    const toggle = nav.getByRole('button', {
+      name: messages[locale].navigation.toggleMenu,
+    });
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await nav.getByRole('combobox').focus();
+    await page.keyboard.press('Tab');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const gap = () =>
+      page.evaluate(() => {
+        const header = document.querySelector('[data-site-navbar]')!;
+        const focused = document.activeElement!;
+        return header.contains(focused)
+          ? Number.NEGATIVE_INFINITY
+          : focused.getBoundingClientRect().top -
+              header.getBoundingClientRect().bottom;
+      });
+    await expect.poll(gap).toBeGreaterThanOrEqual(0);
+
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.querySelector('#main-content')!.getBoundingClientRect()
+              .top -
+            document
+              .querySelector('[data-site-navbar]')!
+              .getBoundingClientRect().bottom
+        )
+      )
+      .toBeGreaterThanOrEqual(0);
+  });
 }

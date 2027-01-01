@@ -2,9 +2,12 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { Languages } from 'lucide-react';
 
-export default function LanguageSwitcher() {
+export default function LanguageSwitcher({
+  onChange,
+}: {
+  onChange?: () => void;
+}) {
   const locale = useLocale();
   const t = useTranslations('common');
   const router = useRouter();
@@ -28,21 +31,23 @@ export default function LanguageSwitcher() {
     const fullPath = queryString ? `${newPath}?${queryString}` : newPath;
 
     router.push(fullPath);
+    onChange?.();
   };
 
   return (
-    <div className="flex items-center gap-2">
-      <Languages className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-      <select
-        value={locale}
-        onChange={e => switchLanguage(e.target.value)}
-        className="bg-background border border-border rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 cursor-pointer"
-        aria-label={t('language')}
-        title={t('language')}
-      >
-        <option value="fa">فارسی</option>
-        <option value="en">English</option>
-      </select>
-    </div>
+    <select
+      value={locale}
+      onChange={e => switchLanguage(e.target.value)}
+      className="min-h-control w-fit cursor-pointer rounded-control border border-input bg-background px-2 text-caption"
+      aria-label={t('language')}
+      title={t('language')}
+    >
+      <option value="fa" lang="fa">
+        فارسی
+      </option>
+      <option value="en" lang="en">
+        English
+      </option>
+    </select>
   );
 }

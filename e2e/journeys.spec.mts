@@ -583,7 +583,11 @@ test('the language switcher changes direction and preserves the search query', a
       exact: true,
     });
     if (isMobile && !(await switcher.isVisible())) {
-      await page.getByRole('button', { name: 'Toggle menu' }).click();
+      await page
+        .getByRole('button', {
+          name: messages[from].navigation.toggleMenu,
+        })
+        .click();
     }
     await switcher.selectOption(to);
     await expect(page).toHaveURL(`/${to}${route}`);
