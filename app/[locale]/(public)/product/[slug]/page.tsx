@@ -594,7 +594,7 @@ export default async function Page({ params }: { params: Params }) {
             >
               {t('relatedProducts')}
             </h2>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5.5">
+            <div className="grid grid-cols-pair gap-3 lg:grid-cols-4 lg:gap-5.5">
               {related.map(({ translations, images, ...item }) => (
                 <ProductCard
                   key={item.id}
