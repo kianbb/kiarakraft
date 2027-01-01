@@ -48,5 +48,5 @@ export async function readSellerPage<T>(
       console.error('Seller page unavailable', path);
       return null;
     });
-  return { locale, home, data };
+  return { locale, home, userId: user.id, data };
 }

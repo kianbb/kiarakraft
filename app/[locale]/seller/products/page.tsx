@@ -8,11 +8,16 @@ export default async function SellerProductsPage({
   searchParams,
 }: SellerPageProps) {
   const query = listQuery(await searchParams, productFilters);
-  const { data } = await readSellerPage(params, '/products', (tx, id) =>
+  const { userId, data } = await readSellerPage(params, '/products', (tx, id) =>
     readProducts(tx, id, query)
   );
   return (
-    <SellerList section="products" query={query} result={data?.result ?? null}>
+    <SellerList
+      userId={userId}
+      section="products"
+      query={query}
+      result={data?.result ?? null}
+    >
       {data && data.result.products.length > 0 && (
         <ul role="list" className="divide-y border-y">
           {data.result.products.map(product => (

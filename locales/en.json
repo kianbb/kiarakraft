@@ -263,7 +263,8 @@
     "returnRefunded": "Refunded",
     "viewOrder": "View order",
     "pagination": "Order pages",
-    "pageOf": "Page {current, number} of {last, number}"
+    "pageOf": "Page {current, number} of {last, number}",
+    "buyer": "Buyer"
   },
   "returns": {
     "requestReturn": "Request Return",
@@ -631,7 +632,7 @@
     "uploadedDocuments": "Uploaded documents",
     "document": "Document",
     "attention": "Needs attention",
-    "readyToShip": "{count, plural, one {# paid order to ship} other {# paid orders to ship}}",
+    "readyToShip": "{count, plural, one {# paid order to prepare} other {# paid orders to prepare}}",
     "needsChanges": "{count, plural, one {# product needs changes} other {# products need changes}}",
     "inReview": "{count, plural, one {# product awaiting review} other {# products awaiting review}}",
     "awaitingReview": "In review",
@@ -657,7 +658,7 @@
     "notAllowed": "You don’t have permission to do this. Check which account you’re signed in to.",
     "tryLater": "Too many requests. Wait a moment and try again.",
     "productMissing": "This product is no longer available in your shop.",
-    "cannotDelete": "We couldn’t delete this product. Products linked to orders must stay in your shop.",
+    "cannotDelete": "We couldn’t delete this product. If it appears in an order, it must stay in your shop. Otherwise, try again later.",
     "saveFailed": "We couldn’t confirm the change. Check the latest status or contact support.",
     "connectionFailed": "The connection was interrupted. Reload the page to check what was saved before trying again.",
     "close": "Close",
@@ -666,7 +667,9 @@
     "testProduct": "Buyers can’t see test products. Create a separate listing to sell this item.",
     "inactiveProduct": "This product is inactive. Contact support to make it visible again.",
     "unverifiedProduct": "This product is hidden until your shop is verified. Check the instructions on your dashboard.",
-    "pendingDescription": "We’re checking this product before publication. The status updates automatically."
+    "pendingDescription": "We’re checking this product before publication. The status updates automatically.",
+    "deliveryMethod": "Delivery method",
+    "confirmPickup": "The buyer will collect this order. Is it ready? The buyer will see it as shipped."
   },
   "shop": {
     "verified": "Verified maker",

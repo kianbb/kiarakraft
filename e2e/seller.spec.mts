@@ -144,5 +144,13 @@ for (const locale of locales) {
       'mark_delivered',
     ]);
     await expect(single.getByRole('button')).toHaveCount(0);
+
+    // Signing out elsewhere must take the buyers' addresses off this screen.
+    await page.context().clearCookies();
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange'))
+    );
+    await expect(page).toHaveURL(new RegExp(`/${locale}/auth/login`));
+    await expect(page.getByText(scenario.search)).toHaveCount(0);
   });
 }
