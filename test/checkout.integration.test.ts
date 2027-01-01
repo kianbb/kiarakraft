@@ -866,6 +866,7 @@ async function run() {
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
       '@/lib/product-image-delete': imageDelete,
       '@/lib/product-image-input': {},
+      '@/lib/product-fields': await import('../lib/product-fields'),
       '@/lib/product-image-publish': {},
       'next/cache': { revalidateTag() {} },
     };

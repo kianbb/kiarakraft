@@ -316,6 +316,7 @@ async function checkSellerForms() {
       await import('../components/checkout/PurchasePage'),
     '@/components/ui/button': await import('../components/ui/button'),
     '@/components/ui/input': await import('../components/ui/input'),
+    '@/lib/use-hydrated': await import('../lib/use-hydrated'),
     '@/lib/product-fields': await import('../lib/product-fields'),
     '@/lib/utils': await import('../lib/utils'),
     './product-photos': photos,
@@ -342,6 +343,16 @@ async function checkSellerForms() {
     'blue',
   ]);
   assert.deepEqual(parseTags('، ,'), []);
+  const stored = ['clay, red', 'کاسه، لعاب', 'old'];
+  assert.equal(productInput.changedTags(stored, 'fa'), undefined);
+  assert.deepEqual(
+    productInput.changedTags(stored, 'fa', ['new'], stored.slice(0, 2)),
+    [...stored.slice(0, 2), 'new']
+  );
+  assert.throws(
+    () => productInput.changedTags(stored, 'fa', [], ['forged, tag']),
+    ProductInputError
+  );
   const bilingual = { fa: ['سفال'], en: ['pottery'] };
   assert.deepEqual(productInput.listingTags(bilingual, 'en'), ['pottery']);
   assert.equal(productInput.changedTags(bilingual, 'fa', ['سفال']), undefined);
@@ -367,6 +378,8 @@ async function checkSellerForms() {
           timeZone: 'Asia/Tehran',
           children: jsx(ProductForm, {
             id,
+            userId: 'seller',
+            commaTags: id ? ['clay, red'] : [],
             approved: !!id,
             categories: [
               { slug: 'ceramics', label: messages.categories.ceramics },
@@ -388,6 +401,16 @@ async function checkSellerForms() {
       );
       assert.equal(html.includes(messages.seller.approvedChanges), !!id);
       assert.doesNotMatch(html, /type="number"/);
+      assert.match(html, /<form[^>]*method="post"/i);
+      assert.doesNotMatch(
+        html,
+        /name="(?:title|description|tags|stock|price)"/
+      );
+      assert.match(
+        html,
+        /<button(?=[^>]*type="submit")(?=[^>]*disabled)[^>]*>/
+      );
+      if (id) assert.match(html, /clay, red/);
       const actions = [
         ...html.matchAll(/<button[^>]*type="submit"[^>]*>([^<]*)<\/button>/g),
       ];
@@ -451,6 +474,8 @@ async function run() {
       { description: 'A <script>alert(1)</script> bowl' },
       { [titleKey]: 'https://example.invalid' },
       { tags: ['www.example.invalid'] },
+      { tags: ['one,two'] },
+      { tags: ['یک،دو'] },
       { description: 'x'.repeat(5001) },
       { description: ' '.repeat(5001) + 'Handmade ceramic bowl' },
       { category: 'x'.repeat(81) },
@@ -558,7 +583,10 @@ async function run() {
     'delete',
   ]);
   for (const images of [
+    Array(9).fill(createBody.images[0]),
     Array(11).fill(createBody.images[0]),
+    [{ ...createBody.images[0], alt: 'https://example.invalid' }],
+    [{ ...createBody.images[0], alt: '<script>bad()</script>' }],
     [{ url: 'javascript:alert(1)' }],
     [{ url: 'http://example.test/image.jpg' }],
     [{ url: 'https://user:pass@example.test/image.jpg' }],

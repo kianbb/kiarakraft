@@ -161,7 +161,12 @@ async function handlePUT(
           data.description !== previous.description);
       const categoryChanged =
         categoryId !== undefined && categoryId !== previous.categoryId;
-      const tags = changedTags(previous.tags, data.tagLocale, data.tags);
+      const tags = changedTags(
+        previous.tags,
+        data.tagLocale,
+        data.tags,
+        data.keepCommaTags
+      );
       const where = { id: productId, sellerId: sellerProfile.id };
       const inventory = { priceToman: data.priceToman, stock: data.stock };
 

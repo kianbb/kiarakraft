@@ -5,6 +5,7 @@ import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { log } from '@/lib/log';
 import {
+  checkUploadAccount,
   ProductImageInputError,
   readImageMultipart,
 } from '@/lib/product-image-input';
@@ -44,6 +45,7 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
     }
 
     const formData = await readImageMultipart(request);
+    checkUploadAccount(formData, session.user.id);
     const files = formData.getAll('file');
     if (files.length !== 1) {
       return NextResponse.json(

@@ -12,6 +12,8 @@ import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import {
+  nextPhotoPosition,
+  checkUploadAccount,
   ProductImageInputError,
   readImageMultipart,
 } from '@/lib/product-image-input';
@@ -61,6 +63,7 @@ const limitedUpload = withRateLimit(
       }
 
       const formData = await readImageMultipart(request);
+      checkUploadAccount(formData, session.user.id);
       const files = formData.getAll('files');
       if (files.length === 0 || files.length > MAX_BATCH_FILES) {
         return NextResponse.json(
@@ -70,12 +73,7 @@ const limitedUpload = withRateLimit(
       }
       const results = await publishProductImages(files, user.id, images =>
         withImageRevision(prisma, productId, product.sellerId, async tx => {
-          const last = await tx.listingImage.findFirst({
-            where: { productId },
-            orderBy: { sortOrder: 'desc' },
-            select: { sortOrder: true },
-          });
-          let nextSort = (last?.sortOrder ?? -1) + 1;
+          let nextSort = await nextPhotoPosition(tx, productId, images.length);
           const created = [];
           for (const image of images) {
             created.push(

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { readJsonInput, JsonInputError } from './json-input';
 import {
+  hasTagSeparator,
   isListingText,
   parseTags,
   PRODUCT_INPUT_LIMITS,
@@ -40,10 +41,24 @@ export function listingTags(tags: Prisma.JsonValue, locale: string) {
 export function changedTags(
   previous: Prisma.JsonValue,
   locale: string,
-  tags?: string[]
+  submitted?: string[],
+  keepCommaTags: string[] = []
 ) {
-  if (!tags) return;
+  if (!submitted) return;
   const current = listingTags(previous, locale);
+  const tags = [...submitted];
+  // Only restore exact tags from the locked listing, once per occurrence.
+  const retained = [...keepCommaTags];
+  current.forEach((tag, index) => {
+    const match = retained.indexOf(tag);
+    if (match === -1) return;
+    retained.splice(match, 1);
+    tags.splice(index, 0, tag);
+  });
+  if (retained.length || tags.length > PRODUCT_INPUT_LIMITS.tags)
+    throw new JsonInputError('Invalid tags', 400, {
+      tags: 'Invalid retained tags',
+    });
   if (
     current.length === tags.length &&
     current.every((tag, i) => tag === tags[i])
@@ -92,6 +107,7 @@ const imageUrl = z
 const tag = z
   .string()
   .max(PRODUCT_INPUT_LIMITS.tag)
+  .refine(value => !hasTagSeparator(value))
   .trim()
   .min(1)
   .refine(isListingText);
@@ -106,7 +122,11 @@ const tags = z.union([
 const image = z
   .object({
     url: imageUrl,
-    alt: z.string().max(PRODUCT_INPUT_LIMITS.imageAlt).optional(),
+    alt: z
+      .string()
+      .max(PRODUCT_INPUT_LIMITS.imageAlt)
+      .refine(isListingText)
+      .optional(),
     sortOrder: z
       .number()
       .int()
@@ -143,6 +163,10 @@ export const updateProductSchema = z
     stock: nonnegativeInteger.optional(),
     active: z.boolean().optional(),
     category: category.optional(),
+    keepCommaTags: z
+      .array(z.string().max(PRODUCT_INPUT_LIMITS.tag).refine(hasTagSeparator))
+      .max(PRODUCT_INPUT_LIMITS.tags)
+      .optional(),
     tagLocale: z.enum(['fa', 'en']).default('fa'),
     imageUrl: z.union([z.literal(''), imageUrl]).optional(),
     tags: tags.optional(),
@@ -161,7 +185,10 @@ export const updateProductSchema = z
         data.tags,
       ].some(value => value !== undefined),
     'Provide at least one editable product field'
-  );
+  )
+  .refine(data => !data.keepCommaTags || data.tags !== undefined, {
+    path: ['tags'],
+  });
 
 // Keep the product-facing contract while sharing the bounded JSON reader.
 export { JsonInputError as ProductInputError } from './json-input';

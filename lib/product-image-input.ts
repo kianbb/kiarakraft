@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import { PRODUCT_INPUT_LIMITS } from './product-fields';
 import sharp from 'sharp';
 import { performSecurityChecks } from './file-validation';
 
@@ -15,10 +17,33 @@ const IMAGE_FORMATS = new Map([
 export class ProductImageInputError extends Error {
   constructor(
     message: string,
-    public readonly status: 400 | 413 | 415
+    public readonly status: 400 | 403 | 409 | 413 | 415
   ) {
     super(message);
   }
+}
+
+export function checkUploadAccount(data: FormData, userId?: string) {
+  const expected = data.getAll('expectedUserId');
+  if (expected.length && (expected.length !== 1 || expected[0] !== userId))
+    throw new ProductImageInputError('ACCOUNT_CHANGED', 403);
+}
+
+// Call inside withImageRevision, after the owned product is locked.
+export async function nextPhotoPosition(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  adding: number
+) {
+  const count = await tx.listingImage.count({ where: { productId } });
+  if (count + adding > PRODUCT_INPUT_LIMITS.images)
+    throw new ProductImageInputError('PHOTO_LIMIT', 409);
+  const last = await tx.listingImage.findFirst({
+    where: { productId },
+    orderBy: { sortOrder: 'desc' },
+    select: { sortOrder: true },
+  });
+  return (last?.sortOrder ?? -1) + 1;
 }
 
 export async function readImageMultipart(

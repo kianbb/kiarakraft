@@ -141,6 +141,26 @@ for (const locale of locales) {
       await expect(main).toContainText(t.approvedChanges);
       await expect(main).toContainText(t.photoReview);
       await checkLayout(page, isMobile);
+      // Commit one of each mutation, but drop its answer. The visible state
+      // must come from the authenticated gallery read before continuing.
+      const lost = new Set<string>();
+      await page.route(
+        '**/api/seller/products/' + id + '/images**',
+        async route => {
+          const request = route.request();
+          const kind =
+            request.method() === 'DELETE'
+              ? 'remove'
+              : request.url().endsWith('/images')
+                ? 'order'
+                : 'describe';
+          if (lost.has(kind)) return route.fallback();
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+          lost.add(kind);
+          return route.abort('failed');
+        }
+      );
       const action = (index: number, name: string) =>
         rows.nth(index).getByRole('button', { name, exact: true });
       await action(0, t.moveLater).press('Enter');
@@ -153,6 +173,10 @@ for (const locale of locales) {
       const dialog = page.getByRole('dialog');
       await action(0, t.describePhoto).press('Enter');
       const alt = dialog.getByLabel(t.photoDescription);
+      await alt.fill('https://example.invalid');
+      await alt.press('Enter');
+      await expect(dialog.getByRole('alert')).toHaveText(t.plainText);
+      expect(lost.has('describe')).toBe(false);
       await alt.fill('Blue glaze');
       await alt.press('Enter');
       await expect(rows.first().getByRole('img')).toHaveAttribute(
@@ -171,6 +195,7 @@ for (const locale of locales) {
         await expect(rows).toHaveCount(count);
         await expect(rows.last().getByRole('heading')).toBeFocused();
       }
+      expect([...lost]).toEqual(['order', 'describe', 'remove']);
       await expect(action(0, t.removePhoto)).toBeDisabled();
       const lastPhoto = await page.request.delete(
         '/api/seller/products/' + id + '/images/' + id + '-detail',
@@ -188,4 +213,112 @@ for (const locale of locales) {
       await expect(main).not.toContainText(t.approvedChanges);
     }
   );
+
+  test(
+    locale + ' edit upload checks the saved photos before retrying',
+    async ({ scenario }) => {
+      const page = await scenario.newPage();
+      const id = await scenario.addBowlListing(3);
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/' + id + '/edit'
+      );
+      const api = '/api/seller/products/' + id;
+      const main = page.getByRole('main');
+      const input = main.locator('input[type=file]');
+      const file = {
+        name: 'test.png',
+        mimeType: 'image/png',
+        buffer: await sharp({
+          create: { width: 10, height: 10, channels: 3, background: '#286153' },
+        })
+          .png()
+          .toBuffer(),
+      };
+      let uploads = 0;
+      let reads = 0;
+      await page.route('**' + api + '/images', route => {
+        uploads++;
+        return uploads === 1
+          ? route.abort('failed')
+          : route.fulfill({ status: 503 });
+      });
+      await page.route('**' + api + '/get', async route => {
+        reads++;
+        if (reads === 3) return route.abort('failed');
+        const product = await (await route.fetch()).json();
+        product.images.push({
+          id: 'committed',
+          url: imageUrl,
+          alt: 'Recovered',
+        });
+        return route.fulfill({ json: product });
+      });
+      await input.setInputFiles(file);
+      await expect(main.getByRole('img', { name: 'Recovered' })).toBeVisible();
+      const retry = main.getByRole('button', { name: cart.retry });
+      await expect(retry).toHaveCount(0);
+      await expect(main.getByRole('listitem')).toHaveCount(4);
+      await input.setInputFiles({ ...file, name: 'second.png' });
+      await expect(retry).toBeEnabled();
+      await retry.click();
+      await expect(main.getByRole('alert')).toHaveText(t.photoUnknown);
+      await expect(retry).toHaveCount(0);
+      await expect(input).toBeDisabled();
+      expect([uploads, reads]).toEqual([3, 3]);
+    }
+  );
 }
+
+test('signing out aborts the active upload and stops the rest of the queue', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  await signIn(page, 'fa', 'seller', '/fa/seller/products/new');
+  await expect(
+    page.getByRole('button', { name: messages.fa.seller.createProduct })
+  ).toBeEnabled();
+  const events: string[] = [];
+  await page.exposeFunction('uploadEvent', (event: string) =>
+    events.push(event)
+  );
+  await page.evaluate(() => {
+    const send = window.fetch.bind(window);
+    const record = (
+      window as unknown as { uploadEvent: (event: string) => void }
+    ).uploadEvent;
+    window.fetch = (url, init) => {
+      if (url !== '/api/upload/image' || !(init?.body instanceof FormData))
+        return send(url, init);
+      record(String(init.body.get('expectedUserId')));
+      return new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          record('aborted');
+          reject(new Error('aborted'));
+        });
+      });
+    };
+  });
+  const buffer = await sharp({
+    create: { width: 8, height: 8, channels: 3, background: '#286153' },
+  })
+    .png()
+    .toBuffer();
+  await page
+    .locator('input[type=file]')
+    .setInputFiles(
+      ['a.png', 'b.png'].map(name => ({ name, mimeType: 'image/png', buffer }))
+    );
+  await expect.poll(() => events).toEqual(['kk_local_seller']);
+  await page.context().clearCookies();
+  await page.evaluate(() =>
+    new BroadcastChannel('next-auth').postMessage({
+      event: 'session',
+      data: { trigger: 'signout' },
+    })
+  );
+  await expect(page).toHaveURL(/\/fa\/auth\/login/);
+  expect(events).toEqual(['kk_local_seller', 'aborted']);
+});

@@ -9,8 +9,7 @@ export const PRODUCT_INPUT_LIMITS = {
   descriptionMin: 10,
   category: 80,
   slug: 200,
-  images: 10,
-  formImages: 8,
+  images: 8,
   imageUrl: 2048,
   imageAlt: 200,
   tags: 20,
@@ -23,6 +22,10 @@ export function parseProductNumber(input: string) {
   if (!/^(?:\d+|\d{1,3}(?:[,،٬\s]\d{3})+)$/.test(value)) return null;
   const amount = Number(value.replace(/[,،٬\s]/g, ''));
   return amount <= PRODUCT_INPUT_LIMITS.postgresIntMax ? amount : null;
+}
+
+export function hasTagSeparator(tag: string) {
+  return /[,،]/.test(tag);
 }
 
 export function parseTags(input: string) {

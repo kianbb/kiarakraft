@@ -48,6 +48,8 @@ export const triageInput = z.strictObject({
   title: text.max(200),
   description: text.max(5000),
   categorySlug: z.string().max(80).optional(),
+  categoryName: z.string().max(200).optional(),
+  tags: z.array(z.string().max(80)).max(40).optional(),
   price: z.int().nonnegative().optional(),
   imageUrl: z
     .string()

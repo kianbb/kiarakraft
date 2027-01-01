@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ImagePlus } from 'lucide-react';
 import { Thumbnail } from '@/components/checkout/PurchaseSummary';
@@ -11,13 +11,16 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { PRODUCT_INPUT_LIMITS as limits } from '@/lib/product-fields';
+import {
+  isListingText,
+  PRODUCT_INPUT_LIMITS as limits,
+} from '@/lib/product-fields';
 import { preparePhoto } from '@/lib/product-photo';
 
 export type Photo = { id: string; url: string; alt: string | null };
 type Failure = { file: File; message: string };
 type Choice = {
-  index: number;
+  photo: Photo;
   action: 'removePhoto' | 'describePhoto';
   alt: string;
 };
@@ -31,7 +34,7 @@ export function usePhotos(images: Photo[]) {
     busy ||
     failures.length > 0 ||
     (dialog?.action === 'describePhoto' &&
-      dialog.alt !== (items[dialog.index].alt ?? ''));
+      dialog.alt !== (dialog.photo.alt ?? ''));
   return {
     items,
     setItems,
@@ -45,18 +48,20 @@ export function usePhotos(images: Photo[]) {
   };
 }
 
-const max = limits.formImages;
+const max = limits.images;
 const button = 'max-w-full min-w-0';
 const warning = 'text-destructive font-semibold';
 
 export function ProductPhotos({
   id,
+  userId,
   photos,
   saving,
   error,
   clearError,
 }: {
   id?: string;
+  userId: string;
   photos: ReturnType<typeof usePhotos>;
   saving: boolean;
   error?: string;
@@ -75,31 +80,94 @@ export function ProductPhotos({
     setDialog,
   } = photos;
   const input = useRef<HTMLInputElement>(null);
-  const lock = useRef(false);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  const [blocked, setBlocked] = useState('');
+  const dialogIndex = dialog
+    ? items.findIndex(item => item.id === dialog.photo.id)
+    : -1;
   const returnFocus = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState('');
   const [problem, setProblem] = useState('');
-  const disabled = saving || busy;
+  const disabled = saving || busy || !!blocked;
   const path = id
     ? '/api/seller/products/' + encodeURIComponent(id) + '/images'
     : '';
   const space = max - items.length;
   const photoName = (index: number) => t('photoNumber', { number: index + 1 });
 
-  async function run(work: () => Promise<void>) {
-    if (saving || lock.current) return;
-    lock.current = true;
+  async function run(work: (signal: AbortSignal) => Promise<void>) {
+    if (disabled || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
     setBusy(true);
     clearError();
     setProblem('');
     setStatus('');
     try {
-      await work();
+      await work(controller.signal);
     } catch {
-      setProblem(t('photoSaveFailed'));
+      if (!controller.signal.aborted) setProblem(t('photoSaveFailed'));
     } finally {
-      lock.current = false;
-      setBusy(false);
+      active.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  // Only a definite refusal is safe to retry directly. If an edit may have
+  // committed, read the owned gallery before deciding what still needs saving.
+  async function write(url: string, init: RequestInit, signal: AbortSignal) {
+    try {
+      const response = await fetch(url, { ...init, signal });
+      if (response.status >= 500) throw new Error();
+      if (!response.ok)
+        return { kind: 'refused', status: response.status } as const;
+      const result = await response.json();
+      const photo: Photo | undefined =
+        init.method !== 'POST'
+          ? undefined
+          : id
+            ? result.images?.[0]
+            : { id: crypto.randomUUID(), url: result.url, alt: null };
+      if (
+        (id && !result.success) ||
+        (init.method === 'POST' && (!photo?.id || !photo.url))
+      )
+        throw new Error();
+      return { kind: 'confirmed', photo } as const;
+    } catch {
+      signal.throwIfAborted();
+      if (!id) return { kind: 'refused', status: 500 } as const;
+    }
+    try {
+      const response = await fetch(
+        '/api/seller/products/' + encodeURIComponent(id) + '/get',
+        {
+          cache: 'no-store',
+          signal,
+        }
+      );
+      if (!response.ok) throw new Error();
+      const product = await response.json();
+      const gallery: Photo[] = product.images;
+      if (
+        product.id !== id ||
+        !Array.isArray(gallery) ||
+        !gallery.every(
+          photo =>
+            typeof photo?.id === 'string' &&
+            !!photo.id &&
+            typeof photo.url === 'string' &&
+            !!photo.url &&
+            (photo.alt == null || typeof photo.alt === 'string')
+        )
+      )
+        throw new Error();
+      return { kind: 'read', gallery } as const;
+    } catch {
+      signal.throwIfAborted();
+      setBlocked(t('photoUnknown'));
+      return { kind: 'unknown' } as const;
     }
   }
 
@@ -109,47 +177,69 @@ export function ProductPhotos({
       setProblem(t('photoSpace', { count: space }));
       return;
     }
-    void run(async () => {
+    void run(async signal => {
       const remaining = failures.filter(failure => failure !== retry);
+      let current = items;
       let added = 0;
       for (const [index, file] of files.entries()) {
+        signal.throwIfAborted();
+        if (current.length >= max) {
+          remaining.push({ file, message: t('photoSpace', { count: 0 }) });
+          continue;
+        }
         setStatus(
           t('uploadProgress', { current: index + 1, total: files.length })
         );
-        let message = t('unreadablePhoto');
+        let reduced: File;
         try {
-          const reduced = await preparePhoto(file);
-          message = t('uploadFailed');
-          const body = new FormData();
-          body.append(id ? 'files' : 'file', reduced);
-          const response = await fetch(path || '/api/upload/image', {
-            method: 'POST',
-            body,
-          });
-          if (!response.ok) {
-            if (response.status === 429) message = t('tryLater');
-            if ([400, 413, 415].includes(response.status))
-              message = t('invalidPhoto');
-            throw new Error();
-          }
-          const result = await response.json();
-          const photo: Photo = id
-            ? result.images?.[0]
-            : {
-                id: crypto.randomUUID(),
-                url: result.url,
-                alt: null,
-              };
-          if (!photo?.id || !photo.url || (id && !result.success))
-            throw new Error();
-          setItems(current => [...current, photo]);
-          added++;
+          reduced = await preparePhoto(file);
         } catch {
-          remaining.push({ file, message });
+          remaining.push({ file, message: t('unreadablePhoto') });
+          continue;
         }
+        signal.throwIfAborted();
+        const body = new FormData();
+        body.append(id ? 'files' : 'file', reduced);
+        body.append('expectedUserId', userId);
+        const result = await write(
+          path || '/api/upload/image',
+          { method: 'POST', body },
+          signal
+        );
+        signal.throwIfAborted();
+        if (result.kind === 'unknown') break;
+        if (result.kind === 'refused') {
+          if ([401, 403, 404].includes(result.status)) {
+            setBlocked(t('uploadAccessDenied'));
+            break;
+          }
+          const message =
+            result.status === 429
+              ? t('tryLater')
+              : result.status === 409
+                ? t('photoSpace', { count: 0 })
+                : [400, 413, 415].includes(result.status)
+                  ? t('invalidPhoto')
+                  : t('uploadFailed');
+          remaining.push({ file, message });
+          continue;
+        }
+        if (result.kind === 'read') {
+          const hasNew = result.gallery.some(
+            photo => !current.some(old => old.id === photo.id)
+          );
+          current = result.gallery;
+          if (!hasNew) remaining.push({ file, message: t('uploadFailed') });
+          else added++;
+        } else {
+          current = [...current, result.photo!];
+          added++;
+        }
+        setItems(current);
       }
+      signal.throwIfAborted();
       setFailures(remaining);
-      setStatus(t('photosAdded', { count: added }));
+      setStatus(added ? t('photosAdded', { count: added }) : '');
       if (retry && added)
         requestAnimationFrame(() =>
           document.getElementById('photo-title')?.focus()
@@ -165,12 +255,13 @@ export function ProductPhotos({
       | { action: 'remove'; id: string }
       | { action: 'describe'; id: string; alt: string }
   ) {
-    void run(async () => {
+    void run(async signal => {
+      let gallery = next;
       if (id) {
         const url = mutation
           ? path + '/' + encodeURIComponent(mutation.id)
           : path;
-        const response = await fetch(
+        const result = await write(
           url,
           mutation?.action === 'remove'
             ? { method: 'DELETE' }
@@ -187,18 +278,47 @@ export function ProductPhotos({
                         })),
                       }
                 ),
-              }
+              },
+          signal
         );
-        if (response.status === 429 || response.status === 409) {
-          setProblem(t(response.status === 429 ? 'tryLater' : 'lastPhoto'));
+        signal.throwIfAborted();
+        if (result.kind === 'unknown') return;
+        if (result.kind === 'refused') {
+          setProblem(
+            t(
+              result.status === 429
+                ? 'tryLater'
+                : result.status === 409
+                  ? 'lastPhoto'
+                  : 'photoSaveFailed'
+            )
+          );
           return;
         }
-        if (!response.ok || !(await response.json()).success) throw new Error();
+        if (result.kind === 'read') {
+          gallery = result.gallery;
+          setItems(gallery);
+          const saved = mutation
+            ? gallery.find(photo => photo.id === mutation.id)
+            : undefined;
+          const matches = !mutation
+            ? gallery.length === next.length &&
+              gallery.every((photo, i) => photo.id === next[i].id)
+            : mutation.action === 'remove'
+              ? !saved
+              : !!saved && (saved.alt ?? '') === mutation.alt;
+          if (!matches) {
+            setProblem(t('photoSaveFailed'));
+            return;
+          }
+        }
       }
-      setItems(next);
+      setItems(gallery);
       setStatus(message);
       // The dialog restores focus after Radix releases its focus trap.
-      const target = document.getElementById('photo-' + next[index].id);
+      const target =
+        document.getElementById('photo-' + next[index].id) ??
+        document.getElementById('photo-title');
       if (dialog) {
         returnFocus.current = target;
         setDialog(null);
@@ -215,8 +335,9 @@ export function ProductPhotos({
   }
 
   function confirm() {
-    if (!dialog) return;
-    const { index, action } = dialog;
+    if (!dialog || dialogIndex < 0 || disabled) return;
+    const index = dialogIndex;
+    const { action } = dialog;
     const item = items[index];
     if (action === 'removePhoto') {
       if (items.length <= 1) return;
@@ -227,6 +348,10 @@ export function ProductPhotos({
       });
     } else {
       const alt = dialog.alt.trim();
+      if (!isListingText(alt)) {
+        setProblem(t('plainText'));
+        return;
+      }
       if (alt === (item.alt ?? '')) {
         setDialog(null);
         return;
@@ -289,6 +414,11 @@ export function ProductPhotos({
           {error}
         </p>
       )}
+      {!dialog && blocked && (
+        <p role="alert" className={warning}>
+          {blocked}
+        </p>
+      )}
       {!dialog && problem && (
         <p role="alert" className={warning}>
           {problem}
@@ -304,15 +434,17 @@ export function ProductPhotos({
             {failure.message}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              className={button}
-              variant="outline"
-              disabled={disabled || space <= 0}
-              onClick={() => upload([failure.file], failure)}
-            >
-              {cart('retry')}
-            </Button>
+            {!blocked && (
+              <Button
+                type="button"
+                className={button}
+                variant="outline"
+                disabled={disabled || space <= 0}
+                onClick={() => upload([failure.file], failure)}
+              >
+                {cart('retry')}
+              </Button>
+            )}
             <Button
               type="button"
               className={button}
@@ -386,7 +518,7 @@ export function ProductPhotos({
                       onClick={event => {
                         setProblem('');
                         returnFocus.current = event.currentTarget;
-                        setDialog({ action, index, alt: item.alt ?? '' });
+                        setDialog({ action, photo: item, alt: item.alt ?? '' });
                       }}
                     >
                       {t(action)}
@@ -401,7 +533,7 @@ export function ProductPhotos({
       <Dialog
         open={!!dialog}
         onOpenChange={open => {
-          if (!open && !lock.current) {
+          if (!open && !active.current) {
             setDialog(null);
             setProblem('');
           }
@@ -421,7 +553,9 @@ export function ProductPhotos({
                 {t(dialog.action)}
               </DialogTitle>
               <DialogDescription className="text-reading text-foreground">
-                <strong className="block">{photoName(dialog.index)}</strong>
+                {dialogIndex >= 0 && (
+                  <strong className="block">{photoName(dialogIndex)}</strong>
+                )}
                 {dialog.action === 'removePhoto'
                   ? t('confirmPhotoRemoval')
                   : t('describeHelp', { max: limits.imageAlt })}
@@ -448,6 +582,11 @@ export function ProductPhotos({
                   />
                 </label>
               )}
+              {blocked && (
+                <p role="alert" className={warning}>
+                  {blocked}
+                </p>
+              )}
               {problem && (
                 <p role="alert" className={warning}>
                   {problem}
@@ -467,7 +606,7 @@ export function ProductPhotos({
                 <Button
                   type="button"
                   className={button}
-                  disabled={busy}
+                  disabled={disabled || dialogIndex < 0}
                   variant={
                     dialog.action === 'removePhoto' ? 'destructive' : 'default'
                   }

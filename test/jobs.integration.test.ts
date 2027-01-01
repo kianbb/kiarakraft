@@ -223,9 +223,87 @@ async function checkListingWrites() {
         });
         await write(PUT, { tagLocale: 'en', tags: ['azure'] });
         assert.deepEqual((await read()).tags, { fa: ['آبی'], en: ['azure'] });
+        // Run the real worker up to the provider boundary on this transaction.
+        let assessed:
+          | { tags: string[]; categorySlug: string; categoryName: string }
+          | undefined;
+        const { assessProduct } = loadRoute<
+          typeof import('../lib/jobs/products')
+        >(
+          'lib/jobs/products.ts',
+          {
+            ...dependencies,
+            '@/lib/prisma': { prisma: tx },
+            '@/lib/ai-budget': {},
+            '@/lib/progress-messages': progress,
+            './policy': policy,
+            './product-enqueue': productJobs,
+            './registry': registry,
+            '@/lib/moderation-ai': {
+              assessProductWithAI: async (input: typeof assessed) => {
+                assessed = input;
+                return { status: 'APPROVED', confidence: 85, reasons: [] };
+              },
+            },
+          },
+          { env: { OPENAI_API_KEY: 'synthetic' } }
+        );
+        const revision = (await read()).revision;
+        await assessProduct(
+          { productId: id },
+          {
+            jobId: 'fixture',
+            sourceRevision: revision,
+            signal: new AbortController().signal,
+          }
+        );
+        assert.deepEqual(assessed?.tags.slice().sort(), ['azure', 'آبی']);
+        assert.equal(assessed?.categorySlug, slug);
+        assert.equal(assessed?.categoryName, other.name);
+        await tx.product.update({
+          where,
+          data: { eligibilityStatus: 'REVIEW' },
+        });
+        const query = reviewPageQuery(1);
+        const reviewed = await tx.product.findFirstOrThrow({
+          where: { ...query.where, id },
+          select: query.select,
+        });
+        assert.equal(reviewed.revision, revision);
+        assert.deepEqual(reviewed.category, { slug, name: other.name });
+        assert.deepEqual(reviewed.tags, { fa: ['آبی'], en: ['azure'] });
         await approve();
         await write(PUT, { tagLocale: 'fa', tags: '' });
         assert.deepEqual((await read()).tags, { fa: [], en: ['azure'] });
+        assert.equal((await read()).eligibilityStatus, 'PENDING');
+
+        const comma = 'blue, glazed';
+        await tx.product.update({
+          where,
+          data: {
+            eligibilityStatus: 'APPROVED',
+            tags: { fa: ['آبی'], en: [comma, 'old'] },
+          },
+        });
+        await write(PUT, { stock: 7 });
+        assert.deepEqual((await read()).tags, {
+          fa: ['آبی'],
+          en: [comma, 'old'],
+        });
+        await write(
+          PUT,
+          { tagLocale: 'en', tags: ['new'], keepCommaTags: ['bogus, tag'] },
+          400
+        );
+        await write(PUT, {
+          tagLocale: 'en',
+          tags: ['new'],
+          keepCommaTags: [comma],
+        });
+        assert.deepEqual((await read()).tags, {
+          fa: ['آبی'],
+          en: [comma, 'new'],
+        });
         assert.equal((await read()).eligibilityStatus, 'PENDING');
 
         for (const status of ['PENDING', 'REVIEW', 'REJECTED']) {

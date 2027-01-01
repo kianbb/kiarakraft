@@ -12,6 +12,7 @@ import {
   parseTags,
   PRODUCT_INPUT_LIMITS as limits,
 } from '@/lib/product-fields';
+import { useHydrated } from '@/lib/use-hydrated';
 import { formatPrice } from '@/lib/utils';
 import { ProductPhotos, usePhotos, type Photo } from './product-photos';
 
@@ -29,12 +30,16 @@ type Errors = Partial<Record<Field | 'images', string>>;
 
 export function ProductForm({
   id,
+  userId,
+  commaTags,
   approved,
   categories,
   initial,
   images,
 }: {
   id?: string;
+  userId: string;
+  commaTags: string[];
   approved: boolean;
   categories: { slug: string; label: string }[];
   initial: Values;
@@ -43,6 +48,8 @@ export function ProductForm({
   const t = useTranslations('seller');
   const locale = useLocale();
   const router = useRouter();
+  const ready = useHydrated();
+  const [removed, setRemoved] = useState<number[]>([]);
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState('');
@@ -52,7 +59,9 @@ export function ProductForm({
   const photos = usePhotos(images);
   const price = parseProductNumber(values.price);
   const stock = parseProductNumber(values.stock);
-  const changed = (field: Field) => values[field] !== initial[field];
+  const changed = (field: Field) =>
+    values[field] !== initial[field] ||
+    (field === 'tags' && removed.length > 0);
   const fieldsChanged = (Object.keys(labels) as Field[]).some(changed);
   const dirty =
     fieldsChanged || (!id && photos.items.length > 0) || photos.pending;
@@ -99,10 +108,13 @@ export function ProductForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (writing.current || photos.busy || photos.dialog) return;
+    if (!ready || writing.current || photos.busy || photos.dialog) return;
     setMessage('');
     const next: Errors = {};
     const tags = parseTags(values.tags);
+    const keepCommaTags = commaTags.filter(
+      (_, index) => !removed.includes(index)
+    );
     if (!photos.items.length || photos.failures.length)
       next.images = invalid.images;
     if (!values.title.trim() || values.title.length > limits.title)
@@ -116,9 +128,10 @@ export function ProductForm({
     if (price === null || price < limits.priceMin) next.price = invalid.price;
     if (stock === null) next.stock = invalid.stock;
     if (
-      values.tags.length > limits.tagsText ||
-      tags.length > limits.tags ||
-      tags.some(tag => tag.length > limits.tag)
+      (!id || changed('tags')) &&
+      (values.tags.length > limits.tagsText ||
+        tags.length + keepCommaTags.length > limits.tags ||
+        tags.some(tag => tag.length > limits.tag))
     )
       next.tags = invalid.tags;
     for (const field of ['title', 'description', 'tags'] as const)
@@ -135,6 +148,8 @@ export function ProductForm({
           description: changed('description') ? values.description : undefined,
           category: changed('category') ? values.category : undefined,
           tags: changed('tags') ? tags : undefined,
+          keepCommaTags:
+            changed('tags') && commaTags.length ? keepCommaTags : undefined,
           tagLocale: locale,
           // Avoid overwriting sales that happened while editing another field.
           priceToman: changed('price') ? price : undefined,
@@ -212,7 +227,6 @@ export function ProductForm({
     const numeric = name === 'price' || name === 'stock';
     const props = {
       id: name,
-      name,
       value: values[name],
       required: name !== 'tags',
       disabled: saving,
@@ -251,9 +265,15 @@ export function ProductForm({
   }
 
   return (
-    <form noValidate onSubmit={submit} className="grid grid-cols-1 gap-6">
+    <form
+      method="post"
+      noValidate
+      onSubmit={submit}
+      className="grid grid-cols-1 gap-6"
+    >
       <ProductPhotos
         id={id}
+        userId={userId}
         photos={photos}
         saving={saving}
         error={errors.images}
@@ -308,7 +328,35 @@ export function ProductForm({
         {field('price', price ? formatPrice(price, locale) : t('priceHelp'))}
         {field('stock', t('stockHelp'))}
       </div>
-      {field('tags', t('tagsHelpText'))}
+      <div className="min-w-0 space-y-2">
+        {field('tags', t('tagsHelpText'))}
+        {commaTags.length > 0 && (
+          <fieldset className="min-w-0">
+            <legend className="text-caption">{t('keepCommaTags')}</legend>
+            {commaTags.map((tag, index) => (
+              <label
+                key={index}
+                className="flex min-h-control items-center gap-2"
+              >
+                <input
+                  type="checkbox"
+                  disabled={saving}
+                  checked={!removed.includes(index)}
+                  onChange={event => {
+                    setRemoved(
+                      event.target.checked
+                        ? removed.filter(i => i !== index)
+                        : [...removed, index]
+                    );
+                    setErrors(current => ({ ...current, tags: undefined }));
+                  }}
+                />
+                <bdi>{tag}</bdi>
+              </label>
+            ))}
+          </fieldset>
+        )}
+      </div>
       <div className="space-y-4 border-t pt-5">
         {approved && (
           <p className="rounded-panel bg-muted p-4">{t('approvedChanges')}</p>
@@ -316,7 +364,7 @@ export function ProductForm({
         {message && <Notice>{message}</Notice>}
         <Button
           type="submit"
-          disabled={saving || photos.busy}
+          disabled={!ready || saving || photos.busy}
           className="w-full"
         >
           {t(saving ? 'saving' : id ? 'updateProduct' : 'createProduct')}

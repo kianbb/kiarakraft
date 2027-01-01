@@ -48,6 +48,7 @@ Prisma schema, AI suggestions (later phase), the review queue, image validation 
 ## Acceptance
 
 Persian and English at 360, 390 and 1280 px and with 32 px text: no overflow or overlap. WCAG 2.2 AA. Keep the meaning of existing browser, HTTP and integration tests; `createListing` and `updateListing` in `e2e/support.mts` may change to match the new form. New checks:
+
 - Integration: category and tags are stored on create and edit; a stock or price save keeps an approved product public with no new review job; any text, category or tag change sends it to review; PENDING, REVIEW and REJECTED behave as before; another seller's product is untouched; "better" and "between" are accepted, a script and a link are refused on both routes.
 - Unit: digit and tag parsing, size calculation for the photo reduction.
 - Browser: a photo over 5 MB is reduced and uploaded; one failed photo in three leaves two and a retry; photo order, cover and removal by keyboard; a failed save keeps the typed text; axe and widths in both languages.

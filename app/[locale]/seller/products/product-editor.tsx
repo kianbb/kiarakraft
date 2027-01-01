@@ -2,6 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import { ArrowLeft } from 'lucide-react';
 import { SameUser } from '@/components/SameUser';
 import { purchasePage } from '@/components/checkout/PurchaseSummary';
+import { hasTagSeparator } from '@/lib/product-fields';
 import { listingTags } from '@/lib/product-input';
 import { displayDigits } from '@/lib/digits';
 import { textLink } from '../list';
@@ -53,6 +54,7 @@ export async function ProductEditor({
   const t = await getTranslations('seller');
   const category = await getTranslations('categories');
   const product = data?.result?.product;
+  const tags = listingTags(product?.tags ?? null, locale);
   const number = (value?: number) =>
     displayDigits(value?.toString() ?? '', locale);
 
@@ -78,7 +80,9 @@ export async function ProductEditor({
             <p>{t('productMissing')}</p>
           ) : (
             <ProductForm
-              key={id ?? 'new'}
+              key={JSON.stringify([userId, id])}
+              userId={userId}
+              commaTags={tags.filter(hasTagSeparator)}
               id={id}
               approved={product?.eligibilityStatus === 'APPROVED'}
               categories={data.result.categories.map(({ slug, name }) => ({
@@ -92,9 +96,9 @@ export async function ProductEditor({
                 category: product?.category?.slug ?? '',
                 price: number(product?.priceToman),
                 stock: number(product?.stock),
-                tags: listingTags(product?.tags ?? null, locale).join(
-                  locale === 'fa' ? '، ' : ', '
-                ),
+                tags: tags
+                  .filter(tag => !hasTagSeparator(tag))
+                  .join(locale === 'fa' ? '، ' : ', '),
               }}
             />
           )}

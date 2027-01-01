@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
+import * as fields from '../lib/product-fields';
 import * as imageInput from '../lib/product-image-input';
 import * as deploymentPolicy from '../lib/deployment-policy';
 import * as photoId from '../lib/product-image-id';
@@ -152,6 +153,7 @@ function entryPoints(
     failEncoding?: boolean;
     failCleanup?: boolean;
     blockedRate?: boolean;
+    photoCount?: number;
   } = {}
 ) {
   const calls = {
@@ -305,6 +307,7 @@ function entryPoints(
             : handler(...args);
         },
     },
+    '@/lib/product-fields': fields,
     '@/lib/product-image-input': imageInput,
     '@/lib/product-image-order': {},
     '@/lib/product-image-delete': {},
@@ -346,7 +349,7 @@ function entryPoints(
           },
         },
         listingImage: {
-          count: async () => 0,
+          count: async () => options.photoCount ?? 0,
           findFirst: async () => null,
           async create({ data }: { data: Record<string, unknown> }) {
             assert.equal(data.productId, 'product-test');
@@ -365,7 +368,15 @@ function entryPoints(
   const batch = loadRoute<{
     POST(request: Request, routeContext: typeof context): Promise<Response>;
   }>('app/api/seller/products/[id]/images/route.ts', dependencies);
+  const { PATCH } = loadRoute<{
+    PATCH(request: Request, ctx: unknown): Promise<Response>;
+  }>('app/api/seller/products/[id]/images/[imageId]/route.ts', dependencies);
   const edit = loadRoute<{
+    updateProductImageAlt(
+      imageId: string,
+      productId: string,
+      alt: string
+    ): Promise<{ success: boolean; error?: string }>;
     uploadProductImage(
       data: FormData
     ): Promise<{ success: boolean; error?: string; status?: number }>;
@@ -381,6 +392,18 @@ function entryPoints(
     create: create.POST,
     batch: (request: Request) => batch.POST(request, context),
     edit: edit.uploadProductImage,
+    updateAlt: (alt: string) =>
+      edit.updateProductImageAlt('image-test', 'product-test', alt),
+    patchAlt: (alt: string) =>
+      PATCH(
+        new Request(url, { method: 'PATCH', body: JSON.stringify({ alt }) }),
+        {
+          params: Promise.resolve({
+            id: 'product-test',
+            imageId: 'image-test',
+          }),
+        }
+      ),
     editBody,
   };
 }
@@ -435,6 +458,34 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.equal((await foreign.edit(foreign.editBody(jpeg))).success, false);
   assert.equal(foreign.calls.persist, 0);
   assert.equal(foreign.calls.sent.length, 0);
+
+  const switched = entryPoints();
+  for (const field of ['file', 'files']) {
+    const data = multipart(field, [jpeg]);
+    data.append('expectedUserId', 'prior-account');
+    const send = field === 'file' ? switched.create : switched.batch;
+    assert.equal((await send(request(data))).status, 403);
+  }
+  assert.equal(switched.calls.sent.length, 0);
+  for (const alt of ['<script>bad()</script>', 'See https://example.invalid']) {
+    assert.equal((await switched.patchAlt(alt)).status, 400);
+    assert.equal((await switched.updateAlt(alt)).error, 'Invalid alt text');
+  }
+  for (const photoCount of [7, 8, 10]) {
+    const full = entryPoints({ photoCount });
+    assert.equal(
+      (await full.batch(request(multipart('files', [jpeg, jpeg])))).status,
+      409
+    );
+    if (photoCount >= 8)
+      assert.equal((await full.edit(full.editBody(jpeg))).status, 409);
+    assert.equal(full.calls.persist, 0);
+    assert.equal(full.stored.size, 0);
+  }
+  const eighth = entryPoints({ photoCount: 7 });
+  const data = multipart('files', [jpeg]);
+  data.append('expectedUserId', 'seller-user-test');
+  assert.equal((await eighth.batch(request(data))).status, 200);
 
   const entry = entryPoints();
   assert.equal(
