@@ -73,9 +73,14 @@ export const test = base.extend<{ scenario: Scenario }>({
   ) => {
     const { origin, env } = browserTarget();
     assert.equal(baseURL, origin);
-    const [a, b, c, suffix] = randomBytes(4);
+    const [a, b, c] = randomBytes(3);
     const ip = `127.${a}.${b}.${c}`;
-    const search = `fixture${randomBytes(6).toString('hex')}${suffix}`;
+    // Letters only: a random run of digits can look like a phone number.
+    const search =
+      'fixture' +
+      randomBytes(7)
+        .toString('hex')
+        .replace(/\d/g, digit => 'ghijklmnop'[Number(digit)]);
     const title = `Synthetic ceramic bowl ${search}`;
     const sellerEmail = `seller-${search}@kiarakraft.invalid`;
     const contexts: BrowserContext[] = [];

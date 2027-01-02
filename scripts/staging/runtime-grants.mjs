@@ -54,8 +54,11 @@ const viewPrivileges = jobPrivileges;
 const attributeTables = ['ProductAttribute'];
 const attributeTypes = ['ProductAttributeKey'];
 const attributePrivileges = jobPrivileges;
+const draftTables = ['ListingDraft'];
+const draftPrivileges = 'SELECT, INSERT, UPDATE';
 export const grants = {
   ...baseGrants,
+  [draftPrivileges]: [...baseGrants[draftPrivileges], ...draftTables],
   [jobPrivileges]: [
     ...baseGrants[jobPrivileges],
     ...jobTables,
@@ -89,6 +92,7 @@ export function runtimeGrantSql(login) {
     grantSql(login, eventTables, eventPrivileges, eventTypes),
     grantSql(login, viewTables, viewPrivileges),
     grantSql(login, attributeTables, attributePrivileges, attributeTypes),
+    grantSql(login, draftTables, draftPrivileges),
   ].join('\n');
 }
 
@@ -133,6 +137,8 @@ export async function verifyRuntimeGrants(client) {
     ))
   )
     throw new Error('Missing runtime product attribute privileges');
+  if (!(await hasGrants(client, draftTables, draftPrivileges)))
+    throw new Error('Missing runtime listing draft privileges');
 }
 
 // Print SQL only. This tool never connects to a database.

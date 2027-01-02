@@ -178,8 +178,29 @@ const image = z
   })
   .strict();
 
+const draftField = z.enum([
+  'title',
+  'description',
+  'category',
+  'tags',
+  ...factNames,
+]);
+const draftActions = z.partialRecord(draftField, z.enum(['use', 'undo']));
+export type DraftActions = z.infer<typeof draftActions>;
+export type DraftField = keyof DraftActions;
+const draftFeedback = {
+  tagLocale: z.enum(['fa', 'en']).default('fa'),
+  draftId: z
+    .string()
+    .max(200)
+    .regex(/^[\w-]+$/)
+    .optional(),
+  draftActions: draftActions.optional(),
+};
+
 export const createProductSchema = z
   .object({
+    ...draftFeedback,
     expectedUserId: z.string().optional(),
     name: title,
     description,
@@ -201,6 +222,8 @@ export const createProductSchema = z
 
 export const updateProductSchema = z
   .object({
+    ...draftFeedback,
+    expectedUserId: z.string().optional(),
     title: title.optional(),
     description: description.optional(),
     facts: productFactsSchema.optional(),
@@ -212,7 +235,6 @@ export const updateProductSchema = z
       .array(z.string().max(PRODUCT_INPUT_LIMITS.tag).refine(hasTagSeparator))
       .max(PRODUCT_INPUT_LIMITS.tags)
       .optional(),
-    tagLocale: z.enum(['fa', 'en']).default('fa'),
     imageUrl: z.union([z.literal(''), imageUrl]).optional(),
     tags: tags.optional(),
     useAI: z.boolean().default(true),

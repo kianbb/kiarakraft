@@ -1,5 +1,6 @@
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { newListing } from '@/lib/product-moderation';
+import { recordDraftSave } from '@/lib/listing-draft';
 import { recordEvent } from '@/lib/events';
 import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
@@ -133,6 +134,7 @@ export const POST = withRateLimit(
             })),
           });
         }
+        await recordDraftSave(tx, created, data, true);
         if (!manualReview) await enqueueProductJobs(tx, created, data.useAI);
         const attribution = {
           actorRole: 'SELLER',

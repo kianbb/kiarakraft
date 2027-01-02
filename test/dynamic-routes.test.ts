@@ -529,6 +529,19 @@ async function run() {
     verifiedBy: operator,
   };
   let sellerProfileLookups = 0;
+  const sellerDraft = {
+    id: 'own-draft',
+    productId: null,
+    name: 'Bowl',
+    description: 'Blue glaze',
+    photos: [],
+    content: { titleEn: 'Blue bowl' },
+    model: 'synthetic',
+    promptVersion: 'v1',
+    createdAt: createdAt.toISOString(),
+    savedAt: null,
+    outcomes: null,
+  };
   const ownRows =
     <T>(rows: T[]) =>
     async ({ where }: { where: { userId: string } }) => {
@@ -600,7 +613,7 @@ async function run() {
           sellerProfile: {
             findUnique: async ({
               where,
-              select: { products, ...profileSelect },
+              select: { products, listingDrafts, ...profileSelect },
             }: {
               where: { userId: string };
               select: Record<
@@ -608,10 +621,17 @@ async function run() {
                 boolean | { select: Record<string, unknown> }
               > & {
                 products: { select: Record<string, unknown> };
+                listingDrafts: { select: Record<string, unknown> };
               };
             }) => {
               sellerProfileLookups++;
               assert.equal(where.userId, buyer.id);
+              assert.deepEqual(
+                Object.entries(listingDrafts.select).sort(),
+                Object.keys(sellerDraft)
+                  .sort()
+                  .map(key => [key, true])
+              );
               assert.deepEqual(
                 Object.entries(profileSelect).sort(),
                 Object.entries(sellerProfileRead.sellerSelfProfileSelect).sort()
@@ -634,6 +654,7 @@ async function run() {
                   )
                 ),
                 products: [sellerProduct],
+                listingDrafts: [sellerDraft],
               };
             },
           },
@@ -669,7 +690,11 @@ async function run() {
   assert.equal(sellerExport.status, 200);
   const sellerDownload = await sellerExport.json();
   assert.deepEqual(sellerDownload.sellerData, {
-    profile: { ...sellerProfile, products: [sellerProduct] },
+    profile: {
+      ...sellerProfile,
+      products: [sellerProduct],
+      listingDrafts: [sellerDraft],
+    },
     totalProducts: 1,
   });
   assert.equal(sellerProfileLookups, 1);
