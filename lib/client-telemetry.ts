@@ -5,6 +5,32 @@ type Client = Pick<
 
 type Report = { error: unknown; source?: 'onerror' | 'onunhandledrejection' };
 
+export const ignoreErrors = [
+  'Non-Error promise rejection captured',
+  'ResizeObserver loop limit exceeded',
+  'NetworkError',
+  'Failed to fetch',
+  'ChunkLoadError',
+  'Loading chunk',
+];
+
+// Sentry matches strings against the message and the type-prefixed message.
+function ignored(error: unknown) {
+  let text = '';
+  if (typeof error === 'string') text = error;
+  else if (error && typeof error === 'object') {
+    try {
+      const { name, message } = error as { name?: unknown; message?: unknown };
+      if (typeof message === 'string')
+        text = typeof name === 'string' ? `${name}: ${message}` : message;
+    } catch {
+      // A thrown object can have getters that throw.
+      return false;
+    }
+  }
+  return ignoreErrors.some(pattern => text.includes(pattern));
+}
+
 let client: Client | undefined;
 let pending: Report[] | undefined;
 const reported = new WeakSet<object>();
@@ -24,7 +50,8 @@ function capture({ error, source }: Report) {
 }
 
 function report(entry: Report) {
-  if (!client && (!pending || pending.length >= 10)) return;
+  if (!client && (!pending || pending.length >= 10 || ignored(entry.error)))
+    return;
   // React may replay an effect or surface the same exception to window.
   if (typeof entry.error === 'object' && entry.error !== null) {
     if (reported.has(entry.error)) return;
@@ -50,13 +77,13 @@ export function startClientTelemetry(load: () => Promise<Client>) {
   }
   function onRejection(event: PromiseRejectionEvent) {
     const reason: unknown = event.reason;
-    // Match Sentry's ignoreErrors prefix for primitive rejection reasons.
-    const error =
-      reason !== null &&
-      (typeof reason === 'object' || typeof reason === 'function')
-        ? reason
-        : new Error('Non-Error promise rejection captured');
-    report({ error, source: 'onunhandledrejection' });
+    // Sentry ignores primitive promise rejections.
+    if (
+      reason === null ||
+      (typeof reason !== 'object' && typeof reason !== 'function')
+    )
+      return;
+    report({ error: reason, source: 'onunhandledrejection' });
   }
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);

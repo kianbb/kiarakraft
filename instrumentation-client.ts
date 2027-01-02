@@ -1,4 +1,4 @@
-import { startClientTelemetry } from './lib/client-telemetry';
+import { ignoreErrors, startClientTelemetry } from './lib/client-telemetry';
 
 export { onRouterTransitionStart } from './lib/client-telemetry';
 
@@ -11,23 +11,25 @@ if (dsn && process.env.NEXT_PUBLIC_KK_STAGING !== 'true') {
         import('./lib/telemetry-policy'),
       ]);
 
-    // Waiting for idle after load sacrifices the initial page-load trace.
     Sentry.init({
       ...telemetryPrivacyOptions,
       dsn,
       tracesSampleRate: 0.1,
       beforeSendSpan: Sentry.withStaticSpan(redactTelemetrySpan),
       integrations: defaults =>
-        defaults.filter(({ name }) => name !== 'BrowserSession'),
+        defaults
+          .filter(({ name }) => name !== 'BrowserSession')
+          .map(integration =>
+            // At idle the router may already have left the initial page.
+            integration.name === 'BrowserTracing'
+              ? Sentry.browserTracingIntegration({
+                  instrumentPageLoad: false,
+                  instrumentNavigation: true,
+                })
+              : integration
+          ),
       initialScope: { tags: { component: 'client' } },
-      ignoreErrors: [
-        'Non-Error promise rejection captured',
-        'ResizeObserver loop limit exceeded',
-        'NetworkError',
-        'Failed to fetch',
-        'ChunkLoadError',
-        'Loading chunk',
-      ],
+      ignoreErrors,
     });
 
     return {

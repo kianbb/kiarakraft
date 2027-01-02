@@ -58,6 +58,10 @@ function browser({
             calls.push('init');
             configs.push(options);
           },
+          browserTracingIntegration: (options: unknown) => ({
+            name: 'BrowserTracing',
+            options,
+          }),
           withStaticSpan: (fn: unknown) => fn,
           captureException(error: unknown) {
             calls.push('capture');
@@ -221,4 +225,40 @@ test('the localized error page shares the loader and reports each exception once
   ErrorPage({ error: later, retry() {} });
   assert.deepEqual(page.errors, [early, later]);
   assert.equal(page.configs.length, 1);
+});
+
+test('ignored early errors and primitive rejections leave all ten slots available', async () => {
+  const page = browser();
+  for (const reason of ['rejected', 0, null, undefined]) page.reject(reason);
+  page.fail(new Error('TypeError: Failed to fetch /api'));
+  page.reject(new Error('Loading chunk 42 failed'));
+  page.fail('ResizeObserver loop limit exceeded');
+  page.fail(Object.assign(new Error('offline'), { name: 'NetworkError' }));
+  page.telemetry.reportClientError(new Error('ChunkLoadError'));
+  page.fail(new Error('Non-Error promise rejection captured with value: null'));
+  const errors = Array.from({ length: 10 }, (_, i) => new Error(String(i)));
+  errors.forEach(page.fail);
+  page.load();
+  await page.scheduled[0]();
+  assert.deepEqual(page.errors, errors);
+});
+
+test('late init replaces default page-load tracing and keeps navigation tracing', async () => {
+  const page = browser();
+  page.load();
+  await page.scheduled[0]();
+  const configure = page.configs[0].integrations;
+  assert.ok(typeof configure === 'function');
+  const integrations = configure([
+    { name: 'BrowserSession' },
+    { name: 'BrowserTracing' },
+    { name: 'GlobalHandlers' },
+  ]);
+  assert.deepEqual(structuredClone(integrations), [
+    {
+      name: 'BrowserTracing',
+      options: { instrumentPageLoad: false, instrumentNavigation: true },
+    },
+    { name: 'GlobalHandlers' },
+  ]);
 });

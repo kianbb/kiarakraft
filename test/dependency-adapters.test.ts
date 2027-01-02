@@ -11,6 +11,7 @@ import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { ignoreErrors } from '../lib/client-telemetry';
 import * as telemetryPolicy from '../lib/telemetry-policy';
 import * as jsonInput from '../lib/json-input';
 import { isStagingDeployment } from '../lib/deployment-policy';
@@ -568,6 +569,7 @@ async function run() {
             };
           if (id === './lib/client-telemetry')
             return {
+              ignoreErrors,
               startClientTelemetry(load: () => Promise<unknown>) {
                 browserLoad = load;
               },

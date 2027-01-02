@@ -130,7 +130,7 @@ async function main() {
       );
       await run(
         process.execPath,
-        ['--test', 'test/service-worker.test.mjs'],
+        ['--test', 'test/service-worker.test.mjs', 'test/page-weight.test.mjs'],
         env
       );
       break;
