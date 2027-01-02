@@ -26,6 +26,7 @@ const destination = {
 async function placeOrder(
   body: Record<string, unknown>,
   productOverrides: Partial<{
+    seller: { verified: boolean };
     active: boolean;
     isTest: boolean;
     eligibilityStatus: string;
@@ -42,6 +43,7 @@ async function placeOrder(
     active: true,
     isTest: false,
     eligibilityStatus: 'APPROVED',
+    seller: { verified: true },
     stock: 5,
     ...productOverrides,
   };
@@ -78,7 +80,7 @@ async function placeOrder(
             ...product,
             images: [],
             translations: [],
-            seller: { displayName: 'Synthetic' },
+            seller: { displayName: 'Synthetic', ...product.seller },
           },
         },
       ],
@@ -186,6 +188,7 @@ async function run() {
     assert.equal(result.createdShipping.length, 0);
   }
   for (const overrides of [
+    { seller: { verified: false } },
     { active: false },
     { isTest: true },
     { eligibilityStatus: 'REVIEW' },

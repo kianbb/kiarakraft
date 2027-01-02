@@ -274,6 +274,7 @@ async function main() {
         },
       },
       '@/lib/events': events,
+      '@/lib/public-product': await import('../lib/public-product'),
       '@/lib/product-fields': await import('../lib/product-fields'),
       '@/lib/ai-budget': {},
       '@/lib/cache': {},
@@ -304,6 +305,7 @@ async function main() {
             isTest: true,
             eligibilityStatus: true,
             sellerId: true,
+            seller: { select: { verified: true } },
           },
           data: {
             eligibilityStatus: 'REVIEW',

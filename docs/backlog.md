@@ -64,6 +64,13 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - The terms name online payment gateways. None is connected.
 - Four labels in the Persian privacy page are in English. Source: information pages task.
 
+## Shops
+
+- The operator cannot pause a shop that was approved before, only refuse its products one by one. Add a pause, and decide what happens to its open orders. Products of a shop that is not approved are already hidden everywhere.
+- Approving a maker switches on all their inactive products, including ones they turned off themselves. Store the maker's own choice separately.
+- Before launch: check the hosted data for approved products whose shop is not approved. They are hidden from now on.
+- A maker cannot delete a product that was sold, because receipts point to it. Offer "remove from sale" instead.
+
 ## Seller forms
 
 - The browser Back button can discard unsaved seller form changes. The App Router has no safe way to block it. Source: Phase 3 finish brief.
@@ -73,6 +80,13 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 ## Accounts
 
+- Before the trial: a page where people can download their data and delete their account. The export works but has no page. Deletion needs a decision about which order records must be kept and for how long, a stored request, and a job that carries it out.
+- The push notification setting and its two routes work but no page shows the setting. Finish it, including what happens when two people share a browser, or remove it.
 - Before launch: check the hosted data for accounts whose addresses differ only in letter case. They share one sign-in limit, and a successful sign-in to one clears the count of the other.
 - After a lost answer, a reload or language change forgets that a password reset or a registration may have worked, and shows the ordinary message.
 - A buyer cannot turn their account into a shop; they need a second account with another email. Owner to decide whether that should change.
+
+## Cart and checkout (from Codex review of PR #397)
+
+- When an unpaid order is canceled because a product is no longer available, its lines go back to the cart and replace a quantity the buyer chose since. Keep the larger quantity.
+- The first payment check reads products without a lock. If a product becomes available again in that moment, the order is still canceled and the cart restored.

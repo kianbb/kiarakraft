@@ -23,10 +23,12 @@ const profileUrl = '/api/seller/profile';
 const pair = 'flex flex-wrap gap-5 [&>*]:grow [&>*]:basis-56';
 
 export function ShopForm({
+  verified,
   initial,
   userId,
   email,
 }: {
+  verified: boolean;
   initial: ShopValues;
   userId: string;
   email: string;
@@ -58,6 +60,7 @@ export function ShopForm({
   const dirty = uploading || changed.length > 0;
   const path = `/${locale}/shop/${encodeURIComponent(stored.handle)}`;
 
+  const address = (ready ? window.location.origin : '') + path;
   const router = useRouter();
   const leaveDialog = useUnsavedChanges(dirty, router.push);
 
@@ -283,14 +286,22 @@ export function ShopForm({
         {field('website')}
         <div className="space-y-2">
           <h3 className="font-semibold">{t('shopHandle')}</h3>
-          <a
-            href={path}
-            dir="ltr"
-            className="block min-h-control text-primary underline underline-offset-4"
-          >
-            {ready ? window.location.origin : ''}
-            {path}
-          </a>
+          {verified ? (
+            <a
+              href={path}
+              dir="ltr"
+              className="block min-h-control text-primary underline underline-offset-4"
+            >
+              {address}
+            </a>
+          ) : (
+            <>
+              <p dir="ltr" className="wrap-anywhere">
+                {address}
+              </p>
+              <p className="text-muted-foreground">{t('shopAddressPending')}</p>
+            </>
+          )}
           {editingHandle && (
             <>
               <p

@@ -304,6 +304,13 @@ async function run() {
     'DB projection must exclude internal columns'
   );
   assert.equal(isPublicProduct(fixture), true);
+  assert.equal(
+    isPublicProduct({
+      ...fixture,
+      seller: { ...fixture.seller, verified: false },
+    }),
+    false
+  );
   for (const state of [
     { active: false },
     { isTest: true },
@@ -323,6 +330,7 @@ async function run() {
       include?: unknown;
     };
     assert.equal(query.include, undefined);
+    assert.deepEqual(query.where.seller, { verified: true });
     assert.equal(query.where.active, true);
     assert.equal(query.where.isTest, false);
     assert.equal(query.where.eligibilityStatus, 'APPROVED');

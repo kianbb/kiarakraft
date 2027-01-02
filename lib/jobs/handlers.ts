@@ -1,3 +1,4 @@
+import { isPublicProduct } from '@/lib/public-product';
 import { prisma } from '@/lib/prisma';
 import type { NotificationData } from '@/lib/notifications';
 import { assessProduct, enhanceProduct, translateProduct } from './products';
@@ -17,7 +18,15 @@ export const handlers: JobHandlers = {
           userId: true,
           title: true,
           status: true,
-          product: { select: { title: true } },
+          product: {
+            select: {
+              title: true,
+              active: true,
+              isTest: true,
+              eligibilityStatus: true,
+              seller: { select: { verified: true } },
+            },
+          },
         },
       });
       if (!review) return { note: 'source removed' };
@@ -26,8 +35,10 @@ export const handlers: JobHandlers = {
         userId: review.userId,
         type: payload.event,
         data: {
-          productTitle: review.product.title,
-          reviewTitle: review.title || 'Your review',
+          ...(isPublicProduct(review.product) && {
+            productTitle: review.product.title,
+          }),
+          ...(review.title && { reviewTitle: review.title }),
           locale: 'fa',
         },
       };

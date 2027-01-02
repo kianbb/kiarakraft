@@ -55,7 +55,12 @@ async function run() {
     '@/lib/log': { log: { info() {} } },
     '@/lib/events': events,
     '@/lib/product-moderation': moderation,
-    '@/lib/cache': { revalidateProduct() {}, revalidateReviews() {} },
+    '@/lib/public-product': await import('../lib/public-product'),
+    '@/lib/cache': {
+      revalidateSellerPublication() {},
+      revalidateProduct() {},
+      revalidateReviews() {},
+    },
     '@/lib/jobs/notification-enqueue': { enqueueNotification },
     '@/lib/email': {
       sendEmail: async () => {
@@ -283,6 +288,20 @@ async function run() {
       409
     );
     assert.equal(emails, 1);
+    // An active approved listing is still hidden while its maker is refused.
+    const activeId = productId + '-active';
+    await prisma.product.create({
+      data: {
+        id: activeId,
+        slug: activeId,
+        sellerId,
+        title: 'Already active',
+        description: 'Synthetic listing',
+        priceToman: 1,
+        active: true,
+        eligibilityStatus: 'APPROVED',
+      },
+    });
     const attempts = await Promise.all([
       decide(afterRefusal),
       decide(afterRefusal),
@@ -290,15 +309,19 @@ async function run() {
     assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409]);
     assert.equal(emails, 2);
     assert.equal((await work.readMaker(sellerId))?.verificationNotes, null);
-    assert.equal(
-      await prisma.event.count({
-        where: { sellerId, type: 'LISTING_PUBLISHED' },
-      }),
-      1
+    const accepted = await work.readMaker(sellerId);
+    assert.ok(accepted && accepted.verified);
+    assert.equal((await decide(accepted)).status, 409);
+    const publications = await prisma.event.findMany({
+      where: { sellerId, type: 'LISTING_PUBLISHED' },
+      select: { productId: true },
+    });
+    assert.deepEqual(
+      publications.map(row => row.productId).sort(),
+      [productId, activeId].sort()
     );
-    const approved = await work.readMaker(sellerId);
-    assert.equal(approved?.status, 'APPROVED');
-    assert.equal(approved?.refusedAt, undefined);
+    assert.equal(accepted.status, 'APPROVED');
+    assert.equal(accepted.refusedAt, undefined);
     assert.equal(await pendingCount(), before - 1);
 
     const shopId = ids[1];
@@ -426,7 +449,7 @@ async function run() {
     });
     await prisma.review.deleteMany({ where: { productId } });
     await prisma.event.deleteMany({ where: { sellerId } });
-    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.product.deleteMany({ where: { sellerId } });
     await prisma.sellerDocument.deleteMany({ where: { sellerId: ids[1] } });
     await prisma.sellerProfile.deleteMany({ where: { id: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });

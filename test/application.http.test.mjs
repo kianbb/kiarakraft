@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import sanitizeHtml from 'sanitize-html';
+import { checkAccess } from './helpers/access.mjs';
 import { checkPageWeight } from './helpers/page-weight.mjs';
 import { localDir, safeEnvironment } from '../scripts/dev/environment.mjs';
 import { connectLocal, verifyIdentity } from '../scripts/dev/database.mjs';
@@ -86,9 +87,10 @@ function assertReceiptMarkup(response, locale, receiptTitle) {
   return markup;
 }
 
-function browser() {
+function browser(ip = clientIP) {
   const cookies = new Map();
   return async (relativePath, options = {}) => {
+    const { keepSession, expectedUnavailable, ...init } = options;
     const target = new URL(relativePath, origin);
     assert.equal(
       target.origin,
@@ -98,7 +100,7 @@ function browser() {
     assert.equal(target.hostname, '127.0.0.1');
     assert.equal(target.protocol, 'http:');
     const headers = new Headers(options.headers);
-    headers.set('x-forwarded-for', clientIP);
+    headers.set('x-forwarded-for', ip);
     if (cookies.size)
       headers.set(
         'cookie',
@@ -107,7 +109,7 @@ function browser() {
     let response;
     try {
       response = await fetch(target, {
-        ...options,
+        ...init,
         headers,
         redirect: options.redirect ?? 'error',
         signal: AbortSignal.timeout(20000),
@@ -117,7 +119,7 @@ function browser() {
         `Local HTTP request failed or redirected at ${target.pathname}`
       );
     }
-    for (const cookie of response.headers.getSetCookie()) {
+    for (const cookie of keepSession ? [] : response.headers.getSetCookie()) {
       const pair = cookie.split(';')[0];
       const separator = pair.indexOf('=');
       const name = pair.slice(0, separator);
@@ -127,7 +129,7 @@ function browser() {
     }
     const text = await response.text();
     assert.ok(
-      response.status < 500,
+      response.status < 500 || (expectedUnavailable && response.status === 503),
       `Application returned HTTP ${response.status} at ${target.pathname}`
     );
     assert.ok(
@@ -325,10 +327,15 @@ async function run() {
     const health = await anonymous('/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.json().services.database, 'connected');
+    assert.equal(health.json().isolatedLocalDatabase, env.KK_DATABASE_KIND);
+    assert.equal(
+      health.json().isolatedLocalDatabasePort,
+      new URL(env.DATABASE_URL).port
+    );
     assert.match(health.headers.get('cache-control'), /no-store/);
 
-    async function login(role) {
-      const request = browser();
+    async function login(role, user, ip) {
+      const request = browser(ip);
       const csrf = await request('/api/auth/csrf');
       assert.equal(csrf.status, 200);
       assert.ok(typeof csrf.json().csrfToken === 'string');
@@ -342,7 +349,7 @@ async function run() {
         },
         body: new URLSearchParams({
           csrfToken: csrf.json().csrfToken,
-          email: `${role}@kiarakraft.invalid`,
+          email: user?.email ?? `${role}@kiarakraft.invalid`,
           password,
           callbackUrl: `${origin}/en`,
         }),
@@ -366,8 +373,8 @@ async function run() {
         sessionValue && typeof sessionValue === 'object',
         'Authenticated session missing after credentials login'
       );
-      assert.equal(sessionValue.user?.id, fixture[role]);
-      assert.equal(sessionValue.user?.role, role.toUpperCase());
+      assert.equal(sessionValue.user?.id, user?.id ?? fixture[role]);
+      assert.equal(sessionValue.user?.role, user?.role ?? role.toUpperCase());
       assertPrivateJSON(sessionValue);
       return request;
     }
@@ -557,8 +564,6 @@ async function run() {
     assert.deepEqual(savedCommerce.rows, [
       { orderStatus: 'SHIPPED', paymentStatus: 'PAID' },
     ]);
-    for (const method of ['GET', 'POST'])
-      assert.equal((await anonymous('/api/fx/update', { method })).status, 401);
 
     const receiptTitles = { fa: 'جزئیات سفارش', en: 'Order Details' };
     for (const locale of ['fa', 'en']) {
@@ -703,6 +708,14 @@ async function run() {
       'Authenticated cart response must be private/no-store'
     );
     await checkPageWeight(browser());
+    await checkAccess({
+      client,
+      kind: env.KK_DATABASE_KIND,
+      origin,
+      browser,
+      login,
+      assertPrivateJSON,
+    });
   } finally {
     try {
       if (modified) {

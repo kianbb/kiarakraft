@@ -340,6 +340,7 @@ async function verifyJobWriters(guarded) {
               user: { id: 'kk_local_buyer', role: 'BUYER' },
             }),
           },
+          '@/lib/public-product': library('public-product'),
           '@/lib/order-read': library('order-read'),
           '@/lib/seller-profile-read': library('seller-profile-read'),
           '@/lib/wishlist': library('wishlist'),

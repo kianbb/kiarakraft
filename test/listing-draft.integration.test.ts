@@ -171,7 +171,8 @@ async function run() {
         });
         const { POST } = loadRoute<{ POST: Handler }>(
           'app/api/seller/products/route.ts',
-          dependencies
+          dependencies,
+          { env: { NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: 'test-cloud' } }
         );
         const { PUT, DELETE } = loadRoute<{ PUT: Handler; DELETE: Handler }>(
           'app/api/seller/products/[id]/route.ts',

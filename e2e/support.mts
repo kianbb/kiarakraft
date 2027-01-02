@@ -14,6 +14,7 @@ import type { Cart, CartItem } from '@prisma/client';
 import { localDir, root } from '../scripts/dev/environment.mjs';
 import { browserTarget } from '../scripts/dev/browser-target.mjs';
 import { connectLocal, verifyIdentity } from '../scripts/dev/database.mjs';
+import { productPhotoOwnerPrefix } from '../lib/product-image-id';
 import { MODERATION_PAGE_SIZE } from '../lib/product-moderation';
 import fa from '../locales/fa.json' with { type: 'json' };
 import en from '../locales/en.json' with { type: 'json' };
@@ -38,13 +39,20 @@ const email = (role: Role) => `${role}@kiarakraft.invalid`;
 const userIds = roles.map(role => `kk_local_${role}`);
 const imagePath = path.join(root, 'e2e/fixtures/synthetic-bowl.png');
 const fixtureImage = readFileSync(imagePath);
-export const imageUrl =
-  'https://res.cloudinary.com/kiarakraft-e2e/image/upload/synthetic-bowl.png';
+function mockPhoto(userId: string) {
+  return (
+    'https://res.cloudinary.com/kiarakraft-e2e/image/upload/' +
+    productPhotoOwnerPrefix(userId) +
+    'synthetic-bowl.png'
+  );
+}
+export const imageUrl = mockPhoto('kk_local_seller');
 
 type Scenario = {
   title: string;
   search: string;
   sellerEmail: string;
+  listingPhoto: (userId: string) => string;
   addOperatorWork: (text: string) => Promise<void>;
   reviseOperatorProduct: () => Promise<void>;
   addEarlierReviews: () => Promise<void>;
@@ -89,6 +97,7 @@ export const test = base.extend<{ scenario: Scenario }>({
     const sellerEmail = `seller-${search}@kiarakraft.invalid`;
     const shops = [search + '-one', search + '-two'];
     const contexts: BrowserContext[] = [];
+    const photos = new Set([imageUrl]);
     let usesSeededCart = false;
     const cartRates = cartRateIdentifiers(ip, userIds);
     const checkoutRates = [
@@ -159,6 +168,11 @@ export const test = base.extend<{ scenario: Scenario }>({
           title,
           search,
           sellerEmail,
+          listingPhoto(userId) {
+            const url = mockPhoto(userId);
+            photos.add(url);
+            return url;
+          },
           resetCartRateLimits,
           addShop: async populated => {
             const handle = `synthetic-${'studio'.repeat(12)}-${search}`;
@@ -199,7 +213,7 @@ export const test = base.extend<{ scenario: Scenario }>({
                     : 'httpx://example.invalid/studio',
                   populated ? '/categories/woodwork.webp' : null,
                   populated ? '/categories/ceramics.webp' : null,
-                  populated,
+                  true,
                 ]
               );
               if (populated) {
@@ -531,8 +545,8 @@ export const test = base.extend<{ scenario: Scenario }>({
                   ? url.searchParams.get('url')
                   : null;
               if (
-                url.href === imageUrl ||
-                source === imageUrl ||
+                photos.has(url.href) ||
+                photos.has(source ?? '') ||
                 (url.origin === origin &&
                   /^\/placeholder(?:-product)?\.jpg$/.test(
                     source ?? url.pathname
@@ -951,6 +965,12 @@ export async function onboardSeller(
   await expect(website).toHaveValue('');
   const shop = await scenario.readSellerShop();
   expect(shop.displayName).toBe(displayName);
+  const address = `/${locale}/shop/${shop.handle}`;
+  await expect(page.locator(`a[href="${address}"]`)).toHaveCount(0);
+  await expect(
+    page.getByText(new URL(address, page.url()).href, { exact: true })
+  ).toBeVisible();
+  await expect(page.getByText(t.seller.shopAddressPending)).toBeVisible();
 
   await signIn(operator, locale, 'admin', `/${locale}/admin/sellers`);
   const search = operator.getByLabel(t.admin.searchSellers);
@@ -979,6 +999,9 @@ export async function onboardSeller(
   await expect(
     operator.getByText(t.admin.makerStatus.APPROVED, { exact: true })
   ).toBeVisible();
+  expectResponse(await page.reload(), 200);
+  await expect(page.locator(`a[href="${address}"]`)).toBeVisible();
+  await expect(page.getByText(t.seller.shopAddressPending)).toHaveCount(0);
   return { ...shop, fullName, shopName };
 }
 
@@ -1039,10 +1062,19 @@ export async function createListing(
 
   // Cloudinary is disabled locally. DevTools can omit disk-backed file bytes
   // from multipart request data, so verify the selected file on the input.
+  const session = await page.request.get('/api/auth/session');
+  expect(session.ok()).toBe(true);
+  const { user } = await session.json();
+  expect(user.role).toBe('SELLER');
+  expect([scenario.sellerEmail, email('seller')]).toContain(user.email);
+  const photo = scenario.listingPhoto(user.id);
   const uploadUrl = new URL('/api/upload/image', page.url()).href;
   await page.route(uploadUrl, route =>
     route.fulfill({
-      json: { url: imageUrl, publicId: 'synthetic-bowl' },
+      json: {
+        url: photo,
+        publicId: productPhotoOwnerPrefix(user.id) + 'synthetic-bowl',
+      },
     })
   );
   const imageName = path.basename(imagePath);

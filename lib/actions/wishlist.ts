@@ -109,32 +109,6 @@ export async function getUserWishlist(locale = 'fa') {
 }
 
 /**
- * Check if a product is in the user's wishlist
- */
-export async function isProductInWishlist(productId: string): Promise<boolean> {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return false;
-  }
-
-  try {
-    const wishlistItem = await prisma.wishlistItem.findUnique({
-      where: {
-        userId_productId: {
-          userId: session.user.id,
-          productId,
-        },
-      },
-    });
-
-    return !!wishlistItem;
-  } catch (error) {
-    console.error('Error checking wishlist status:', error);
-    return false;
-  }
-}
-
-/**
  * Remove multiple items from wishlist
  */
 export async function removeFromWishlistAction(

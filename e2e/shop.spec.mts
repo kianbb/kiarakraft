@@ -180,7 +180,7 @@ for (const locale of locales) {
     await expect(
       main.getByRole('navigation', { name: pagination })
     ).toHaveCount(0);
-    await expect(main.getByText(t.verified)).toHaveCount(0);
+    await expect(main.getByText(t.verified, { exact: true })).toBeVisible();
     await expect(main.getByRole('link', { name: t.website })).toHaveCount(0);
     await expect(main.locator('header img')).toHaveCount(0);
     await expect(

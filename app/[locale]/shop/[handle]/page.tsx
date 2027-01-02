@@ -29,7 +29,7 @@ const readShop = cache(
     prisma.$transaction(
       async tx => {
         const seller = await tx.sellerProfile.findUnique({
-          where: { handle },
+          where: { handle, verified: true },
           select: {
             handle: true,
             shopName: true,
@@ -52,7 +52,10 @@ const readShop = cache(
         const currentPage = Math.min(requestedPage, Math.max(1, totalPages));
         const products = count
           ? await tx.product.findMany({
-              where: { ...publicProductWhere, seller: { handle } },
+              where: {
+                ...publicProductWhere,
+                seller: { handle, verified: true },
+              },
               select: {
                 id: true,
                 title: true,

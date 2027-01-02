@@ -3,7 +3,8 @@ import {
   listingTitleTranslations,
   snapshotListingTitle,
 } from './listing-title';
-import { canPurchase, settlementProductWhere } from './product-moderation';
+import { isPublicProduct } from './public-product';
+import { settlementProductWhere } from './product-moderation';
 
 // A gallery edit must wait for the buyer's snapshot write to finish.
 export async function lockListingSnapshot(
@@ -11,15 +12,15 @@ export async function lockListingSnapshot(
   productId: string
 ) {
   const [product] = await tx.$queryRaw<
-    Pick<
-      Product,
-      'stock' | 'active' | 'isTest' | 'eligibilityStatus' | 'title'
-    >[]
+    (Pick<Product, 'stock' | 'title'> & Parameters<typeof isPublicProduct>[0])[]
   >`
-    SELECT stock, active, "isTest", "eligibilityStatus", title
-    FROM "Product" WHERE id = ${productId} FOR SHARE
+    SELECT p.stock, p.active, p."isTest", p."eligibilityStatus", p.title,
+           json_build_object('verified', s.verified) AS seller
+    FROM "Product" p JOIN "SellerProfile" s ON s.id=p."sellerId"
+    WHERE p.id = ${productId}
+    FOR SHARE
   `;
-  if (!product || !canPurchase(product)) return null;
+  if (!product || !isPublicProduct(product)) return null;
   // Read the image after the lock, in case the gallery changed while waiting.
   const cover = await tx.listingImage.findFirst({
     where: { productId },

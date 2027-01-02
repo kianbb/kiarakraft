@@ -139,6 +139,8 @@ export function safeEnvironment({
     ALLOWED_APP_BASE_HOSTS: `127.0.0.1:${appPort}`,
     ALLOWED_CSRF_HOSTS: `127.0.0.1:${appPort}`,
     PAYMENT_GATEWAY: 'OFFLINE',
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
+      selectedKind === 'test' ? 'kiarakraft-e2e' : '',
     EMAIL_PROVIDER:
       nodeEnv === 'test' || kind === 'test' ? 'test' : 'development',
     RESEND_API_KEY: '',

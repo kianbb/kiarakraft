@@ -469,6 +469,7 @@
     "bannerImage": "Shop banner",
     "choosePhoto": "Choose photo",
     "replacePhoto": "Replace photo",
+    "shopAddressPending": "This link will work once your shop is approved.",
     "shopHandle": "Shop address",
     "changeHandle": "Change shop address",
     "cancelHandle": "Cancel address change",

@@ -102,6 +102,7 @@ async function run() {
       active: true,
       isTest: false,
       translations: [],
+      seller: { verified: true },
       slug: 'ceramic-bowl',
     },
   };
@@ -511,6 +512,13 @@ async function run() {
   assert.equal(lookupCount, 7);
   signedIn = true;
 
+  const hidden = {
+    ...item.product,
+    title: 'Hidden live title',
+    slug: 'hidden-live-slug',
+    seller: { verified: false },
+  };
+  const savedItem = { id: 'past-item', snapshotTitle: 'Recorded bowl' };
   const review = { id: 'own-review', body: 'Buyer-authored review' };
   const wishlistItem = {
     id: 'own-wishlist',
@@ -530,6 +538,13 @@ async function run() {
     stock: 2,
     active: true,
     createdAt: createdAt.toISOString(),
+  };
+  // Makers get their own listings in full before publication too.
+  const unpublished = {
+    ...sellerProduct,
+    id: 'not-public',
+    title: 'Own unpublished bowl',
+    active: false,
   };
   const sellerProfile = {
     id: 'owned-profile',
@@ -581,6 +596,7 @@ async function run() {
       '@/lib/auth': { auth },
       '@/lib/order-read': orderRead,
       '@/lib/seller-profile-read': sellerProfileRead,
+      '@/lib/public-product': { isPublicProduct },
       '@/lib/wishlist': {
         readWishlist: async (_db: unknown, userId: string) => {
           assert.equal(userId, buyer.id);
@@ -624,11 +640,23 @@ async function run() {
                 query.select.shipping.select,
                 orderRead.buyerShippingSelect
               );
-              return ownRows([receipt])(query);
+              return ownRows([
+                {
+                  ...receipt,
+                  items: [item, { ...savedItem, product: hidden }],
+                },
+              ])(query);
             },
           },
-          review: { findMany: ownRows([review]) },
-          returnRequest: { findMany: ownRows([returnRequest]) },
+          review: { findMany: ownRows([{ ...review, product: hidden }]) },
+          returnRequest: {
+            findMany: ownRows([
+              {
+                ...returnRequest,
+                orderItem: { ...savedItem, product: hidden },
+              },
+            ]),
+          },
           sellerProfile: {
             findUnique: async ({
               where,
@@ -672,7 +700,7 @@ async function run() {
                     ([key]) => profileSelect[key]
                   )
                 ),
-                products: [sellerProduct],
+                products: [sellerProduct, unpublished],
                 listingDrafts: [sellerDraft],
               };
             },
@@ -689,19 +717,31 @@ async function run() {
   );
   assert.match(response.headers.get('cache-control') || '', /no-store/);
   const download = await response.json();
+  assert.doesNotMatch(
+    JSON.stringify(download),
+    /Hidden live title|hidden-live-slug/
+  );
   assert.deepEqual(download.personalInfo, buyer);
   assert.deepEqual(download.events, [accountEvent]);
   assert.match(download.exportInfo.dataScope, /events/i);
   assert.doesNotMatch(download.exportInfo.dataScope, /complete/i);
   assert.deepEqual(download.addresses, [address]);
   assert.deepEqual(download.orderHistory, {
-    orders: [{ ...receipt, shipping: expectedShipping }],
+    orders: [
+      {
+        ...receipt,
+        items: [{ ...item, product: wishlistItem.product }, savedItem],
+        shipping: expectedShipping,
+      },
+    ],
     totalOrders: 1,
     totalSpent: receipt.totalToman,
   });
   assert.deepEqual(download.reviews.reviews, [review]);
   assert.deepEqual(download.wishlist.items, [wishlistItem]);
-  assert.deepEqual(download.returns.requests, [returnRequest]);
+  assert.deepEqual(download.returns.requests, [
+    { ...returnRequest, orderItem: savedItem },
+  ]);
   assert.equal(Object.hasOwn(download, 'sellerData'), false);
   assert.equal(sellerProfileLookups, 0);
   role = 'SELLER';
@@ -711,10 +751,10 @@ async function run() {
   assert.deepEqual(sellerDownload.sellerData, {
     profile: {
       ...sellerProfile,
-      products: [sellerProduct],
+      products: [sellerProduct, unpublished],
       listingDrafts: [sellerDraft],
     },
-    totalProducts: 1,
+    totalProducts: 2,
   });
   assert.equal(sellerProfileLookups, 1);
   role = buyer.role;

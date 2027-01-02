@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { NextRequest } from 'next/server';
-import { GET, POST } from '../app/api/fx/update/route';
+import { GET } from '../app/api/jobs/cron/route';
+import { POST } from '../app/api/jobs/run/route';
 
 async function run() {
   // Rejection paths must finish before any provider fetch or database write.
@@ -21,10 +22,13 @@ async function run() {
       }
       for (const handler of [GET, POST]) {
         const response = await handler(
-          new NextRequest('http://127.0.0.1/api/fx/update', {
-            method: handler === POST ? 'POST' : 'GET',
-            headers: { authorization: 'Bearer synthetic-cron-secret' },
-          })
+          new NextRequest(
+            'http://127.0.0.1/api/jobs/' + (handler === POST ? 'run' : 'cron'),
+            {
+              method: handler === POST ? 'POST' : 'GET',
+              headers: { authorization: 'Bearer synthetic-cron-secret' },
+            }
+          )
         );
         assert.equal(response.status, 503);
       }
@@ -37,17 +41,21 @@ async function run() {
         else process.env.CRON_SECRET = secret;
         for (const authorization of [undefined, 'Bearer wrong']) {
           const response = await handler(
-            new NextRequest('http://127.0.0.1/api/fx/update', {
-              method: handler === POST ? 'POST' : 'GET',
-              headers: authorization ? { authorization } : {},
-            })
+            new NextRequest(
+              'http://127.0.0.1/api/jobs/' +
+                (handler === POST ? 'run' : 'cron'),
+              {
+                method: handler === POST ? 'POST' : 'GET',
+                headers: authorization ? { authorization } : {},
+              }
+            )
           );
           assert.equal(response.status, 401);
         }
       }
     }
     console.log(
-      '✓ FX cron rejects missing configuration and unauthorized requests'
+      '✓ Job handlers reject missing configuration and unauthorized requests'
     );
   } finally {
     if (previousMode === undefined) delete process.env.KK_DEPLOYMENT_MODE;

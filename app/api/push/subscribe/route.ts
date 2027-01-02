@@ -39,7 +39,7 @@ const subscribe = withRateLimit(
 
       // Upsert subscription (update if exists, create if new)
       const subscription = await prisma.pushSubscription.upsert({
-        where: { endpoint },
+        where: { endpoint, userId: session.user.id },
         update: {
           p256dh: keys.p256dh,
           auth: keys.auth,
@@ -54,6 +54,18 @@ const subscribe = withRateLimit(
 
       return NextResponse.json({ success: true, id: subscription.id });
     } catch (error) {
+      // A subscription belonging to another account cannot match the update
+      // predicate. The unique endpoint also prevents a second owner on insert.
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      )
+        return NextResponse.json(
+          { error: 'Subscription unavailable' },
+          { status: 409 }
+        );
       if (error instanceof z.ZodError) {
         return NextResponse.json({ error: error.issues }, { status: 400 });
       }

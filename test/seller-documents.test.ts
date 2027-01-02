@@ -905,6 +905,7 @@ async function main() {
       }>(
         'app/api/seller/onboarding/complete/route.ts',
         {
+          '@/lib/cache': { revalidateSellerPublication() {} },
           'next/server': { NextResponse: { json } },
           '@/lib/jobs/schedule': { scheduleDueJobs() {} },
           '@/lib/auth': {

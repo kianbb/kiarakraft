@@ -102,6 +102,7 @@ function setup(
   options: {
     sellerIds?: string[];
     listStatuses?: string[];
+    shipment?: { method: string; status: string };
     hasProfile?: boolean;
     role?: string;
     statusChanged?: boolean;
@@ -169,6 +170,7 @@ function setup(
               )
               .map(order => ({
                 ...pickSelected(order, select),
+                shipping: options.shipment ?? null,
                 address: pickSelected(order.address, select.address.select),
                 items: order.items
                   .filter(
@@ -381,6 +383,17 @@ async function sellerPageChecks() {
 
 async function run() {
   await sellerPageChecks();
+  const pickup = await setup({
+    shipment: { method: 'PICKUP', status: 'PROCESSING' },
+  }).list();
+  assert.deepEqual(JSON.parse(JSON.stringify(pickup.data))[0].address, {
+    fullName: address.fullName,
+    phone: address.phone,
+  });
+  const returned = await setup({
+    shipment: { method: 'STANDARD', status: 'RETURNED' },
+  }).list();
+  assert.equal(JSON.parse(JSON.stringify(returned.data))[0].address, null);
   const owner = setup();
   const list = await owner.list();
   assert.equal(list.status, 200);
@@ -397,6 +410,7 @@ async function run() {
     'createdAt',
     'id',
     'items',
+    'shipping',
     'status',
   ]);
   assert.equal(list.headers?.['Cache-Control'], 'private, no-store');

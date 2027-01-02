@@ -271,6 +271,7 @@ async function identityRoute(filename: string, env: Env) {
     '@/lib/prisma': { prisma: {} },
     '@/lib/cloudinary': {},
     '@/lib/file-validation': {},
+    '@/lib/cache': {},
     '@/lib/identity-fingerprint': {},
     '@/lib/json-input': {},
     '@/lib/seller-onboarding-input': {},
@@ -768,6 +769,22 @@ async function run() {
     assert.doesNotMatch(
       normalPush.content.email + normalPush.content.push,
       /being prepared|being processed|when your order ships|typically arrive|در حال پردازش|مطلع خواهید شد|روز کاری/i
+    );
+  }
+  for (const [locale, text] of [
+    ['en', 'Your review has been approved'],
+    ['fa', 'نظر شما تأیید شد'],
+  ] as const) {
+    const results = await normalPush.module.sendNotification(
+      { ...notice, type: 'review_approved', data: { locale } },
+      ['email', 'push']
+    );
+    assert.ok(results.every(result => result.success));
+    assert.equal(normalPush.content.push, text);
+    assert.ok(normalPush.content.email.includes(text));
+    assert.doesNotMatch(
+      normalPush.content.email,
+      /now live|Review Details|جزئیات نظر/
     );
   }
   const approval = await normalPush.module.sendNotification(

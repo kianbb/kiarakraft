@@ -34,7 +34,6 @@ export const PATCH = withRateLimit(
       if (!session?.user?.email || session.user.role !== 'SELLER') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
-      Sentry.setUser({ email: session.user.email });
 
       const user = await prisma.user.findUnique({
         where: { email: session.user.email },

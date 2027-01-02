@@ -2,13 +2,13 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { productFacts } from '@/lib/product-fields';
 import { AIBudgetError } from '@/lib/ai-budget';
+import { isPublicProduct } from '@/lib/public-product';
 import { recordEvent } from '@/lib/events';
 import { revalidateProduct } from '@/lib/cache';
 import { getBilingualProgress } from '@/lib/progress-messages';
 import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
 import {
   canAssess,
-  canPurchase,
   pendingAssessment,
   reviewTags,
   transitionListing,
@@ -221,9 +221,10 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
           isTest: true,
           eligibilityStatus: true,
           sellerId: true,
+          seller: { select: { verified: true } },
         },
       });
-      if (updated && canPurchase(updated)) {
+      if (updated && isPublicProduct(updated)) {
         await recordEvent(tx, {
           type: 'LISTING_PUBLISHED',
           actorRole: 'SYSTEM',

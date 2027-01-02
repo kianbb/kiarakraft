@@ -194,13 +194,15 @@ export const POST = withRateLimit(
                 active: boolean;
                 isTest: boolean;
                 eligibilityStatus: string;
+                seller: { verified: boolean };
                 title: string;
               }>
             >`
-              SELECT id, "priceToman", stock, active, "isTest", "eligibilityStatus", title
-              FROM "Product"
-              WHERE id = ${item.productId}
-              FOR UPDATE
+              SELECT p.id, p."priceToman", p.stock, p.active, p."isTest", p."eligibilityStatus", p.title,
+                     json_build_object('verified', s.verified) AS seller
+              FROM "Product" p JOIN "SellerProfile" s ON s.id = p."sellerId"
+              WHERE p.id = ${item.productId}
+              FOR UPDATE OF p FOR SHARE OF s
             `;
 
             return products[0];

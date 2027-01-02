@@ -12,6 +12,7 @@ function testCollectPreflightIssues() {
         active: true,
         isTest: false,
         eligibilityStatus: 'APPROVED',
+        seller: { verified: true },
       },
     },
     {
@@ -23,6 +24,7 @@ function testCollectPreflightIssues() {
         active: false,
         isTest: false,
         eligibilityStatus: 'APPROVED',
+        seller: { verified: true },
       },
     },
     {
@@ -34,6 +36,7 @@ function testCollectPreflightIssues() {
         active: true,
         isTest: false,
         eligibilityStatus: 'APPROVED',
+        seller: { verified: true },
       },
     },
   ]);

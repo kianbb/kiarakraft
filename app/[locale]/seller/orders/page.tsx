@@ -107,7 +107,7 @@ function OrderCard({ order }: { order: Order }) {
                 {displayDigits(latinDigits(address.phone), locale)}
               </bdi>
             </p>
-            {!pickup && (
+            {!pickup && 'line1' in address && (
               <>
                 <p>
                   <Text value={address.line1} />

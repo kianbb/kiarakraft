@@ -30,7 +30,9 @@ export async function GET() {
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
     });
 
-    return NextResponse.json(addresses);
+    return NextResponse.json(addresses, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     console.error('Error fetching addresses:', error);
     return NextResponse.json(

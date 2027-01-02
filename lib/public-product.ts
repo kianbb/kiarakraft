@@ -1,9 +1,17 @@
 import type { Prisma } from '@prisma/client';
 
-export {
-  purchaseProductWhere as publicProductWhere,
-  canPurchase as isPublicProduct,
-} from './product-moderation';
+import { purchaseProductWhere, canPurchase } from './product-moderation';
+
+export const publicProductWhere = {
+  ...purchaseProductWhere,
+  seller: { verified: true },
+} as const satisfies Prisma.ProductWhereInput;
+
+export function isPublicProduct(
+  product: Parameters<typeof canPurchase>[0] & { seller: { verified: boolean } }
+) {
+  return canPurchase(product) && product.seller.verified;
+}
 
 // Seller verification records and contact details are never part of a product DTO.
 export const publicSellerSelect = {

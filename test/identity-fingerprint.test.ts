@@ -89,6 +89,7 @@ function harness(
   const state = {
     hash: options.existing ?? (null as string | null),
     writes: [] as Record<string, unknown>[],
+    refreshed: [] as string[],
     authentications: 0,
     reads: 0,
     fingerprints: 0,
@@ -107,6 +108,11 @@ function harness(
             data: Record<string, unknown>,
             options?: { status: number }
           ) => ({ data, status: options?.status ?? 200 }),
+        },
+      },
+      '@/lib/cache': {
+        revalidateSellerPublication(id: string) {
+          state.refreshed.push(id);
         },
       },
       '@/lib/jobs/schedule': { scheduleDueJobs() {} },
@@ -208,6 +214,7 @@ async function main() {
     const response = await h.submit();
     assert.equal(response.status, 409);
     assert.equal(h.state.hash, existing);
+    assert.deepEqual(h.state.refreshed, []);
     assert.equal(h.state.writes.length, 0);
     assert.equal(h.state.fingerprints, 0);
   }
@@ -223,6 +230,7 @@ async function main() {
     const h = harness();
     const reply = await h.submit({ ...valid, nationalId: bad });
     assert.equal(reply.status, 400);
+    assert.deepEqual(h.state.refreshed, []);
     assert.equal(h.state.writes.length, 0);
   }
   for (const doc of [
@@ -237,6 +245,7 @@ async function main() {
       (await h.submit({ ...valid, uploadedDocs: [doc] })).status,
       400
     );
+    assert.deepEqual(h.state.refreshed, []);
     assert.equal(h.state.writes.length, 0);
   }
   const injected = harness();
@@ -248,6 +257,7 @@ async function main() {
   const race = harness();
   const results = await Promise.all([race.submit(), race.submit()]);
   assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+  assert.deepEqual(race.state.refreshed, ['owned-profile']);
   assert.equal(race.state.writes.length, 1);
   assert.equal(race.state.hash, fingerprint);
   assert.equal(race.state.writes[0].verified, false);
@@ -275,6 +285,7 @@ async function main() {
     const h = harness(options);
     const response = await h.submit();
     assert.equal(response.status, status);
+    assert.deepEqual(h.state.refreshed, []);
     assert.equal(h.state.writes.length, 0);
     assert.ok(!JSON.stringify(h.logs).includes(nationalId));
     assert.ok(!JSON.stringify(h.logs).includes(fingerprint));

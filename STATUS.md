@@ -2,7 +2,7 @@
 
 Updated 2 January 2027 by Claude Code. Target: a presentable product with the main features working (see the plan's target). The live site has not changed yet.
 
-**Current phase:** Phase 2 (Design and UX). The main buyer pages and the seller pages are done; operator pages are next.
+**Current phase:** the redesign of buyer, seller and operator pages is done. Now: checks before the presentation and the trial.
 
 ## Done
 
@@ -36,10 +36,14 @@ Updated 2 January 2027 by Claude Code. Target: a presentable product with the ma
 - Photo adjustments: makers can turn, crop and brighten a photo before it is uploaded, with remarks for small and dark photos. The original is kept; no AI (#392).
 - Small faults: one look for missing products and shops, dropdown arrows with space, a question before leaving a form with unsaved changes, no login page after a dropped connection, and a forgotten-password answer that takes equally long for every address (#393).
 - Information pages: about, help, contact, the legal pages, unknown addresses, errors and the offline page share the finished look. The legal wording is unchanged and waits for the owner.
+- Page weight: public pages send about 190 to 207 KB of JavaScript instead of 246 to 299, and half the HTML. A check keeps it that way (#395).
+- One look for every dialog on phones (#396).
 
 ## Next
 
-1. Meaning-based search and similar items, once AI spending is decided.
+1. A review of who may see and do what, across every page and action.
+2. A rehearsal of the presentation with sample data, and a short guide for the operator.
+3. Meaning-based search and similar items, once AI spending is decided.
 
 **Waiting on the owner:** whether sellers' phone numbers may be public; which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
 

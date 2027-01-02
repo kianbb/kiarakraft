@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { ownsShopPicture } from './shop-picture';
+import { productPhotoOwnerPrefix } from './product-image-id';
 import type { Prisma } from '@prisma/client';
 import { readJsonInput, JsonInputError } from './json-input';
 import {
@@ -13,6 +15,16 @@ import {
   PRODUCT_INPUT_LIMITS,
 } from './product-fields';
 export { PRODUCT_INPUT_LIMITS };
+
+export function ownsListingImages(
+  images: { url: string }[],
+  userId: string,
+  cloud: string | undefined
+) {
+  if (!images.length) return true;
+  const prefix = productPhotoOwnerPrefix(userId);
+  return images.every(({ url }) => ownsShopPicture(url, prefix, cloud));
+}
 
 export function sellerProductWithFacts<T extends { attributes: FactRow[] }>({
   attributes,

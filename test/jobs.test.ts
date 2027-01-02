@@ -101,13 +101,16 @@ async function reviewLockOrder() {
 async function orderNotifications() {
   let current: object;
   const sent: string[] = [];
+  let sentData: { productTitle?: string; reviewTitle?: string } = {};
   const { handlers } = loadRoute<typeof import('../lib/jobs/handlers')>(
     'lib/jobs/handlers.ts',
     {
       './products': {},
+      '@/lib/public-product': await import('../lib/public-product'),
       './registry': registry,
       '@/lib/prisma': {
         prisma: {
+          review: { findUnique: async () => current },
           order: {
             findUnique: async ({
               select,
@@ -126,13 +129,56 @@ async function orderNotifications() {
         },
       },
       '@/lib/notifications': {
-        sendNotification: async ({ type }: { type: string }) => {
+        sendNotification: async ({
+          type,
+          data,
+        }: {
+          type: string;
+          data: typeof sentData;
+        }) => {
+          sentData = data;
           sent.push(type);
           return [{ success: true }];
         },
       },
     }
   );
+  const product = {
+    title: 'Bowl',
+    active: true,
+    isTest: false,
+    eligibilityStatus: 'APPROVED',
+    seller: { verified: true },
+  };
+  for (const listing of [
+    { ...product, seller: { verified: false } },
+    product,
+    { ...product, active: false },
+    { ...product, isTest: true },
+    { ...product, eligibilityStatus: 'REVIEW' },
+  ]) {
+    current = {
+      userId: 'buyer',
+      status: 'APPROVED',
+      title: null,
+      product: listing,
+    };
+    const before = sent.length;
+    await handlers.NOTIFICATION(
+      { event: 'review_approved', channel: 'email', reviewId: 'review' },
+      {
+        jobId: 'review',
+        signal: new AbortController().signal,
+        sourceRevision: null,
+      }
+    );
+    assert.deepEqual(sent.slice(before), ['review_approved']);
+    assert.equal(
+      sentData.productTitle,
+      listing === product ? 'Bowl' : undefined
+    );
+    assert.equal(sentData.reviewTitle, undefined);
+  }
   for (const [event, status, payment, shipping, deliver] of [
     ['order_paid', 'PAID', 'PAID', 'PROCESSING', true],
     ['order_paid', 'CANCELED', 'PAID', null, false],
@@ -465,48 +511,8 @@ async function run() {
     { level: 'error', tags },
   ]);
 
-  let role = 'SELLER';
-  const admin = loadRoute<typeof import('../app/api/admin/jobs/route')>(
-    'app/api/admin/jobs/route.ts',
-    {
-      'next/server': { NextResponse },
-      '@/lib/jobs/schedule': { scheduleDueJobs },
-      '@/lib/auth': { auth: async () => ({ user: { id: 'fixture', role } }) },
-      '@/lib/prisma': {
-        prisma: {
-          job: {
-            findMany: async (query: {
-              where: { status: string };
-              take: number;
-              select: object;
-            }) => {
-              assert.equal(role, 'ADMIN');
-              assert.equal(query.where.status, 'FAILED');
-              assert.equal(query.take, 50);
-              assert.deepEqual(Object.keys(query.select).sort(), [
-                'attempts',
-                'completedAt',
-                'createdAt',
-                'lastError',
-                'type',
-                'updatedAt',
-              ]);
-              return [];
-            },
-          },
-        },
-      },
-    }
-  );
-  assert.equal((await admin.GET()).status, 403);
-  assert.equal(callbacks.length, 3);
-  role = 'ADMIN';
-  const response = await admin.GET();
-  assert.equal(response.status, 200);
-  assert.equal(callbacks.length, 4);
-  assert.match(response.headers.get('cache-control') ?? '', /no-store/);
   console.log(
-    'Job backoff, registry, payload validation, authorization, scheduling, failure isolation, reporting and admin projection passed'
+    'Job backoff, registry, payload validation, authorization, scheduling, failure isolation, and reporting passed'
   );
 }
 run().catch(error => {

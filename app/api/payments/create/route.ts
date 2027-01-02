@@ -51,8 +51,6 @@ export const POST = withRateLimit(
         );
       }
 
-      Sentry.setUser({ email: session.user.email });
-
       const user = await prisma.user.findUnique({
         where: { email: session.user.email },
       });
@@ -98,6 +96,7 @@ export const POST = withRateLimit(
               active: true,
               isTest: true,
               eligibilityStatus: true,
+              seller: { select: { verified: true } },
             },
           },
         },

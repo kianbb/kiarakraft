@@ -9,8 +9,10 @@ async function run() {
     active: true,
     isTest: false,
     eligibilityStatus: 'APPROVED',
+    seller: { verified: true },
   };
   for (const product of [
+    { ...approved, seller: { verified: false } },
     { ...approved, active: false },
     { ...approved, isTest: true },
     { ...approved, eligibilityStatus: 'REVIEW' },

@@ -25,7 +25,7 @@ import {
 } from '../lib/jobs/product-enqueue';
 import type { JobHandlers } from '../lib/jobs/registry';
 import * as moderation from '../lib/product-moderation';
-import { publicProductWhere } from '../lib/public-product';
+import { publicProductWhere, isPublicProduct } from '../lib/public-product';
 
 const { reviewPageQuery } = moderation;
 const decideReview = (
@@ -41,12 +41,14 @@ async function checkListingWrites() {
     prisma.$transaction(
       async tx => {
         let sellerId = 'kk_local_shop';
+        let sellerUser = 'kk_local_seller';
+        let verified = true;
         const dependencies = {
           'next/server': { NextResponse: Response },
           '@/lib/auth': {
             auth: async () => ({
               user: {
-                id: 'kk_local_seller',
+                id: sellerUser,
                 role: 'SELLER',
                 email: 'seller@example.invalid',
               },
@@ -57,8 +59,8 @@ async function checkListingWrites() {
               product: tx.product,
               user: {
                 findUnique: async () => ({
-                  id: 'kk_local_seller',
-                  sellerProfile: { id: sellerId, verified: true },
+                  id: sellerUser,
+                  sellerProfile: { id: sellerId, verified },
                 }),
               },
               $transaction: (write: (db: typeof tx) => unknown) => write(tx),
@@ -70,6 +72,7 @@ async function checkListingWrites() {
           '@/lib/product-input': productInput,
           '@/lib/listing-draft': listingDraft,
           '@/lib/events': events,
+          '@/lib/public-product': { isPublicProduct },
           '@/lib/product-moderation': moderation,
           '@/lib/cache': { revalidateProduct: async () => {} },
           '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
@@ -367,14 +370,86 @@ async function checkListingWrites() {
           },
           { env: { OPENAI_API_KEY: 'synthetic' } }
         );
+        // Stay inside the rollback transaction. No scheduled work reaches providers.
+        for (const refusedAt of [null, new Date()]) {
+          const handle = slug + (refusedAt ? '-refused' : '-waiting');
+          const shop = await tx.sellerProfile.create({
+            data: {
+              handle,
+              shopName: handle,
+              displayName: handle,
+              verified: false,
+              refusedAt,
+              user: {
+                create: {
+                  email: handle + '@example.invalid',
+                  password: 'synthetic',
+                  role: 'SELLER',
+                },
+              },
+            },
+          });
+          sellerUser = shop.userId;
+          sellerId = shop.id;
+          verified = shop.verified;
+          const listing = await write(POST, {
+            ...original,
+            slug: handle,
+            expectedUserId: sellerUser,
+          });
+          const own = { id: listing.id, sellerId };
+          const stored = await tx.product.findFirstOrThrow({ where: own });
+          assert.equal(stored.active, false);
+          assert.equal(stored.eligibilityStatus, 'PENDING');
+          assert.equal(
+            await tx.product.findFirst({
+              where: { ...own, ...publicProductWhere },
+            }),
+            null
+          );
+          // Legacy active rows must still be gated by the shop at commit time.
+          await tx.product.update({ where: own, data: { active: true } });
+          const job = await assessProduct(
+            { productId: listing.id },
+            {
+              jobId: 'assessment',
+              sourceRevision: stored.revision,
+              signal: new AbortController().signal,
+            }
+          );
+          assert.ok(job.commit);
+          await job.commit(tx);
+          assert.equal(
+            (await tx.product.findUniqueOrThrow({ where: own }))
+              .eligibilityStatus,
+            'APPROVED'
+          );
+          assert.equal(
+            await tx.event.count({
+              where: { productId: listing.id, type: 'LISTING_PUBLISHED' },
+            }),
+            0
+          );
+        }
+        sellerId = created.sellerId;
+        sellerUser = 'kk_local_seller';
+        verified = true;
         const revision = (await read()).revision;
-        await assessProduct(
+        const assessment = await assessProduct(
           { productId: id },
           {
             jobId: 'fixture',
             sourceRevision: revision,
             signal: new AbortController().signal,
           }
+        );
+        assert.ok(assessment.commit);
+        await assessment.commit(tx);
+        assert.equal(
+          await tx.event.count({
+            where: { productId: id, type: 'LISTING_PUBLISHED' },
+          }),
+          1
         );
         assert.deepEqual(assessed?.tags.slice().sort(), ['azure', 'آبی']);
         assert.equal(assessed?.categorySlug, slug);
@@ -932,6 +1007,7 @@ async function run() {
         '@/lib/ai-budget': {},
         '@/lib/cache': {},
         '@/lib/product-moderation': moderation,
+        '@/lib/public-product': { isPublicProduct },
         '@/lib/progress-messages': progress,
         './product-enqueue': productJobs,
         './registry': registry,

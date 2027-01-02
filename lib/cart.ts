@@ -4,7 +4,7 @@ import {
   recordedTitle,
   translatedTitle,
 } from './listing-title';
-import { availableForCheckout } from './product-moderation';
+import { isPublicProduct } from './public-product';
 
 export const cartItemSelect = {
   id: true,
@@ -23,7 +23,7 @@ export const cartItemSelect = {
       slug: true,
       priceToman: true,
       stock: true,
-      seller: { select: { id: true, displayName: true } },
+      seller: { select: { id: true, displayName: true, verified: true } },
       images: {
         orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         take: 1,
@@ -38,7 +38,7 @@ type CartRow = Prisma.CartItemGetPayload<{ select: typeof cartItemSelect }>;
 export function cartLine(row: CartRow, locale = 'fa') {
   const { id, quantity, productId, product, snapshotImageUrl } = row;
   const savedTitle = recordedTitle(row, locale);
-  if (!availableForCheckout(product)) {
+  if (!isPublicProduct(product) || product.stock < 1) {
     // Never substitute live listing fields, even for pre-migration carts.
     return {
       id,
@@ -49,7 +49,11 @@ export function cartLine(row: CartRow, locale = 'fa') {
     } as const;
   }
   const title = translatedTitle(product, locale) ?? savedTitle ?? product.title;
-  const { slug, priceToman, stock, seller, images } = product;
+  const { slug, priceToman, stock, images } = product;
+  const seller = {
+    id: product.seller.id,
+    displayName: product.seller.displayName,
+  };
   return {
     id,
     quantity,

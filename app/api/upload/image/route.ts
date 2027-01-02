@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
-import { validateCSRF } from '@/lib/csrf';
+import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, uploadRateLimit } from '@/lib/rateLimit';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { log } from '@/lib/log';
@@ -16,14 +16,6 @@ export const runtime = 'nodejs';
 
 async function uploadHandler(request: NextRequest): Promise<NextResponse> {
   try {
-    // Security validations
-    if (!validateCSRF(request)) {
-      return NextResponse.json(
-        { error: 'Invalid request origin' },
-        { status: 403 }
-      );
-    }
-
     const session = await auth();
     if (
       !session?.user?.id ||
@@ -88,7 +80,7 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-const limitedUpload = withRateLimit(uploadRateLimit, uploadHandler);
+const limitedUpload = withRateLimit(uploadRateLimit, withCSRF(uploadHandler));
 
 export async function POST(request: NextRequest): Promise<Response> {
   if (isStagingDeployment()) {
