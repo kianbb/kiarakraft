@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/checkout/PurchasePage';
 import type { Work } from '@/lib/operator-work';
@@ -10,11 +9,13 @@ import type { Work } from '@/lib/operator-work';
 type Target =
   | {
       kind: 'maker';
+      label: string;
+      status: string;
       id: string;
       updatedAt: string;
       user: { updatedAt: string };
     }
-  | { kind: 'moderation'; id: string; revision: number }
+  | { kind: 'moderation'; id: string; revision: number; label: string }
   | {
       kind: 'reviews' | 'returns';
       id: string;
@@ -84,42 +85,91 @@ async function submit({ target, action, note }: Intent, locale: string) {
   return 'unknown';
 }
 type Outcome = Awaited<ReturnType<typeof submit>>;
-type Attempt = Intent & { result: Outcome };
+// A retry only reads the outcome. Draft text belongs to its version alone.
+type Attempt = Omit<Intent, 'note'> & {
+  result: Exclude<Outcome, 'invalid' | 'denied' | 'later'>;
+};
+
+type Draft = { id: string; version: string; label: string; text: string };
+type Feedback = {
+  text: string;
+  status?: string;
+  warning: boolean;
+  invalidField?: string;
+  retry?: Attempt;
+};
+
+export function makerVersion(maker: {
+  updatedAt: string;
+  user: { updatedAt: string };
+}) {
+  return maker.updatedAt + ':' + maker.user.updatedAt;
+}
+
+function stamp(target: Target) {
+  if (target.kind === 'moderation') return String(target.revision);
+  if (target.kind === 'maker') return makerVersion(target);
+  return target.updatedAt;
+}
 
 function observed(work: Work | null) {
   if (!work || work.queue === 'sellers') return null;
   if (work.queue === 'maker')
     return {
-      status: work.verified ? 'APPROVED' : 'PENDING',
-      stamp: work.updatedAt + ':' + work.user.updatedAt,
+      status: work.status,
+      stamp: makerVersion(work),
     };
   return work.target;
 }
+
 function matches(target: Target, current: ReturnType<typeof observed>) {
-  if (!current) return false;
-  if (target.kind === 'moderation')
-    return (
-      current.status === 'REVIEW' && current.stamp === String(target.revision)
-    );
-  if (target.kind === 'maker')
-    return current.stamp === target.updatedAt + ':' + target.user.updatedAt;
-  return current.stamp === target.updatedAt && target.status === current.status;
+  return (
+    current?.stamp === stamp(target) &&
+    current.status === (target.kind === 'moderation' ? 'REVIEW' : target.status)
+  );
+}
+
+async function readResult(
+  target: Target,
+  query: URLSearchParams,
+  signal: AbortSignal
+) {
+  const response = await fetch('/api/admin/work?' + query, {
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok) throw Error();
+  const data = await response.json();
+  const fresh: Work | null = data.work;
+  if (
+    data.id !== target.id ||
+    (fresh === null ? target.kind !== 'maker' : fresh.queue !== target.kind) ||
+    (fresh?.queue === 'maker' && fresh.id !== target.id)
+  )
+    throw Error();
+  return fresh;
+}
+
+function resultMessage({ result, target, action }: Attempt, same: boolean) {
+  if (result === 'emailFailed') return 'emailFailed';
+  if (result === 'saved')
+    return target.kind === 'moderation' && action === 'reject'
+      ? 'moderationRejected'
+      : 'saved';
+  if (result === 'unknown' && same) return 'unchanged';
+  return target.kind === 'moderation' ? 'moderationChanged' : 'changed';
 }
 
 export function useDecisions(initial: Work) {
   const t = useTranslations('admin');
   const locale = useLocale();
-  const router = useRouter();
   const [work, setWork] = useState<Work | null>(initial);
-  const [pending, setPending] = useState(false);
-  const [retry, setRetry] = useState<Attempt | null>(null);
-  const [feedback, setFeedback] = useState<{
-    text: string;
-    status?: string;
-    warning: boolean;
-    previous?: string;
-    invalidField?: string;
-  } | null>(null);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [state, setState] = useState<'idle' | 'busy' | Feedback>('idle');
+  const pending = state === 'busy';
+  const feedback = typeof state === 'object' ? state : null;
+  const retry = feedback?.retry;
+  const disabled = pending || !!retry;
   const feedbackRef = useRef<HTMLDivElement>(null);
   const lock = useRef(false);
   const mounted = useRef(false);
@@ -129,55 +179,91 @@ export function useDecisions(initial: Work) {
       mounted.current = false;
     };
   }, []);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   useEffect(() => {
     if (feedback?.invalidField)
       document.getElementById('note-' + feedback.invalidField)?.focus();
     else if (feedback) feedbackRef.current?.focus();
   }, [feedback]);
 
+  function discard(draft: Draft) {
+    setDrafts(previous => previous.filter(item => item !== draft));
+  }
+
+  function previousNote(draft: Draft, version?: string) {
+    return (
+      <section
+        key={draft.id + ':' + draft.version}
+        className="my-3 space-y-2 rounded-panel bg-warning-surface p-4 text-warning"
+      >
+        <p role="status">
+          <bdi className="font-semibold">{draft.label}</bdi> ·{' '}
+          {t(version ? 'draftChanged' : 'draftAway')}
+        </p>
+        <p dir="auto" className="whitespace-pre-wrap">
+          {draft.text}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {version &&
+            !drafts.some(
+              item => item.id === draft.id && item.version === version
+            ) && (
+              <Button
+                variant="outline"
+                disabled={disabled}
+                className="max-w-full"
+                onClick={() => {
+                  setDrafts(previous =>
+                    previous.map(item =>
+                      item === draft ? { ...draft, version } : item
+                    )
+                  );
+                  setState('idle');
+                  document.getElementById('note-' + draft.id)?.focus();
+                }}
+              >
+                {t('reuse')}
+              </Button>
+            )}
+          <Button
+            variant="outline"
+            disabled={disabled}
+            className="max-w-full"
+            onClick={() => discard(draft)}
+          >
+            {t('discard')}
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   async function reconcile(attempt: Attempt) {
-    const { target, result, note, action } = attempt;
-    const { kind, id } = target;
-    const params = new URLSearchParams({
+    const { target, result, action } = attempt;
+    const { id, kind } = target;
+    const query = new URLSearchParams({
       queue: kind === 'maker' ? 'sellers' : kind,
       locale,
       id,
     });
     if (work && work.queue !== 'maker') {
-      params.set('page', String(work.current));
-      params.set('status', work.status);
+      query.set('page', String(work.current));
+      query.set('status', work.status);
     }
     try {
-      const response = await fetch('/api/admin/work?' + params, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw Error();
-      const data = await response.json();
+      const deadline = AbortSignal.timeout(10_000);
+      let fresh = await readResult(target, query, deadline);
+      // A lost response can race a still-running transaction. Read again
+      // through seven seconds (past the five-second transaction timeout).
+      if (result === 'unknown') {
+        for (const delay of [1000, 2000, 4000]) {
+          if (!matches(target, observed(fresh))) break;
+          await new Promise(resolve => setTimeout(resolve, delay));
+          if (!mounted.current) return;
+          fresh = await readResult(target, query, deadline);
+        }
+      }
       if (!mounted.current) return;
-      const fresh: Work | null = data.work;
-      if (
-        data.id !== id ||
-        (fresh === null ? kind !== 'maker' : fresh.queue !== kind) ||
-        (fresh?.queue === 'maker' && fresh.id !== id)
-      )
-        throw Error();
       const current = observed(fresh);
-      const same = matches(target, current);
-      const saved = result === 'saved' || result === 'emailFailed';
-      const message =
-        result === 'emailFailed'
-          ? 'emailFailed'
-          : saved
-            ? kind === 'moderation' && action === 'reject'
-              ? 'moderationRejected'
-              : 'saved'
-            : result === 'unknown' && same
-              ? 'unchanged'
-              : kind === 'moderation'
-                ? 'moderationChanged'
-                : 'changed';
       const statusKey = `${kind}Status.${current?.status}`;
       const status = !current
         ? t('missing')
@@ -188,15 +274,6 @@ export function useDecisions(initial: Work) {
         kind === 'returns' && current?.status === 'RECEIVED'
           ? t('outside')
           : '';
-      setFeedback({
-        text: t(message),
-        status: [status, reminder].filter(Boolean).join(' '),
-        warning: result !== 'saved',
-        previous: !saved && !same ? note : undefined,
-      });
-      if (saved || !same) setDrafts(prev => ({ ...prev, [id]: '' }));
-      setRetry(null);
-      setWork(fresh);
       if (
         fresh &&
         fresh.queue !== 'maker' &&
@@ -207,30 +284,40 @@ export function useDecisions(initial: Work) {
         const url = new URL(window.location.href);
         if (fresh.current === 1) url.searchParams.delete('page');
         else url.searchParams.set('page', String(fresh.current));
-        // The refreshed snapshot already includes the last page. Remounting
-        // its server component here would discard feedback and unsent notes.
         window.history.replaceState(null, '', url);
-      } else if (fresh) router.refresh();
+      }
+      // The authenticated read already returned this page. Keep it mounted
+      // with all drafts, including those for versions no longer on screen.
+      setWork(fresh);
+      if (result === 'saved' && (kind === 'maker' || action === 'reject')) {
+        setDrafts(previous =>
+          previous.filter(
+            item => item.id !== id || item.version !== stamp(target)
+          )
+        );
+      }
+      setState({
+        text: t(resultMessage(attempt, matches(target, current))),
+        status: [status, reminder].filter(Boolean).join(' '),
+        warning: result !== 'saved',
+      });
     } catch {
-      setRetry(attempt);
-      setFeedback({ text: t('loadFailed'), warning: true });
+      setState({ text: t('loadFailed'), warning: true, retry: attempt });
     }
   }
 
-  async function decide(intent?: Intent) {
-    if (lock.current || !work || (retry && intent)) return;
+  async function decide(intent: Intent | Attempt) {
+    if (lock.current || !work) return;
     lock.current = true;
-    setPending(true);
-    setFeedback(null);
+    setState('busy');
     try {
-      if (retry) return await reconcile(retry);
-      if (!intent) return;
+      if ('result' in intent) return await reconcile(intent);
       const { target, action, note } = intent;
       if (
         action === 'reject' &&
         [...note.trim()].length < (target.kind === 'maker' ? 5 : 1)
       ) {
-        setFeedback({
+        setState({
           invalidField: target.id,
           text: t(
             target.kind === 'maker' ? 'noteRequired' : 'moderationInvalid'
@@ -241,28 +328,30 @@ export function useDecisions(initial: Work) {
       }
       const result = await submit(intent, locale);
       if (result === 'invalid' || result === 'denied' || result === 'later') {
-        setFeedback({ text: t(result), warning: true });
+        setState({ text: t(result), warning: true });
         return;
       }
-      await reconcile({ ...intent, result });
+      await reconcile({ target, action, result });
     } finally {
       lock.current = false;
-      setPending(false);
     }
   }
 
-  function controls(target: Target) {
+  function controls(target: Target, ready = true) {
     const { kind, id } = target;
-    const note = drafts[id] ?? '';
+    const version = stamp(target);
+    const note =
+      drafts.find(item => item.id === id && item.version === version)?.text ??
+      '';
     const maker = kind === 'maker';
-    const disabled = pending || !!retry;
+    const refused = maker && target.status === 'REFUSED';
     function button(action: string, label: string, secondary = false) {
       return (
         <Button
           type="button"
           className="max-w-full"
           variant={secondary ? 'outline' : 'default'}
-          disabled={disabled}
+          disabled={disabled || !ready}
           onClick={() => void decide({ target, note, action })}
         >
           {t(label)}
@@ -279,6 +368,9 @@ export function useDecisions(initial: Work) {
       <div className="space-y-3 border-t pt-4">
         {(maker || kind === 'moderation') && (
           <>
+            {drafts
+              .filter(item => item.id === id && item.version !== version)
+              .map(item => previousNote(item, version))}
             <label className="block space-y-1 font-semibold">
               <span>{t(maker ? 'makerMessage' : 'moderationReason')}</span>
               <textarea
@@ -296,8 +388,17 @@ export function useDecisions(initial: Work) {
                 }
                 className="block w-full rounded-control border border-input bg-background p-2 font-normal"
                 onChange={event => {
-                  if (feedback?.invalidField === id) setFeedback(null);
-                  setDrafts({ ...drafts, [id]: event.target.value });
+                  if (feedback?.invalidField === id) setState('idle');
+                  const text = event.target.value;
+                  const label = target.label;
+                  setDrafts(previous => {
+                    const other = previous.filter(
+                      item => item.id !== id || item.version !== version
+                    );
+                    return text
+                      ? [...other, { id, version, text, label }]
+                      : other;
+                  });
                 }}
               />
             </label>
@@ -311,7 +412,7 @@ export function useDecisions(initial: Work) {
               </p>
             )}
             <p id={'help-' + id} className="text-caption text-muted-foreground">
-              {t(maker ? 'notesHelp' : 'reasonHelp')}
+              {t(refused ? 'approvalHelp' : maker ? 'notesHelp' : 'reasonHelp')}
             </p>
           </>
         )}
@@ -334,13 +435,20 @@ export function useDecisions(initial: Work) {
               {maker
                 ? button('verify', 'verify')
                 : button('approve', 'approve')}
-              {button('reject', 'reject', true)}
+              {!refused && button('reject', 'reject', true)}
             </>
           )}
         </div>
       </div>
     );
   }
+  const detached = drafts.filter(draft => {
+    if (work?.queue === 'maker') return work.verified;
+    return (
+      work?.queue !== 'moderation' ||
+      !work.rows.some(row => row.id === draft.id)
+    );
+  });
   const notice = (
     <>
       {pending && <p role="status">{t('saving')}</p>}
@@ -350,22 +458,11 @@ export function useDecisions(initial: Work) {
             <Notice>
               <p>{feedback.text}</p>
               {feedback.status && <p>{feedback.status}</p>}
-              {feedback.previous && (
-                <details>
-                  <summary className="min-h-control cursor-pointer">
-                    {t('previousInput')}
-                  </summary>
-                  <p dir="auto" className="whitespace-pre-wrap">
-                    {feedback.previous}
-                  </p>
-                </details>
-              )}
               {retry && (
                 <Button
                   className="max-w-full"
                   variant="outline"
-                  disabled={pending}
-                  onClick={() => void decide()}
+                  onClick={() => void decide(retry)}
                 >
                   {t('retry')}
                 </Button>
@@ -379,6 +476,7 @@ export function useDecisions(initial: Work) {
           )}
         </div>
       )}
+      {detached.map(draft => previousNote(draft))}
     </>
   );
   return { work, controls, notice };

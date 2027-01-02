@@ -19,7 +19,7 @@ import {
   documentReviewForSeller,
   emptyDocumentReview,
 } from '@/lib/seller-document-review';
-import { useDecisions } from './Decisions';
+import { makerVersion, useDecisions } from './Decisions';
 
 const link =
   'inline-flex min-h-control max-w-full items-center font-semibold text-primary underline underline-offset-4';
@@ -44,7 +44,7 @@ export function ReadFailure() {
   );
 }
 
-function Documents({ id }: { id: string }) {
+function useDocumentList(id: string) {
   const t = useTranslations('admin');
   const format = new Intl.NumberFormat(useLocale());
   const [attempt, setAttempt] = useState(0);
@@ -66,7 +66,7 @@ function Documents({ id }: { id: string }) {
   }, [id, attempt]);
   const { loading, unavailable, documents, legacyReconciliationRequired } =
     documentReviewForSeller(id, state);
-  return (
+  const content = (
     <section className="space-y-2">
       <h2 className={heading}>{t('documents')}</h2>
       {loading ? (
@@ -120,6 +120,7 @@ function Documents({ id }: { id: string }) {
       )}
     </section>
   );
+  return { content, ready: !loading && !unavailable };
 }
 
 function Original({ text }: { text: string }) {
@@ -135,7 +136,14 @@ function Original({ text }: { text: string }) {
   );
 }
 
-function Maker({ maker }: { maker: Extract<Work, { queue: 'maker' }> }) {
+function Maker({
+  maker,
+  children,
+}: {
+  maker: Extract<Work, { queue: 'maker' }>;
+  children: (ready: boolean) => React.ReactNode;
+}) {
+  const documents = useDocumentList(maker.id);
   const t = useTranslations('admin');
   const locale = useLocale();
   const fields = [
@@ -158,8 +166,12 @@ function Maker({ maker }: { maker: Extract<Work, { queue: 'maker' }> }) {
         <bdi>{maker.shopName}</bdi>
       </h1>
       <p className="font-semibold">
-        <span>{t(maker.verified ? 'statusVerified' : 'statusPending')}</span> ·{' '}
-        <OrderDate date={new Date(maker.verifiedAt ?? maker.createdAt)} />
+        <span>{t('makerStatus.' + maker.status)}</span> ·{' '}
+        <OrderDate
+          date={
+            new Date(maker.verifiedAt ?? maker.refusedAt ?? maker.createdAt)
+          }
+        />
       </p>
       <dl className="divide-y">
         {fields.map(
@@ -180,7 +192,7 @@ function Maker({ maker }: { maker: Extract<Work, { queue: 'maker' }> }) {
             )
         )}
       </dl>
-      <Documents key={maker.id} id={maker.id} />
+      {documents.content}
       {maker.verificationNotes && (
         <section>
           <h2 className={heading}>{t('earlierNote')}</h2>
@@ -188,6 +200,7 @@ function Maker({ maker }: { maker: Extract<Work, { queue: 'maker' }> }) {
         </section>
       )}
       <p>{t('waitingProducts', { count: maker._count.products })}</p>
+      {children(documents.ready)}
     </>
   );
 }
@@ -305,14 +318,22 @@ export function WorkView({ initial }: { initial: Work }) {
         {notice}
         {work && (
           <article className={panel}>
-            <Maker maker={work} />
-            {!work.verified &&
-              controls({
-                kind: 'maker',
-                id: work.id,
-                updatedAt: work.updatedAt,
-                user: work.user,
-              })}
+            <Maker maker={work} key={work.id + ':' + makerVersion(work)}>
+              {ready =>
+                !work.verified &&
+                controls(
+                  {
+                    kind: 'maker',
+                    id: work.id,
+                    updatedAt: work.updatedAt,
+                    user: work.user,
+                    status: work.status,
+                    label: work.shopName,
+                  },
+                  ready
+                )
+              }
+            </Maker>
           </article>
         )}
       </div>
@@ -408,7 +429,7 @@ export function WorkView({ initial }: { initial: Work }) {
                     </p>
                   </div>
                   <div>
-                    {t(row.verified ? 'statusVerified' : 'statusPending')}
+                    {t('makerStatus.' + row.status)}
                     <p className="text-caption text-muted-foreground">
                       <OrderDate date={new Date(row.createdAt)} />
                     </p>
@@ -426,6 +447,7 @@ export function WorkView({ initial }: { initial: Work }) {
                 kind: 'moderation',
                 id: row.id,
                 revision: row.revision,
+                label: row.title,
               })}
             </article>
           ))}
@@ -496,9 +518,7 @@ export function WorkView({ initial }: { initial: Work }) {
       {last > 1 && (
         <nav
           aria-label={
-            queue === 'moderation'
-              ? t('productModeration')
-              : orders('pagination')
+            queue === 'moderation' ? t('productModeration') : t('pagination')
           }
           className="mt-6 flex flex-wrap items-center gap-4"
         >

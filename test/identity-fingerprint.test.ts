@@ -251,6 +251,8 @@ async function main() {
   assert.equal(race.state.writes.length, 1);
   assert.equal(race.state.hash, fingerprint);
   assert.equal(race.state.writes[0].verified, false);
+  assert.equal(race.state.writes[0].refusedAt, null);
+  assert.ok(!('verificationNotes' in race.state.writes[0]));
   assert.ok(!('nationalId' in race.state.writes[0]));
   for (const sensitive of [
     nationalId,

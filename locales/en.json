@@ -867,8 +867,6 @@
     "noteRequired": "Explain your decision to the maker in at least 5 characters.",
     "fileSize": "{size, number} KB",
     "verify": "Approve maker",
-    "statusVerified": "Approved",
-    "statusPending": "Waiting for approval",
     "waitingProducts": "Products waiting for approval · {count, number}",
     "stock": "In stock · {count, number}",
     "reasonHelp": "If you reject this product, the maker will see your reason.",
@@ -888,12 +886,12 @@
     "invalid": "Check your entry and try again.",
     "changed": "This item changed. Check the latest information before deciding.",
     "unchanged": "No change is visible yet. Check before trying again.",
-    "previousInput": "Show previous entry",
     "missing": "This item is no longer available.",
     "makerStatus": {
       "PENDING": "Waiting for approval",
       "APPROVED": "Approved",
-      "ALL": "All"
+      "ALL": "All",
+      "REFUSED": "Refused"
     },
     "reviewsStatus": {
       "PENDING": "Waiting",
@@ -939,7 +937,13 @@
     "approve": "Approve",
     "reject": "Reject",
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "pagination": "Results pages",
+    "draftChanged": "This item changed. Read the new version before reusing this note.",
+    "draftAway": "This version is no longer available for a decision. Your note is below.",
+    "reuse": "Use note for this version",
+    "discard": "Discard note",
+    "approvalHelp": "The maker will receive this message by email. It’s optional."
   },
   "reviews": {
     "leaveReview": "Leave a Review",

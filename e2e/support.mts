@@ -46,6 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addOperatorWork: (text: string) => Promise<void>;
+  reviseOperatorProduct: () => Promise<void>;
   addEarlierReviews: () => Promise<void>;
   addTransfer: (productId: string, legacy?: 'sent' | 'broken') => Promise<void>;
   addPurchase: (products?: 1 | 2) => Promise<void>;
@@ -428,10 +429,18 @@ export const test = base.extend<{ scenario: Scenario }>({
             );
             return rows;
           },
+          reviseOperatorProduct: async () => {
+            const result = await db.query(
+              `UPDATE "Product" SET revision=revision+1,description='Revised by maker',"updatedAt"=now() WHERE id='c'||$1 AND title=$2 AND "sellerId"=$3`,
+              [search, title, seller]
+            );
+            expect(result.rowCount).toBe(1);
+          },
           addOperatorWork: async text => {
             await db.query(
               `INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman","eligibilityStatus","updatedAt")
-              VALUES ('c'||$1,$2,$3,'c'||$1,'Synthetic',100000,'REVIEW',now())`,
+              VALUES ('c'||$1,$2,$3,'c'||$1,'Synthetic',100000,'REVIEW',now()),
+              ('c'||$1||'b',$2,$3,'c'||$1||'b','Second submission',100000,'REVIEW',now())`,
               [search, seller, title]
             );
             await db.query(`UPDATE "Review" SET title=$2,body=$2 WHERE id=$1`, [
@@ -950,7 +959,7 @@ export async function onboardSeller(
   expectResponse(verified);
   await expect(operator.getByLabel(t.admin.makerMessage)).toHaveCount(0);
   await expect(
-    operator.getByText(t.admin.statusVerified, { exact: true })
+    operator.getByText(t.admin.makerStatus.APPROVED, { exact: true })
   ).toBeVisible();
   return { ...shop, fullName, shopName };
 }

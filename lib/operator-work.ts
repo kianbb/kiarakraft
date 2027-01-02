@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { displayDigits, latinDigits } from './digits';
 import { listingTitleTranslations, translatedTitle } from './listing-title';
-import type { Params } from './operator-orders';
+import { tabWhere, type Params } from './operator-orders';
 import {
   GALLERY_REVIEW_REASON,
   MODERATION_PAGE_SIZE,
@@ -13,9 +13,24 @@ import {
 } from './product-moderation';
 
 const aggregate = { _count: true, _min: { createdAt: true } } as const;
-const shipment = {
-  OR: [{ shipping: null }, { shipping: { status: 'PROCESSING' } }],
-};
+const makerFilters = {
+  PENDING: { verified: false, refusedAt: null },
+  REFUSED: { verified: false, refusedAt: { not: null } },
+  APPROVED: { verified: true },
+  ALL: {},
+} satisfies Record<string, Prisma.SellerProfileWhereInput>;
+
+function makerStatus({
+  verified,
+  refusedAt,
+}: {
+  verified: boolean;
+  refusedAt: Date | null;
+}) {
+  if (verified) return 'APPROVED';
+  return refusedAt ? 'REFUSED' : 'PENDING';
+}
+
 export async function waitingWork() {
   const lines = [
     [
@@ -23,14 +38,7 @@ export async function waitingWork() {
       'orders?status=PENDING',
       prisma.order.aggregate({
         ...aggregate,
-        where: {
-          ...shipment,
-          status: 'PENDING',
-          payment: {
-            gateway: 'OFFLINE',
-            status: { in: ['INITIATED', 'PENDING', 'FAILED'] },
-          },
-        },
+        where: tabWhere('PENDING'),
       }),
     ],
     [
@@ -38,7 +46,7 @@ export async function waitingWork() {
       'orders?status=PAID',
       prisma.order.aggregate({
         ...aggregate,
-        where: { ...shipment, status: { in: ['PAID', 'PROCESSING'] } },
+        where: tabWhere('PAID'),
       }),
     ],
     [
@@ -59,7 +67,7 @@ export async function waitingWork() {
       'sellers?status=PENDING',
       prisma.sellerProfile.aggregate({
         ...aggregate,
-        where: { verified: false },
+        where: makerFilters.PENDING,
       }),
     ],
     [
@@ -81,7 +89,7 @@ export async function waitingWork() {
 }
 
 const tabs = {
-  sellers: ['PENDING', 'APPROVED', 'ALL'],
+  sellers: ['PENDING', 'REFUSED', 'APPROVED', 'ALL'],
   moderation: ['REVIEW'],
   reviews: ['PENDING', 'APPROVED', 'REJECTED'],
   returns: ['REQUESTED', 'APPROVED', 'RECEIVED', 'REJECTED', 'REFUNDED'],
@@ -123,6 +131,7 @@ const summary = {
   shopName: true,
   displayName: true,
   verified: true,
+  refusedAt: true,
   createdAt: true,
 } as const;
 const contact = { name: true, email: true } as const;
@@ -174,6 +183,8 @@ export async function readMaker(id: string) {
     return {
       queue: 'maker' as const,
       ...maker,
+      status: makerStatus(maker),
+      refusedAt: maker.refusedAt?.toISOString(),
       // Legacy onboarding stored document counts here. Only the private
       // document loader should supply any document information.
       verificationNotes:
@@ -200,16 +211,18 @@ export async function readWork(
     const search = makerSearch(q);
     const counts = new Map<string, number>();
     if (queue === 'sellers') {
-      const groups = await tx.sellerProfile.groupBy({
-        by: ['verified'],
-        where: search,
-        _count: true,
-      });
-      for (const row of groups)
-        counts.set(row.verified ? 'APPROVED' : 'PENDING', row._count);
+      for (const tab of tabs.sellers) {
+        if (tab === 'ALL') continue;
+        counts.set(
+          tab,
+          await tx.sellerProfile.count({
+            where: { ...search, ...makerFilters[tab] },
+          })
+        );
+      }
       counts.set(
         'ALL',
-        groups.reduce((total, row) => total + row._count, 0)
+        [...counts.values()].reduce((sum, n) => sum + n, 0)
       );
     } else if (queue === 'moderation') {
       counts.set('REVIEW', await tx.product.count({ where: reviewQueue }));
@@ -238,7 +251,7 @@ export async function readWork(
         ...range,
         where: {
           ...search,
-          ...(status !== 'ALL' && { verified: status === 'APPROVED' }),
+          ...makerFilters[status as keyof typeof makerFilters],
         },
         select: { ...summary, user: { select: contact } },
       });
@@ -247,6 +260,8 @@ export async function readWork(
         ...paging,
         rows: rows.map(row => ({
           ...row,
+          status: makerStatus(row),
+          refusedAt: row.refusedAt?.toISOString(),
           createdAt: row.createdAt.toISOString(),
         })),
       };
@@ -310,7 +325,12 @@ export async function readWork(
         })),
       };
     }
-    if (status === 'ALL' || status === 'PENDING' || status === 'REVIEW')
+    if (
+      status === 'REFUSED' ||
+      status === 'ALL' ||
+      status === 'PENDING' ||
+      status === 'REVIEW'
+    )
       throw Error('Invalid return status');
     const requests = await tx.returnRequest.findMany({
       ...range,

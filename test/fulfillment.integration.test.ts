@@ -13,6 +13,7 @@ import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import * as digits from '../lib/digits';
 import * as orderStock from '../lib/orderStock';
 import * as orderClaim from '../lib/offline-payment-order';
+import { waitingWork } from '../lib/operator-work';
 import * as operatorOrders from '../lib/operator-orders';
 import {
   enqueueNotification,
@@ -1106,6 +1107,38 @@ async function run() {
         assert.equal(after.payment, null);
       }
       assert.equal((await stock()).stock, stockBefore - 1);
+    }
+    const baseline = await operatorOrders.countsByTab(prisma);
+    const noPayment = await createOrder('PENDING');
+    await prisma.payment.delete({ where: { orderId: noPayment.id } });
+    const unusual = await createOrder('PAID');
+    await prisma.orderShipping.update({
+      where: { id: unusual.shipping.id },
+      data: { status: 'SHIPPED' },
+    });
+    const oldest = new Date('2000-01-01T00:00:00Z');
+    await prisma.order.updateMany({
+      where: { id: { in: [noPayment.id, unusual.id] } },
+      data: { createdAt: oldest },
+    });
+    const start = Date.now();
+    const lines = await waitingWork();
+    for (const [label, status] of [
+      ['transfers', 'PENDING'],
+      ['dispatch', 'PAID'],
+    ] as const) {
+      const line = lines.find(item => item.label === label);
+      const tab = await operatorOrders.readOrders(
+        { q: '', status, page: 1 },
+        'en'
+      );
+      assert.equal(tab.counts[status], baseline[status] + 1);
+      assert.equal(line?.count, tab.counts[status]);
+      assert.ok(line?.minutes != null);
+      assert.ok(line.minutes >= Math.floor((start - oldest.getTime()) / 60000));
+      assert.ok(
+        line.minutes <= Math.floor((Date.now() - oldest.getTime()) / 60000)
+      );
     }
     console.log(
       '✓ PostgreSQL fulfillment, tracking, authorization, rollback and buyer-return regressions passed'

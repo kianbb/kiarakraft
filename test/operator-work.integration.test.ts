@@ -9,6 +9,14 @@ import * as events from '../lib/events';
 import * as fulfillment from '../lib/fulfillment';
 import * as jsonInput from '../lib/json-input';
 import * as moderation from '../lib/product-moderation';
+import * as imageId from '../lib/product-image-id';
+import * as profileRead from '../lib/seller-profile-read';
+import * as shopDetails from '../lib/shop-details';
+import * as shopPicture from '../lib/shop-picture';
+import {
+  reserveDocument,
+  finalizeDocument,
+} from '../lib/seller-document-store';
 import * as work from '../lib/operator-work';
 import * as documents from '../lib/seller-documents';
 import { enqueueNotification } from '../lib/jobs/notification-enqueue';
@@ -158,8 +166,8 @@ async function run() {
       action = 'verify',
       message?: string
     ) =>
-      request(verify.POST, sellerId, 'POST', {
-        sellerId,
+      request(verify.POST, maker.id, 'POST', {
+        sellerId: maker.id,
         action,
         message,
         expectedUpdatedAt: maker.updatedAt,
@@ -234,6 +242,14 @@ async function run() {
         .active,
       false
     );
+    async function pendingCount() {
+      const count = (await work.waitingWork()).find(
+        line => line.label === 'makers'
+      )?.count;
+      assert.ok(count !== undefined);
+      return count;
+    }
+    const before = await pendingCount();
     const refusals = await Promise.all([
       decide(fresh, 'reject', 'First reason'),
       decide(fresh, 'reject', 'Second reason'),
@@ -244,6 +260,27 @@ async function run() {
     assert.equal(
       afterRefusal.verificationNotes,
       refusals[0].ok ? 'First reason' : 'Second reason'
+    );
+    assert.equal(afterRefusal.status, 'REFUSED');
+    assert.ok(afterRefusal.refusedAt);
+    assert.equal(await pendingCount(), before - 1);
+    const refused = await work.readWork(
+      work.workQuery('sellers', { q: prefix, status: 'REFUSED' }),
+      'fa'
+    );
+    assert.deepEqual(refused.filters, [
+      { tab: 'PENDING', count: 50 },
+      { tab: 'REFUSED', count: 1 },
+      { tab: 'APPROVED', count: 0 },
+      { tab: 'ALL', count: 51 },
+    ]);
+    assert.deepEqual(
+      refused.rows.map(row => row.id),
+      [sellerId]
+    );
+    assert.equal(
+      (await decide(afterRefusal, 'reject', 'Repeated reason')).status,
+      409
     );
     assert.equal(emails, 1);
     const attempts = await Promise.all([
@@ -259,6 +296,81 @@ async function run() {
       }),
       1
     );
+    const approved = await work.readMaker(sellerId);
+    assert.equal(approved?.status, 'APPROVED');
+    assert.equal(approved?.refusedAt, undefined);
+    assert.equal(await pendingCount(), before - 1);
+
+    const shopId = ids[1];
+    const profile = loadRoute<{ PUT: Handler }>(
+      'app/api/seller/profile/route.ts',
+      {
+        ...modules,
+        '@/lib/auth': {
+          auth: async () => ({ user: { id: shopId, role: 'SELLER' } }),
+        },
+        '@/lib/product-image-id': imageId,
+        '@/lib/shop-details': shopDetails,
+        '@/lib/shop-picture': shopPicture,
+        '@/lib/seller-profile-read': profileRead,
+        '@/lib/cache': {
+          revalidateSeller() {},
+          revalidateProductsForSeller() {},
+        },
+      }
+    );
+    const save = (bio: string | null) =>
+      request(profile.PUT, shopId, 'PUT', { expectedUserId: shopId, bio });
+    async function maker() {
+      const current = await work.readMaker(shopId);
+      assert.ok(current);
+      return current;
+    }
+    const reason = 'Please update your details';
+    assert.equal((await decide(await maker(), 'reject', reason)).status, 200);
+    assert.equal((await save(null)).status, 200);
+    assert.equal((await maker()).status, 'REFUSED');
+    assert.equal(await pendingCount(), before - 2);
+    const saved = await save('Revised details');
+    assert.equal(saved.status, 200);
+    const self = (await saved.json()).sellerProfile;
+    assert.ok(!('refusedAt' in self) && !('verificationNotes' in self));
+    const reopened = await maker();
+    assert.equal(reopened.status, 'PENDING');
+    assert.equal(reopened.verificationNotes, reason);
+    assert.equal(await pendingCount(), before - 1);
+
+    // If the decision commits first the edit reopens it. Otherwise the
+    // decision must fail its version check.
+    const [edit, decision] = await Promise.all([
+      save('Newer details'),
+      decide(reopened, 'reject', 'Another reason'),
+    ]);
+    assert.equal(edit.status, 200);
+    assert.ok([200, 409].includes(decision.status));
+    const editedShop = await maker();
+    assert.equal(editedShop.bio, 'Newer details');
+    assert.equal(editedShop.status, 'PENDING');
+    assert.equal(
+      editedShop.verificationNotes,
+      decision.ok ? 'Another reason' : reason
+    );
+
+    assert.equal((await decide(editedShop, 'reject', reason)).status, 200);
+    const prior = await maker();
+    const upload = await reserveDocument(shopId, 'image/jpeg', 100);
+    const reserved = await maker();
+    assert.equal(reserved.status, 'REFUSED');
+    assert.notEqual(reserved.updatedAt, prior.updatedAt);
+    assert.equal((await decide(prior)).status, 409);
+    await finalizeDocument(upload.id, shopId);
+    const completed = await maker();
+    assert.notEqual(completed.updatedAt, reserved.updatedAt);
+    assert.equal((await decide(reserved)).status, 409);
+    assert.equal(completed.status, 'PENDING');
+    assert.equal(completed.verificationNotes, reason);
+    assert.equal(await pendingCount(), before - 1);
+
     const rating = async (ratingAvg: number, ratingCount: number) =>
       assert.deepEqual(
         await prisma.product.findUniqueOrThrow({
@@ -315,6 +427,7 @@ async function run() {
     await prisma.review.deleteMany({ where: { productId } });
     await prisma.event.deleteMany({ where: { sellerId } });
     await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.sellerDocument.deleteMany({ where: { sellerId: ids[1] } });
     await prisma.sellerProfile.deleteMany({ where: { id: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.$disconnect();

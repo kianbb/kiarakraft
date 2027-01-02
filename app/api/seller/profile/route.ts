@@ -67,44 +67,67 @@ export const PUT = withRateLimit(
         );
       const { name, ...profile } = changes.data;
       const where = { id, role: 'SELLER' };
-      const user = await prisma.user.findUnique({
-        where,
-        select: profileUserSelect,
-      });
-      if (!user?.sellerProfile)
-        return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
+      const updated = await prisma.$transaction(async tx => {
+        // Serialize the comparison with decisions and document writes. A no-op
+        // save must not return a refused shop to the queue.
+        await tx.$queryRaw`SELECT id FROM "SellerProfile" WHERE "userId" = ${id} FOR UPDATE`;
+        const user = await tx.user.findUnique({
+          where,
+          select: profileUserSelect,
+        });
+        if (!user?.sellerProfile)
+          return { error: 'Shop not found', status: 404 } as const;
 
-      for (const field of ['avatarUrl', 'bannerUrl'] as const) {
-        const value = profile[field];
-        if (value === user.sellerProfile[field]) delete profile[field];
-        else if (
-          value != null &&
-          !ownsShopPicture(
-            value,
-            productPhotoOwnerPrefix(id),
-            process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+        for (const field of ['avatarUrl', 'bannerUrl'] as const) {
+          const value = profile[field];
+          if (value === user.sellerProfile[field]) delete profile[field];
+          else if (
+            value != null &&
+            !ownsShopPicture(
+              value,
+              productPhotoOwnerPrefix(id),
+              process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+            )
           )
-        )
-          return NextResponse.json({ fields: [field] }, { status: 400 });
-      }
+            return { fields: [field], status: 400 } as const;
+        }
 
-      const editingShop = Object.keys(profile).length > 0;
-      if (!editingShop && name === undefined)
-        return NextResponse.json(user, privateResponse);
+        const shop = user.sellerProfile;
+        const changed = Object.entries(profile).some(
+          ([key, value]) => shop[key as keyof typeof profile] !== value
+        );
+        const editingShop =
+          changed || (name !== undefined && name !== user.name);
+        if (!editingShop) return user;
 
-      // One atomic write, with the unique handle constraint deciding concurrent claims.
-      const updated = await prisma.user.update({
-        where,
-        data: {
-          name,
-          sellerProfile: editingShop ? { update: profile } : undefined,
-        },
-        select: profileUserSelect,
+        // One atomic write, with the unique handle constraint deciding concurrent claims.
+        return tx.user.update({
+          where,
+          data: {
+            name,
+            sellerProfile: {
+              update: {
+                ...profile,
+                refusedAt: null,
+                updatedAt: new Date(
+                  Math.max(Date.now(), shop.updatedAt.getTime() + 1)
+                ),
+              },
+            },
+          },
+          select: profileUserSelect,
+        });
       });
+      if ('status' in updated) {
+        const { status, ...error } = updated;
+        return NextResponse.json(error, { status });
+      }
+      if (!updated.sellerProfile)
+        return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
       scheduleDueJobs();
       try {
-        await revalidateSeller(user.sellerProfile.id);
-        await revalidateProductsForSeller(user.sellerProfile.id);
+        await revalidateSeller(updated.sellerProfile.id);
+        await revalidateProductsForSeller(updated.sellerProfile.id);
       } catch {
         console.warn('Cache revalidation (seller) failed');
       }

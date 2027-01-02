@@ -13,6 +13,7 @@ type Notification = { to: string; subject: string; react: ReactElement };
 type UpdateData = {
   verified: boolean;
   verificationNotes: string | null;
+  refusedAt: Date | null;
   verifiedAt: Date | null;
   verifiedBy: string | null;
 };
@@ -171,6 +172,8 @@ async function checkVerification(
     },
   });
   assert.equal(update.verified, approved);
+  assert.equal(update.refusedAt === null, approved);
+  if (!approved) assert.ok(update.refusedAt?.getTime());
   assert.equal(update.verificationNotes, approved ? null : message);
   assert.equal(update.verifiedBy, approved ? admin : null);
   assert.equal(productsActivated, approved);
@@ -270,6 +273,7 @@ async function checkIndependentCounts() {
         },
       },
       './digits': {},
+      './operator-orders': { tabWhere: () => ({}) },
       './listing-title': {},
       './product-moderation': moderation,
     }

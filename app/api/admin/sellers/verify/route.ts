@@ -50,6 +50,7 @@ export const POST = withRateLimit(
         ),
         verified: action === 'verify',
         verificationNotes: notes,
+        refusedAt: action === 'reject' ? new Date() : null,
         verifiedAt: action === 'verify' ? new Date() : null,
         // Only attribute verification to the admin when action is 'verify'
         verifiedBy: action === 'verify' ? adminUser.email : null,
@@ -61,6 +62,7 @@ export const POST = withRateLimit(
             where: {
               id: sellerId,
               verified: false,
+              ...(action === 'reject' && { refusedAt: null }),
               updatedAt: new Date(expectedUpdatedAt),
               user: { updatedAt: new Date(expectedUserUpdatedAt) },
             },

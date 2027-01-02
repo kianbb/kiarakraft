@@ -131,11 +131,15 @@ for (const locale of locales) {
         await expect(main.getByRole('alert')).toContainText(t.noteRequired);
         await note.fill(text);
         let writes = 0;
-        await page.route('**/api/admin/sellers/verify', async route => {
-          writes++;
-          expect((await route.fetch()).ok()).toBe(true);
-          await route.abort('failed');
-        });
+        await page.route(
+          '**/api/admin/sellers/verify',
+          async route => {
+            writes++;
+            expect((await route.fetch()).ok()).toBe(true);
+            await route.abort('failed');
+          },
+          { times: 1 }
+        );
         await page.route(
           '**/api/admin/work?**',
           route => route.fulfill({ status: 503 }),
@@ -159,17 +163,116 @@ for (const locale of locales) {
         ).toBeVisible();
         expect(writes).toBe(1);
       });
+      await follow(t.makers, async () => {
+        const first = scenario.search + '-one';
+        const shop = main.getByRole('link').filter({ hasText: first });
+        await shop.click();
+        const note = main.getByLabel(t.makerMessage);
+        const reject = main.getByRole('button', {
+          name: t.reject,
+          exact: true,
+        });
+        await expect(reject).toBeEnabled();
+        await note.fill(text);
+
+        // The first read can predate a transaction that did commit.
+        const earlier = await page.request.get(
+          '/api/admin/work?queue=sellers&id=' + first
+        );
+        expect(earlier.ok()).toBe(true);
+        await page.route(
+          '**/api/admin/sellers/verify',
+          async route => {
+            expect((await route.fetch()).ok()).toBe(true);
+            await route.abort('failed');
+          },
+          { times: 1 }
+        );
+        const release = Promise.withResolvers<void>();
+        let reads = 0;
+        await page.route(
+          '**/api/admin/work?**',
+          async route => {
+            if (++reads <= 3) return route.fulfill({ response: earlier });
+            await release.promise;
+            await route.continue();
+          },
+          { times: 4 }
+        );
+        const reload = Promise.withResolvers<void>();
+        await page.route(
+          '**/api/admin/sellers/' + first + '/documents',
+          async route => {
+            await reload.promise;
+            await route.continue();
+          },
+          { times: 1 }
+        );
+        await reject.click();
+        await expect.poll(() => reads, { timeout: 12000 }).toBe(4);
+        await expect(note).toBeDisabled();
+        await expect(reject).toBeDisabled();
+        release.resolve();
+        await expect(main.getByRole('alert')).toContainText(t.changed);
+        const approve = main.getByRole('button', {
+          name: t.verify,
+          exact: true,
+        });
+        await expect(reject).toHaveCount(0);
+        await expect(approve).toBeDisabled();
+        await expect(main.locator('a[download]')).toHaveCount(0);
+        reload.resolve();
+        await expect(approve).toBeEnabled();
+        await expect(
+          main
+            .getByRole('article')
+            .getByText(t.makerStatus.REFUSED, { exact: true })
+        ).toBeVisible();
+        await expect(note).toHaveValue('');
+        await main.getByRole('link', { name: t.backToMakers }).click();
+        await expect(main.getByLabel(t.searchSellers)).toBeVisible();
+        await expect(shop).toHaveCount(0);
+        await main.locator('a[href$="sellers?status=REFUSED"]').click();
+        await expect(shop).toBeVisible();
+      });
       await follow(t.products, async () => {
-        const row = main
+        const rows = main
           .getByRole('article')
           .filter({ hasText: scenario.title });
-        await expect(row).toBeVisible();
+        const first = rows.filter({ hasNotText: 'Second submission' });
+        const second = rows.filter({ hasText: 'Second submission' });
+        await expect(first).toBeVisible();
         await checkLayout(page, isMobile);
-        await row
+        const note = first.getByLabel(t.moderationReason);
+        await note.fill(text);
+        await scenario.reviseOperatorProduct();
+        await second
           .getByRole('button', { name: t.approve, exact: true })
           .press('Enter');
         await expect(main.getByText(t.saved, { exact: true })).toBeVisible();
-        await expect(row).toHaveCount(0);
+        await expect(second).toHaveCount(0);
+        await expect(first).toContainText('Revised by maker');
+        await expect(first).toContainText(t.draftChanged);
+        await expect(note).toHaveValue('');
+        await first.getByRole('button', { name: t.reuse }).click();
+        await expect(note).toHaveValue(text);
+        await scenario.reviseOperatorProduct();
+        const reject = first.getByRole('button', {
+          name: t.reject,
+          exact: true,
+        });
+        await reject.click();
+        await expect(main.getByRole('alert')).toContainText(
+          t.moderationChanged
+        );
+        await expect(note).toHaveValue('');
+        await reject.click();
+        await expect(first.getByRole('alert')).toContainText(
+          t.moderationInvalid
+        );
+        await expect(first.getByText(text, { exact: true })).toBeVisible();
+        await first.getByRole('button', { name: t.discard }).click();
+        await expect(first.getByText(text, { exact: true })).toHaveCount(0);
       });
       await follow(t.feedback, async () => {
         const row = main.getByRole('article').filter({ hasText: text });
