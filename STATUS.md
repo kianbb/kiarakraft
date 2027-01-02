@@ -31,11 +31,13 @@ Updated 2 January 2027 by Claude Code. Target: a presentable product with the ma
 - AI drafts: a maker can ask for suggested Persian text and use it field by field. Off until the owner sets a spending limit (#387).
 - After the purchase: returns, reviews and saved items in the finished look, with text stored exactly as the buyer wrote it (#388).
 - Operator orders: one list and one page for payment and delivery, one way to confirm a transfer, and stock returned when a paid order is cancelled (#389).
-- Operator work: a start page that lists what is waiting, and pages for makers, products, reviews and returns. Refused makers leave the waiting list until they change something.
+- Operator work: a start page that lists what is waiting, and pages for makers, products, reviews and returns. Refused makers leave the waiting list until they change something (#390).
+- Persian search: every word counts in any order and spelling, in both languages, with similar results for one wrong letter. No AI, no cost per search.
 
 ## Next
 
-1. Product photo fixes, then search.
+1. Product photo fixes.
+2. Meaning-based search and similar items, once AI spending is decided.
 
 **Waiting on the owner:** whether sellers' phone numbers may be public; which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
 
