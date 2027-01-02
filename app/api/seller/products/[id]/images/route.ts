@@ -89,7 +89,11 @@ const limitedUpload = withRateLimit(
         const saved = await savedUpload(prisma, productId, uploadId);
         if (saved) {
           if (adjustment) await readProductImage(files[0], adjustment);
-          return NextResponse.json({ success: true, images: [saved] });
+          return NextResponse.json({
+            success: true,
+            alreadySaved: true,
+            images: [saved],
+          });
         }
       }
       const results = await publishProductImages(
@@ -134,7 +138,11 @@ const limitedUpload = withRateLimit(
       return NextResponse.json({ success: true, images: results });
     } catch (error) {
       if (error instanceof RepeatUpload)
-        return NextResponse.json({ success: true, images: [error.image] });
+        return NextResponse.json({
+          success: true,
+          alreadySaved: true,
+          images: [error.image],
+        });
       if (error instanceof ProductImageInputError) {
         return NextResponse.json(
           { error: error.message },

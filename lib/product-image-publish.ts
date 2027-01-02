@@ -7,54 +7,10 @@ import {
   type UploadResult,
 } from './cloudinary';
 import { log } from './log';
-import { draftPhotoId, productPhotoOwnerPrefix } from './product-image-id';
+import { productPhotoOwnerPrefix } from './product-image-id';
 import { readProductImage } from './product-image-input';
 
 type Delivery = 'authenticated' | 'upload';
-type Attempt = { publicId: string; type: Delivery; existing: boolean };
-
-function publicResult({
-  public_id,
-  secure_url,
-  width,
-  height,
-  format,
-  bytes,
-}: UploadResult): UploadResult {
-  return { public_id, secure_url, width, height, format, bytes };
-}
-
-// Overwrite is disabled. Only the first writer publishes a draft's public
-// copy. A repeat may arrive after either the browser or server lost a reply.
-async function recoverDraft(attempt: Attempt): Promise<UploadResult> {
-  let saved;
-  try {
-    saved = await cloudinary.api.resource(attempt.publicId, {
-      resource_type: 'image',
-      type: 'upload',
-    });
-  } catch (lookup) {
-    const failure = lookup as {
-      http_code?: number;
-      error?: { http_code?: number };
-    };
-    // A failed lookup is not proof that this attempt owns the original.
-    // Preserve any prior pair until the provider can confirm its state.
-    if ((failure?.error?.http_code ?? failure?.http_code) !== 404) {
-      attempt.existing = true;
-      log.error('product_image_upload_recovery_failed');
-    }
-    throw new Error('Image upload failed');
-  }
-  attempt.existing = true;
-  if (
-    saved?.public_id !== attempt.publicId ||
-    saved.type !== 'upload' ||
-    !saved.secure_url
-  )
-    throw new Error('Image upload failed');
-  return publicResult(saved);
-}
 
 // Keep the decoded image in its source format, including any alpha channel.
 // Sharp converts to sRGB and strips metadata by default.
@@ -88,16 +44,16 @@ export async function publishProductImages<T>(
   publish: (images: UploadResult[]) => T | Promise<T>,
   {
     uploadId,
-    draftId,
     adjustment,
-  }: { uploadId?: string; draftId?: string; adjustment?: PhotoAdjustment } = {}
+  }: { uploadId?: string; adjustment?: PhotoAdjustment } = {}
 ): Promise<T> {
   // Validate the whole batch before any provider calls.
   const originals: Buffer[] = [];
   for (const file of files)
     originals.push(await readProductImage(file, adjustment));
 
-  const attempted: Attempt[] = [];
+  const attempted: { publicId: string; type: Delivery; existing: boolean }[] =
+    [];
   async function upload(publicId: string, type: Delivery, bytes: Buffer) {
     // A transport error can arrive after the provider has stored the asset.
     const attempt = { publicId, type, existing: false };
@@ -122,15 +78,20 @@ export async function publishProductImages<T>(
             if (result.public_id !== publicId || result.type !== type)
               return fail();
             if (type === 'authenticated') return resolve(undefined);
-            if (!result.secure_url) return fail();
-            resolve(publicResult(result));
+            const { secure_url, width, height, format, bytes } = result;
+            if (!secure_url) return fail();
+            resolve({
+              public_id: publicId,
+              secure_url,
+              width,
+              height,
+              format,
+              bytes,
+            });
           }
         )
         .once('error', fail)
         .end(bytes);
-    }).catch(error => {
-      if (draftId && type === 'authenticated') return recoverDraft(attempt);
-      throw error;
     });
   }
 
@@ -139,13 +100,9 @@ export async function publishProductImages<T>(
     const prefix = productPhotoOwnerPrefix(userId);
     for (const original of originals) {
       const publicCopy = await makePublicCopy(original, adjustment);
-      const publicId =
-        prefix +
-        (draftId
-          ? draftPhotoId(draftId, original, adjustment)
-          : (uploadId ? uploadId + '-' : '') + randomUUID());
-      const recovered = await upload(publicId, 'authenticated', original);
-      const image = recovered ?? (await upload(publicId, 'upload', publicCopy));
+      const publicId = prefix + (uploadId ? uploadId + '-' : '') + randomUUID();
+      await upload(publicId, 'authenticated', original);
+      const image = await upload(publicId, 'upload', publicCopy);
       if (!image) throw new Error('Image upload failed');
       images.push(image);
     }

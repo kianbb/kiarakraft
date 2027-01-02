@@ -9,7 +9,6 @@ import {
   ProductImageInputError,
   readImageMultipart,
   readAdjustment,
-  readUploadId,
 } from '@/lib/product-image-input';
 import { publishProductImages } from '@/lib/product-image-publish';
 
@@ -70,7 +69,6 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
         }),
       {
         adjustment: readAdjustment(formData, files),
-        draftId: readUploadId(formData, 'file'),
       }
     );
   } catch (error) {

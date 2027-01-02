@@ -75,10 +75,7 @@ export function readAdjustment(
   }
 }
 
-export function readUploadId(
-  data: FormData,
-  field: 'files' | 'file' = 'files'
-) {
+export function readUploadId(data: FormData) {
   const ids = data.getAll('uploadId');
   if (!ids.length) return;
   const id = z.uuid().safeParse(ids[0]);
@@ -89,8 +86,8 @@ export function readUploadId(
     !id.success ||
     ids.length !== 1 ||
     files.length !== 1 ||
-    data.getAll(field).length !== 1 ||
-    data.get(field) !== files[0]
+    data.getAll('files').length !== 1 ||
+    data.get('files') !== files[0]
   )
     throw new ProductImageInputError('Expected one UUID and one file', 400);
   return id.data.toLowerCase();

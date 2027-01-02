@@ -107,7 +107,6 @@ export function ProductPhotos({
   const dialogIndex = dialog
     ? items.findIndex(item => item.id === dialog.photo.id)
     : -1;
-  const returnFocus = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState('');
   const [problem, setProblem] = useState('');
   const disabled = saving || busy || !!blocked;
@@ -118,21 +117,54 @@ export function ProductPhotos({
   const [review, setReview] = useState(false);
   const [editing, setEditing] = useState<ChoiceFile | null>(null);
 
-  function focusChoice(uploadId: string) {
-    requestAnimationFrame(() => {
-      const target =
-        document.getElementById('adjust-' + uploadId) ??
-        document.getElementById('photo-' + uploadId) ??
-        document.getElementById('photo-title');
-      target?.focus();
-    });
+  const [earlierPhoto, setEarlierPhoto] = useState<string>();
+  const [closingDialog, setClosingDialog] = useState(false);
+  const pendingFocus = useRef<{ target?: string } | null>(null);
+
+  // A frame can run before React commits the waiting row or enables its
+  // button. Focus after the commit, unless the maker has already moved on.
+  useEffect(() => {
+    function cancel() {
+      pendingFocus.current = null;
+    }
+    document.addEventListener('focusin', cancel);
+    document.addEventListener('pointerdown', cancel);
+    document.addEventListener('input', cancel);
+    return () => {
+      document.removeEventListener('focusin', cancel);
+      document.removeEventListener('pointerdown', cancel);
+      document.removeEventListener('input', cancel);
+    };
+  }, []);
+  useEffect(() => {
+    const targetId = pendingFocus.current?.target;
+    if (!targetId || busy || saving || closingDialog) return;
+    const target = document.getElementById(targetId);
+    if (!target || target.matches(':disabled')) return;
+    pendingFocus.current = null;
+    target.focus();
+  }, [busy, saving, closingDialog, waiting, items]);
+
+  function closePhotoDialog(target?: string) {
+    if (target) pendingFocus.current = { target };
+    setClosingDialog(true);
+    setEditing(null);
+    setDialog(null);
   }
+
+  // Radix releases its focus trap separately from the form's React commit.
+  function onCloseAutoFocus(event: Event) {
+    event.preventDefault();
+    setClosingDialog(false);
+  }
+
   const photoName = (index: number) => t('photoNumber', { number: index + 1 });
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
     if (disabled || active.current) return;
     const controller = new AbortController();
     active.current = controller;
+    pendingFocus.current = {};
     setBusy(true);
     clearError();
     setProblem('');
@@ -173,7 +205,11 @@ export function ProductPhotos({
             (id && photoUploadId(photo.url) !== uploadId)))
       )
         throw new Error();
-      return { kind: 'confirmed', photo } as const;
+      return {
+        kind: 'confirmed',
+        photo,
+        alreadySaved: result.alreadySaved === true,
+      } as const;
     } catch {
       signal.throwIfAborted();
       if (!id) return { kind: 'refused', status: 500 } as const;
@@ -237,8 +273,14 @@ export function ProductPhotos({
           continue;
         }
         signal.throwIfAborted();
-        const choice = { ...entry, file: inspected.reduced, inspected };
-        if (!retry && (review || inspected.small || inspected.dark)) {
+        const choice = {
+          ...entry,
+          file: inspected.reduced,
+          inspected,
+          message: undefined,
+        };
+        // A retry can be the first time the browser could read this file.
+        if (!entry.inspected && (review || inspected.small || inspected.dark)) {
           remaining.push(choice);
           continue;
         }
@@ -256,7 +298,7 @@ export function ProductPhotos({
         const body = new FormData();
         body.append(id ? 'files' : 'file', inspected.reduced);
         body.append('expectedUserId', userId);
-        body.append('uploadId', uploadId);
+        if (id) body.append('uploadId', uploadId);
         if (choice.adjustment)
           body.append('adjustment', JSON.stringify(choice.adjustment));
         const result = await write(
@@ -297,25 +339,35 @@ export function ProductPhotos({
           remaining = unresolved(remaining, current);
           added += before - remaining.length;
         } else {
-          current = [...current, result.photo!];
-          added++;
+          const saved = result.photo!;
+          current = [...current, saved];
+          if (result.alreadySaved) setEarlierPhoto(saved.id);
+          else added++;
         }
         setItems(current);
       }
       signal.throwIfAborted();
       setWaiting(remaining);
       setStatus(added ? t('photosAdded', { count: added }) : '');
+      if (!pendingFocus.current) return;
       if (retry) {
         const key = files[0].uploadId;
         const saved = current.find(
           photo => photo.id === key || photoUploadId(photo.url) === key
         );
-        focusChoice(saved?.id ?? key);
+        pendingFocus.current.target = saved
+          ? 'photo-' + saved.id
+          : remaining.some(
+                choice => choice.uploadId === key && choice.inspected
+              ) && current.length < max
+            ? 'adjust-' + key
+            : 'photo-title';
       } else {
         const first = remaining.find(choice =>
           files.some(file => file.uploadId === choice.uploadId)
         );
-        if (first?.inspected) focusChoice(first.uploadId);
+        if (first?.inspected)
+          pendingFocus.current.target = 'adjust-' + first.uploadId;
       }
     });
   }
@@ -389,16 +441,9 @@ export function ProductPhotos({
       }
       setItems(gallery);
       setStatus(message);
-      // The dialog restores focus after Radix releases its focus trap.
-      const target =
-        document.getElementById('photo-' + next[index].id) ??
-        document.getElementById('photo-title');
-      if (dialog) {
-        returnFocus.current = target;
-        setDialog(null);
-      } else {
-        requestAnimationFrame(() => target?.focus());
-      }
+      if (pendingFocus.current)
+        pendingFocus.current.target = 'photo-' + next[index].id;
+      if (dialog) closePhotoDialog();
     });
   }
 
@@ -427,7 +472,7 @@ export function ProductPhotos({
         return;
       }
       if (alt === (item.alt ?? '')) {
-        setDialog(null);
+        closePhotoDialog(action + '-' + item.id);
         return;
       }
       const next = items.map(photo =>
@@ -587,9 +632,7 @@ export function ProductPhotos({
               onClick={() => {
                 clearError();
                 setWaiting(waiting.filter(entry => entry !== choice));
-                requestAnimationFrame(() =>
-                  document.getElementById('photo-title')?.focus()
-                );
+                pendingFocus.current = { target: 'photo-title' };
               }}
             >
               {t('skipPhoto')}
@@ -602,10 +645,10 @@ export function ProductPhotos({
           name={editing.name}
           photo={editing.inspected}
           adjustment={editing.adjustment}
-          onClose={() => setEditing(null)}
-          restoreFocus={() => focusChoice(editing.uploadId)}
+          onClose={() => closePhotoDialog('adjust-' + editing.uploadId)}
+          onCloseAutoFocus={onCloseAutoFocus}
           onUse={adjustment => {
-            setEditing(null);
+            closePhotoDialog();
             upload([{ ...editing, adjustment }], true);
           }}
         />
@@ -622,6 +665,14 @@ export function ProductPhotos({
                     <span className="text-primary">{t('primaryImage')}</span>
                   )}
                 </h3>
+                {item.id === earlierPhoto && (
+                  <p
+                    role="alert"
+                    className="rounded-control bg-warning-surface p-2 text-warning"
+                  >
+                    {t('earlierPhoto')}
+                  </p>
+                )}
                 {item.alt && (
                   <p dir="auto" className="text-caption text-muted-foreground">
                     {item.alt}
@@ -665,9 +716,9 @@ export function ProductPhotos({
                         (action === 'removePhoto' && items.length === 1)
                       }
                       aria-haspopup="dialog"
-                      onClick={event => {
+                      id={action + '-' + item.id}
+                      onClick={() => {
                         setProblem('');
-                        returnFocus.current = event.currentTarget;
                         setDialog({ action, photo: item, alt: item.alt ?? '' });
                       }}
                     >
@@ -683,8 +734,8 @@ export function ProductPhotos({
       <Dialog
         open={!!dialog}
         onOpenChange={open => {
-          if (!open && !active.current) {
-            setDialog(null);
+          if (!open && dialog && !active.current) {
+            closePhotoDialog(dialog.action + '-' + dialog.photo.id);
             setProblem('');
           }
         }}
@@ -692,10 +743,7 @@ export function ProductPhotos({
         <DialogContent
           showCloseButton={false}
           className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto rounded-panel p-4 wrap-anywhere sm:rounded-panel"
-          onCloseAutoFocus={event => {
-            event.preventDefault();
-            returnFocus.current?.focus();
-          }}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
           {dialog && (
             <>

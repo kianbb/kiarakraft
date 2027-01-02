@@ -88,8 +88,18 @@ export async function inspectPhoto(file: File) {
     for (let i = 0; i < data.length; i += 4) {
       sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
     }
+    // Keep only a small canvas for the waiting row. Never decode the
+    // entire queue again when the thumbnails mount.
+    const thumbnail = document.createElement('canvas');
+    const size = photoDimensions(width, height, 160);
+    thumbnail.width = size.width;
+    thumbnail.height = size.height;
+    const preview = thumbnail.getContext('2d');
+    if (!preview) throw new Error();
+    preview.drawImage(bitmap, 0, 0, size.width, size.height);
     return {
       reduced,
+      thumbnail,
       width,
       height,
       small: Math.max(width, height) < 800,

@@ -205,23 +205,6 @@ function entryPoints(
       cloudinary: {
         v2: {
           config() {},
-          api: {
-            async resource(publicId: string, options: { type: string }) {
-              assert.equal(options.type, 'upload');
-              const bytes = stored.get('upload:' + publicId);
-              if (!bytes) throw { error: { http_code: 404 } };
-              const { width, height, format } = await sharp(bytes).metadata();
-              return {
-                public_id: publicId,
-                type: 'upload',
-                width,
-                height,
-                format,
-                bytes: bytes.length,
-                secure_url: 'https://images.example.invalid/upload/' + publicId,
-              };
-            },
-          },
           uploader: {
             upload_stream(
               optionsSent: UploadApiOptions,
@@ -238,10 +221,6 @@ function entryPoints(
               const sink = new PassThrough();
               sink.on('data', (bytes: Buffer) => {
                 calls.sent.push({ publicId, type, bytes });
-                if (stored.has(type + ':' + publicId)) {
-                  callback(null, { existing: true, public_id: publicId, type });
-                  return;
-                }
                 stored.set(type + ':' + publicId, bytes);
                 if (calls.sent.length === options.failAt) {
                   callback(new Error(providerDetail));
@@ -618,9 +597,11 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   const late = entryPoints({ photoCount: 8, committedDuringUpload: winner });
   const repeated = await late.batch(request(single));
   assert.equal(repeated.status, 200);
-  assert.deepEqual((await repeated.json()).images, [
-    { id: 'winner', url: winner },
-  ]);
+  assert.deepEqual(await repeated.json(), {
+    success: true,
+    alreadySaved: true,
+    images: [{ id: 'winner', url: winner }],
+  });
   assert.equal(late.calls.persist, 0);
   assert.notEqual(late.calls.sent[0].publicId, originalId);
   assert.equal(late.calls.deleted.length, 2);
@@ -940,16 +921,11 @@ async function checkAdjustments() {
   upright.pixel(0, 0, 1);
   upright.pixel(399, 399, 1);
 
-  const key = randomUUID();
   const body = multipart('file', [file]);
-  body.append('uploadId', key);
   body.append('adjustment', JSON.stringify(value));
   const draft = entryPoints();
   const first = await draft.create(request(body));
   assert.equal(first.status, 200);
-  const retry = await draft.create(request(body));
-  assert.equal(retry.status, 200);
-  assert.deepEqual(await retry.json(), await first.json());
   assert.equal(draft.stored.size, 2);
   assert.deepEqual(draft.calls.deleted, []);
   assert.deepEqual(draft.calls.sent[0].bytes, original);
@@ -959,12 +935,16 @@ async function checkAdjustments() {
     assert.equal((await failed.create(request(body))).status, 500);
     assert.equal(failed.stored.size, 0);
   }
+  const key = randomUUID();
   const saved = url + key + '-' + randomUUID() + '.png';
   const edit = entryPoints({ saved });
   body.delete('file');
   body.append('files', file);
+  body.append('uploadId', key);
+  body.set('adjustment', JSON.stringify({ ...value, brightness: 120 }));
   assert.deepEqual(await (await edit.batch(request(body))).json(), {
     success: true,
+    alreadySaved: true,
     images: [{ id: 'prior', url: saved }],
   });
   body.set(

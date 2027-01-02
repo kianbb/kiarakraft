@@ -605,6 +605,7 @@
     "resolveUploads": "Upload or skip the remaining photos before saving.",
     "skipPhoto": "Skip this photo",
     "photosAdded": "{count, plural, one {# photo added.} other {# photos added.}}",
+    "earlierPhoto": "This is the version saved by your earlier upload. The retry didn’t replace it.",
     "photoUnknown": "We couldn’t check whether the photo change was saved. Copy any unsaved text, then reload this page before changing photos again.",
     "uploadAccessDenied": "Uploads stopped because you can’t add photos here. Copy any unsaved text, then reload the page and check your account.",
     "keepCommaTags": "Keep these tags as written, including the comma. Uncheck a tag to remove it.",

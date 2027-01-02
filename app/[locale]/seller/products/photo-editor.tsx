@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { RotateCcw, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -42,40 +42,61 @@ export function PhotoPreview({
   const width = clip?.size ?? frame.width;
   const height = clip?.size ?? frame.height;
   const size = photoDimensions(width, height, onCrop ? 1000 : 160);
+  const editor = !!onCrop;
+  const [preview, setPreview] = useState<ImageBitmap | null>(null);
   useEffect(() => {
-    const node = canvas.current;
-    if (!node) return;
+    if (!editor) return;
     let disposed = false;
-    async function draw(node: HTMLCanvasElement) {
-      const bitmap = await createImageBitmap(photo.reduced, {
+    let bitmap: ImageBitmap | undefined;
+    async function decode() {
+      const dimensions = photoDimensions(photo.width, photo.height, 1000);
+      bitmap = await createImageBitmap(photo.reduced, {
         imageOrientation: 'from-image',
+        resizeWidth: dimensions.width,
+        resizeHeight: dimensions.height,
       });
-      try {
-        if (disposed) return;
-        const ctx = node.getContext('2d');
-        if (!ctx) throw new Error();
-        node.width = size.width;
-        node.height = size.height;
-        ctx.scale(size.width / width, size.height / height);
-        ctx.translate(
-          frame.width / 2 - (clip?.left ?? 0),
-          frame.height / 2 - (clip?.top ?? 0)
-        );
-        ctx.rotate((turns * Math.PI) / 2);
-        ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
-      } finally {
-        bitmap.close();
-      }
+      if (disposed) bitmap.close();
+      else setPreview(bitmap);
     }
-    void draw(node).catch(() => {
+    void decode().catch(() => {
       if (!disposed) setFailed(true);
     });
     return () => {
       disposed = true;
+      bitmap?.close();
+    };
+  }, [editor, photo]);
+
+  // Turns and comparisons redraw the same small source. Use the original
+  // pixel coordinates even when the preview dimensions were rounded.
+  const source = editor ? preview : photo.thumbnail;
+  useLayoutEffect(() => {
+    const node = canvas.current;
+    if (!node || !source) return;
+    const ctx = node.getContext('2d');
+    if (!ctx) return;
+    node.width = size.width;
+    node.height = size.height;
+    ctx.scale(size.width / width, size.height / height);
+    ctx.translate(
+      frame.width / 2 - (clip?.left ?? 0),
+      frame.height / 2 - (clip?.top ?? 0)
+    );
+    ctx.rotate((turns * Math.PI) / 2);
+    ctx.drawImage(
+      source,
+      -photo.width / 2,
+      -photo.height / 2,
+      photo.width,
+      photo.height
+    );
+    return () => {
       node.width = node.height = 0;
     };
   }, [
-    photo.reduced,
+    source,
+    photo.width,
+    photo.height,
     size.width,
     size.height,
     width,
@@ -155,17 +176,16 @@ export function PhotoEditor({
   name,
   onClose,
   onUse,
-  restoreFocus,
+  onCloseAutoFocus,
 }: PreviewProps & {
   name: string;
   onClose: () => void;
   onUse: (value: PhotoAdjustment) => void;
-  restoreFocus: () => void;
+  onCloseAutoFocus: (event: Event) => void;
 }) {
   const t = useTranslations('seller');
   const [value, setValue] = useState(adjustment);
   const [compare, setCompare] = useState(false);
-  const applying = useRef(false);
   const frame = turnedSize(photo, value.turns);
   const maxSize = Math.min(frame.width, frame.height);
   const { crop } = value;
@@ -191,11 +211,7 @@ export function PhotoEditor({
       <DialogContent
         showCloseButton={false}
         className="max-h-[94dvh] w-[calc(100%-1rem)] max-w-xl grid-cols-1 gap-3 overflow-y-auto rounded-panel p-3 wrap-anywhere sm:rounded-panel"
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          // The upload restores focus to the saved photo or its pending row.
-          if (!applying.current) restoreFocus();
-        }}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <div>
           <DialogTitle className="text-intro leading-normal font-bold">
@@ -244,7 +260,7 @@ export function PhotoEditor({
           </Button>
         </div>
         <fieldset disabled={compare} className="min-w-0 space-y-3">
-          <div className="flex flex-wrap gap-2">
+          <div dir="ltr" className="grid grid-cols-2 gap-2">
             {([-1, 1] as const).map(direction => {
               const Icon = direction === -1 ? RotateCcw : RotateCw;
               return (
@@ -253,7 +269,8 @@ export function PhotoEditor({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className={button}
+                  dir="auto"
+                  className="min-w-0 flex-wrap gap-1 px-1"
                   onClick={() => setValue(turnPhoto(photo, value, direction))}
                 >
                   <Icon aria-hidden="true" className="size-5 shrink-0" />
@@ -354,10 +371,7 @@ export function PhotoEditor({
             type="button"
             className={button}
             disabled={compare}
-            onClick={() => {
-              applying.current = true;
-              onUse(value);
-            }}
+            onClick={() => onUse(value)}
           >
             {t('usePhoto')}
           </Button>
