@@ -1030,7 +1030,11 @@ export async function openPendingMaker(
   await expect(page.getByText(t.seller.shopAddressPending)).toBeVisible();
 
   await signIn(operator, locale, 'admin', `/${locale}/admin/sellers`);
-  const search = operator.getByLabel(t.admin.searchSellers);
+  await expectStreamed(operator);
+  const search = operator.getByRole('main').getByRole('searchbox', {
+    name: t.admin.searchSellers,
+    exact: true,
+  });
   await search.fill(shopName);
   await search.press('Enter');
   await expect(operator).toHaveURL(

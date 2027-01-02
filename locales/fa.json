@@ -201,6 +201,7 @@
     "paymentStatus": "وضعیت پرداخت",
     "total": "مجموع",
     "continueShopping": "ادامه خرید",
+    "paymentDetailsAfterSignIn": "پس از ورود به حساب کاربری، اطلاعات پرداخت را در صفحهٔ سفارش ببینید.",
     "paymentPendingManual": "تیم کیارا کرفت پس از بررسی واریز، پرداخت شما را تأیید می‌کند.",
     "paymentVerificationFailed": "نتوانستیم پرداخت را تأیید کنیم.",
     "paymentNotFound": "تأییدیه‌ای برای پرداخت پیدا نشد.",

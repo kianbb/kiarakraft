@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import Link from 'next/link';
 import { CopyButton } from '../components/order/CopyButton';
-import { TransferDetails } from '../components/order/TransferDetails';
 import * as methods from '../lib/payments/methods';
 import * as digits from '../lib/digits';
 import { formatPrice } from '../lib/utils';
@@ -140,7 +139,11 @@ async function main() {
       '@/lib/payments/methods': methods,
       '@/lib/payments/transfer': settings,
       './CopyButton': { CopyButton },
-      './TransferDetails': { TransferDetails },
+      '@/lib/utils': { formatPrice },
+      './TransferGuard': {
+        TransferGuard: ({ children }: { children: React.ReactNode }) =>
+          children,
+      },
     });
     const dependencies = {
       '@/components/SameUser': {
@@ -253,45 +256,68 @@ async function main() {
           params: Promise.resolve({ locale, id: orderId }),
         })
       );
+    const base = 'https://shop.example.invalid';
+    const product = 'Private product title';
     let mail = '';
     const { sendTransferReceipt } = loadRoute<
       typeof import('../lib/jobs/transfer-receipt')
-    >('lib/jobs/transfer-receipt.tsx', {
-      ...dependencies,
-      '@/lib/email': {
-        sendEmail: async ({
-          to,
-          react,
-        }: {
-          to: string;
-          react: React.ReactElement;
-        }) => {
-          assert.equal(to, 'owner@example.invalid');
-          mail = await renderEmail(react);
-          return { success: true };
+    >(
+      'lib/jobs/transfer-receipt.tsx',
+      {
+        ...dependencies,
+        '@/lib/email': {
+          sendEmail: async ({
+            to,
+            subject,
+            react,
+          }: {
+            to: string;
+            subject: string;
+            react: React.ReactElement;
+          }) => {
+            assert.equal(to, 'owner@example.invalid');
+            mail = subject + '\n' + (await renderEmail(react));
+            return { success: true };
+          },
         },
-      },
-      '@/lib/email-templates/OrderReceiptEmail': {
-        default: OrderReceiptEmail,
-        __esModule: true,
-      },
-      '@/lib/payments/transfer': settings,
-      '@/lib/prisma': {
-        prisma: {
-          order: {
-            findUnique: async ({ where }: { where: { id: string } }) => {
-              assert.equal(where.id, orderId);
-              return {
-                ...savedOrder(),
-                user: { email: 'owner@example.invalid' },
-              };
+        '@/lib/email-templates/OrderReceiptEmail': {
+          default: OrderReceiptEmail,
+          __esModule: true,
+        },
+        '@/lib/prisma': {
+          prisma: {
+            order: {
+              findUnique: async ({
+                where,
+                select,
+              }: {
+                where: { id: string };
+                select: Record<string, unknown>;
+              }) => {
+                assert.equal(where.id, orderId);
+                assert.ok(!('items' in select));
+                assert.ok(!('shipping' in select));
+                return {
+                  ...savedOrder(),
+                  items: [
+                    {
+                      snapshotTitle: product,
+                      snapshotTitleEn: product,
+                      quantity: 1,
+                      unitPriceToman: 100000,
+                    },
+                  ],
+                  user: { email: 'owner@example.invalid' },
+                };
+              },
             },
           },
         },
+        '@/lib/valid-email': { isValidFormEmail },
+        './registry': registry,
       },
-      '@/lib/valid-email': { isValidFormEmail },
-      './registry': registry,
-    });
+      { env }
+    );
     const email = async () => {
       mail = '';
       await sendTransferReceipt(
@@ -312,18 +338,34 @@ async function main() {
     assert.ok(!manual.includes(`href="${cart}"`));
     assert.ok(!manual.includes(`href="/${locale}/checkout"`));
 
+    let configuredMail;
     for (const configured of [true, false]) {
       configure(configured ? sample : {});
+      env.PUBLIC_APP_BASE = base;
       const sent = await email();
-      assert.ok(sent.includes(orderId));
-      assert.ok(sent.includes(messages.checkout.standardShipping));
-      assert.ok(sent.includes(formatPrice(50000, locale)));
-      assert.ok(
-        sent.includes(
-          locale === 'fa' ? '۵ تا ۷ روز کاری' : '5 to 7 working days'
-        )
-      );
-      for (const markup of [await render(), await renderDetail(), sent]) {
+      if (configured) configuredMail = sent;
+      else assert.equal(sent, configuredMail);
+      assert.ok(sent.includes(`lang="${locale}"`));
+      assert.ok(sent.includes(messages.order.success));
+      assert.ok(sent.includes(messages.order.orderNumber));
+      assert.ok(sent.includes(`>${orderId}<`));
+      assert.ok(sent.includes(formatPrice(150000, locale)));
+      assert.ok(sent.includes(messages.order.paymentDetailsAfterSignIn));
+      assert.ok(sent.includes(`href="${base}${receipt}"`));
+      assert.ok(sent.includes(`>${messages.order.viewOrder}</a>`));
+      for (const excluded of [
+        ...Object.values(sample),
+        product,
+        messages.order.waitForAccount,
+        messages.order.offlinePaymentInstructions,
+        messages.order.paymentPendingManual,
+        messages.order.copyCard,
+        messages.order.copyIban,
+        messages.checkout.standardShipping,
+        locale === 'fa' ? '۵ تا ۷ روز کاری' : '5 to 7 working days',
+      ])
+        assert.ok(!sent.includes(excluded));
+      for (const markup of [await render(), await renderDetail()]) {
         assert.ok(markup.includes(formatPrice(150000, locale)));
         assert.equal(
           markup.includes(messages.order.waitForAccount),
@@ -336,10 +378,16 @@ async function main() {
         for (const value of Object.values(sample))
           assert.equal(markup.includes(value), configured);
         for (const label of [messages.order.copyCard, messages.order.copyIban])
-          assert.equal(markup.includes(label), configured && markup !== sent);
+          assert.equal(markup.includes(label), configured);
       }
     }
     configure(sample);
+    for (const invalid of ['', 'not-an-origin', 'javascript:alert(1)']) {
+      env.PUBLIC_APP_BASE = invalid;
+      await assert.rejects(email(), registry.JobProviderFailure);
+      assert.equal(mail, '');
+    }
+    env.PUBLIC_APP_BASE = base;
     const failed = await render('verification_failed');
     assert.ok(failed.includes(messages.order.paymentFailed));
     assert.ok(failed.includes(messages.order.paymentVerificationFailed));

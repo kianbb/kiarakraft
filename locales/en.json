@@ -201,6 +201,7 @@
     "paymentStatus": "Payment Status",
     "total": "Total",
     "continueShopping": "Continue Shopping",
+    "paymentDetailsAfterSignIn": "Sign in to see payment details on your order page.",
     "paymentPendingManual": "The Kiara Kraft team will confirm your payment after checking the transfer.",
     "paymentVerificationFailed": "We couldn’t verify the payment.",
     "paymentNotFound": "We couldn’t find a payment confirmation.",

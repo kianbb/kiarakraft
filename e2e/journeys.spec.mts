@@ -865,9 +865,69 @@ for (const locale of locales) {
           locale === 'fa'
             ? `${count.toLocaleString('fa')} عدد موجود`
             : `${count} items in stock`;
-        await openPage(buyer, locale, productPath);
-        await expect(buyer.getByText(stock(3), { exact: true })).toBeVisible();
+        const card = '0000000000000018';
+        const iban = 'IR220000000000000000000001';
+        await expect(buyer.getByText(card, { exact: true })).toBeVisible();
+        await expect(buyer.getByText(iban, { exact: true })).toBeVisible();
+        await buyer
+          .getByRole('region', { name: t.orders.orderItems })
+          .locator(`a[href="/${locale}${productPath}"]`)
+          .click();
+        await expect(buyer).toHaveURL(`/${locale}${productPath}`);
+        const placed = await buyer.context().newPage();
+        await openPage(placed, locale, productPath);
+        await expect(placed.getByText(stock(3), { exact: true })).toBeVisible();
+
+        // Headless Chromium can keep both tabs visible. Drive the visibility
+        // events explicitly, leaving the order check and refresh on the server.
+        await openPage(placed, locale, `/order/placed?orderId=${orderId}`);
+        const copy = placed.getByText(t.order.copyCard, { exact: true });
+        await expect(copy).toBeVisible();
+        const cardNumber = placed.getByText(card, { exact: true });
+        await expect(cardNumber).toBeVisible();
+        const panelHeight = () =>
+          placed
+            .locator('#transfer-heading')
+            .evaluate(
+              el => el.closest('section')!.getBoundingClientRect().height
+            );
+        const height = await panelHeight();
+        await placed.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', {
+            configurable: true,
+            value: 'hidden',
+          });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await expect(copy).toBeHidden();
+        await expect(cardNumber).toBeHidden();
+        expect(await panelHeight()).toBe(height);
+
         await confirmChange(admin.confirm);
+        await buyer.bringToFront();
+        await buyer.goBack();
+        const expectConfirmed = async (page: typeof buyer) => {
+          await expect(page).toHaveURL(`/${locale}/account/orders/${orderId}`);
+          await expect(
+            page
+              .getByRole('region', { name: t.orders.timeline })
+              .getByText(t.orders.paymentConfirmed, { exact: true })
+          ).toBeVisible();
+          await expect(page.locator('#transfer-heading')).toHaveCount(0);
+          for (const text of [card, iban, t.order.copyCard, t.order.copyIban])
+            await expect(page.getByText(text, { exact: true })).toHaveCount(0);
+        };
+        await expectConfirmed(buyer);
+        await placed.bringToFront();
+        // Check before the server can answer, in the same event turn.
+        const visibility = await cardNumber.evaluate(el => {
+          Reflect.deleteProperty(document, 'visibilityState');
+          document.dispatchEvent(new Event('visibilitychange'));
+          return getComputedStyle(el).visibility;
+        });
+        expect(visibility).toBe('hidden');
+        await expectConfirmed(placed);
+        await placed.close();
         await openPage(buyer, locale, productPath);
         await expect(buyer.getByText(stock(2), { exact: true })).toBeVisible();
         await openPage(buyer, locale, `/account/orders/${orderId}`);

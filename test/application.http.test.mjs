@@ -521,6 +521,16 @@ async function run() {
     const orderPath = `/api/orders/${orderFixture.id}`;
     assert.equal((await seller(orderPath)).status, 404);
     assert.equal((await anonymous(orderPath)).status, 401);
+    const transferPath = orderPath + '?view=transfer';
+    assert.equal((await seller(transferPath)).status, 404);
+    assert.equal((await anonymous(transferPath)).status, 401);
+    async function checkTransfer(pending) {
+      const response = await buyer(transferPath);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('cache-control'), /private, no-store/);
+      assert.deepEqual(response.json(), { pending });
+    }
+    await checkTransfer(false);
     const receipt = await buyer(orderPath);
     assert.equal(receipt.status, 200);
     assert.match(receipt.headers.get('cache-control'), /private, no-store/);
@@ -738,6 +748,7 @@ async function run() {
       assert.equal(order.address, null);
       await checkSellerDelivery(false);
       await paymentStatus('PENDING');
+      await checkTransfer(status === 'PENDING');
       for (const locale of ['fa', 'en']) {
         for (const path of [
           `/${locale}/account/orders/${orderFixture.id}`,
@@ -763,6 +774,7 @@ async function run() {
         }
       }
       await paymentStatus('PAID');
+      await checkTransfer(false);
     }
     // The same owned fixture now represents a delivered order with no
     // recorded delivery event. The receipt should show localized support.

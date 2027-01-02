@@ -1,7 +1,6 @@
 import { sendEmail } from '@/lib/email';
 import OrderReceiptEmail from '@/lib/email-templates/OrderReceiptEmail';
 import { pendingTransfer } from '@/lib/payments/methods';
-import { transferAccount } from '@/lib/payments/transfer';
 import { prisma } from '@/lib/prisma';
 import { isValidFormEmail } from '@/lib/valid-email';
 import { JobProviderFailure, type JobResult, type Payload } from './registry';
@@ -24,15 +23,6 @@ export async function sendTransferReceipt(
       totalToman: true,
       user: { select: { email: true } },
       payment: { select: { gateway: true, status: true, amountToman: true } },
-      shipping: { select: { method: true, priceToman: true } },
-      items: {
-        select: {
-          snapshotTitle: true,
-          snapshotTitleEn: true,
-          quantity: true,
-          unitPriceToman: true,
-        },
-      },
     },
   });
   if (!order) return { note: 'source removed' };
@@ -40,6 +30,20 @@ export async function sendTransferReceipt(
   if (!isValidFormEmail(order.user.email))
     return { note: 'channel unavailable' };
   signal.throwIfAborted();
+  const base = process.env.PUBLIC_APP_BASE;
+  if (!base || !URL.canParse(base))
+    throw new JobProviderFailure('notification');
+  const origin = new URL(base);
+  if (
+    !['https:', 'http:'].includes(origin.protocol) ||
+    origin.username ||
+    origin.password
+  )
+    throw new JobProviderFailure('notification');
+  const orderUrl = new URL(
+    `/${locale}/account/orders/${encodeURIComponent(order.id)}`,
+    origin
+  );
   const result = await sendEmail({
     to: order.user.email,
     subject:
@@ -47,8 +51,9 @@ export async function sendTransferReceipt(
     idempotencyKey: `notification/${jobId}`,
     react: (
       <OrderReceiptEmail
-        order={order}
-        account={transferAccount()}
+        orderId={order.id}
+        totalToman={order.totalToman}
+        orderUrl={orderUrl.href}
         locale={locale}
       />
     ),

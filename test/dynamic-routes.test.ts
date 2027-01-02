@@ -1,3 +1,4 @@
+import * as methods from '../lib/payments/methods';
 import * as listingTitle from '../lib/listing-title';
 import { isPublicProduct } from '../lib/public-product';
 import * as jsonInput from '../lib/json-input';
@@ -317,6 +318,7 @@ async function run() {
   const orderRoute = loadRoute<{ GET: Handler }>(
     'app/api/orders/[id]/route.ts',
     {
+      '@/lib/payments/methods': methods,
       'next/server': { NextResponse },
       '@/lib/auth': { auth },
       '@/lib/public-product': { publicProductSelect, isPublicProduct },
