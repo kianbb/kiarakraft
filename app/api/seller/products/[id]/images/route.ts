@@ -16,6 +16,8 @@ import {
   checkUploadAccount,
   ProductImageInputError,
   readImageMultipart,
+  readAdjustment,
+  readProductImage,
   readUploadId,
   savedUpload,
 } from '@/lib/product-image-input';
@@ -82,9 +84,13 @@ const limitedUpload = withRateLimit(
           { status: 400 }
         );
       }
+      const adjustment = readAdjustment(formData, files);
       if (uploadId) {
         const saved = await savedUpload(prisma, productId, uploadId);
-        if (saved) return NextResponse.json({ success: true, images: [saved] });
+        if (saved) {
+          if (adjustment) await readProductImage(files[0], adjustment);
+          return NextResponse.json({ success: true, images: [saved] });
+        }
       }
       const results = await publishProductImages(
         files,
@@ -122,7 +128,7 @@ const limitedUpload = withRateLimit(
             }
             return created;
           }),
-        uploadId
+        { uploadId, adjustment }
       );
 
       return NextResponse.json({ success: true, images: results });

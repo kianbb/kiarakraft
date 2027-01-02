@@ -15,11 +15,23 @@ import {
   isListingText,
   PRODUCT_INPUT_LIMITS as limits,
 } from '@/lib/product-fields';
-import { photoUploadId, preparePhoto } from '@/lib/product-photo';
+import {
+  photoUploadId,
+  inspectPhoto,
+  type InspectedPhoto,
+} from '@/lib/product-photo';
+import type { PhotoAdjustment } from '@/lib/photo-adjustment';
+import { PhotoEditor, PhotoPreview } from './photo-editor';
 
 export type Photo = { id: string; url: string; alt: string | null };
-type ChoiceFile = { file: File; uploadId: string };
-type Failure = ChoiceFile & { message: string };
+type ChoiceFile = {
+  name: string;
+  file: File;
+  uploadId: string;
+  inspected?: InspectedPhoto;
+  adjustment?: PhotoAdjustment;
+  message?: string;
+};
 type Choice = {
   photo: Photo;
   action: 'removePhoto' | 'describePhoto';
@@ -28,20 +40,20 @@ type Choice = {
 
 export function usePhotos(images: Photo[]) {
   const [items, setItems] = useState(images);
-  const [failures, setFailures] = useState<Failure[]>([]);
+  const [waiting, setWaiting] = useState<ChoiceFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [dialog, setDialog] = useState<Choice | null>(null);
   const pending =
     busy ||
-    failures.length > 0 ||
+    waiting.length > 0 ||
     (dialog?.action === 'describePhoto' &&
       dialog.alt !== (dialog.photo.alt ?? ''));
   return {
     items,
     setItems,
-    failures,
-    setFailures,
+    waiting,
+    setWaiting,
     busy,
     setBusy,
     accessDenied,
@@ -56,9 +68,9 @@ const max = limits.images;
 const button = 'max-w-full min-w-0';
 const warning = 'text-destructive font-semibold';
 
-function unresolved(failures: Failure[], gallery: Photo[]) {
+function unresolved(waiting: ChoiceFile[], gallery: Photo[]) {
   const saved = new Set(gallery.map(photo => photoUploadId(photo.url)));
-  return failures.filter(failure => !saved.has(failure.uploadId));
+  return waiting.filter(choice => !saved.has(choice.uploadId));
 }
 
 export function ProductPhotos({
@@ -81,8 +93,8 @@ export function ProductPhotos({
   const {
     items,
     setItems,
-    failures,
-    setFailures,
+    waiting,
+    setWaiting,
     busy,
     setBusy,
     dialog,
@@ -102,7 +114,19 @@ export function ProductPhotos({
   const path = id
     ? '/api/seller/products/' + encodeURIComponent(id) + '/images'
     : '';
-  const space = max - items.length;
+  const space = Math.max(0, max - items.length - waiting.length);
+  const [review, setReview] = useState(false);
+  const [editing, setEditing] = useState<ChoiceFile | null>(null);
+
+  function focusChoice(uploadId: string) {
+    requestAnimationFrame(() => {
+      const target =
+        document.getElementById('adjust-' + uploadId) ??
+        document.getElementById('photo-' + uploadId) ??
+        document.getElementById('photo-title');
+      target?.focus();
+    });
+  }
   const photoName = (index: number) => t('photoNumber', { number: index + 1 });
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
@@ -186,38 +210,55 @@ export function ProductPhotos({
     }
   }
 
-  function upload(files: ChoiceFile[], retry?: Failure) {
+  function upload(files: ChoiceFile[], retry = false) {
     if (!files.length) return;
-    if (files.length > space) {
+    if (!retry && files.length > space) {
       setProblem(t('photoSpace', { count: space }));
       return;
     }
     void run(async signal => {
-      let remaining = failures.filter(failure => failure !== retry);
+      let remaining = waiting.filter(
+        choice => !retry || choice.uploadId !== files[0].uploadId
+      );
+      let stopped = false;
       let current = items;
       let added = 0;
-      for (const [index, choice] of files.entries()) {
-        const { file, uploadId } = choice;
+      for (const [index, entry] of files.entries()) {
+        const { file, uploadId } = entry;
         signal.throwIfAborted();
-        if (current.length >= max) {
-          remaining.push({ ...choice, message: t('photoSpace', { count: 0 }) });
-          continue;
-        }
         setStatus(
           t('uploadProgress', { current: index + 1, total: files.length })
         );
-        let reduced: File;
+        let inspected: InspectedPhoto;
         try {
-          reduced = await preparePhoto(file);
+          inspected = entry.inspected ?? (await inspectPhoto(file));
         } catch {
-          remaining.push({ ...choice, message: t('unreadablePhoto') });
+          remaining.push({ ...entry, message: t('unreadablePhoto') });
           continue;
         }
         signal.throwIfAborted();
+        const choice = { ...entry, file: inspected.reduced, inspected };
+        if (!retry && (review || inspected.small || inspected.dark)) {
+          remaining.push(choice);
+          continue;
+        }
+        // After an inconclusive gallery read, keep even unsent choices
+        // available for adjustment without issuing further requests.
+        if (stopped || current.length >= max) {
+          remaining.push({
+            ...choice,
+            message: stopped
+              ? t('photoSaveFailed')
+              : t('photoSpace', { count: 0 }),
+          });
+          continue;
+        }
         const body = new FormData();
-        body.append(id ? 'files' : 'file', reduced);
+        body.append(id ? 'files' : 'file', inspected.reduced);
         body.append('expectedUserId', userId);
-        if (id) body.append('uploadId', uploadId);
+        body.append('uploadId', uploadId);
+        if (choice.adjustment)
+          body.append('adjustment', JSON.stringify(choice.adjustment));
         const result = await write(
           path || '/api/upload/image',
           { method: 'POST', body },
@@ -226,13 +267,15 @@ export function ProductPhotos({
         );
         signal.throwIfAborted();
         if (result.kind === 'unknown') {
-          for (const pending of files.slice(index))
-            remaining.push({ ...pending, message: t('photoSaveFailed') });
-          break;
+          remaining.push({ ...choice, message: t('photoSaveFailed') });
+          stopped = true;
+          continue;
         }
         if (result.kind === 'refused') {
           if ([401, 403, 404].includes(result.status)) {
             if (result.status !== 404) photos.setAccessDenied(true);
+            if (retry)
+              remaining.push({ ...choice, message: t('uploadFailed') });
             setBlocked(t('uploadAccessDenied'));
             break;
           }
@@ -260,12 +303,20 @@ export function ProductPhotos({
         setItems(current);
       }
       signal.throwIfAborted();
-      setFailures(remaining);
+      setWaiting(remaining);
       setStatus(added ? t('photosAdded', { count: added }) : '');
-      if (retry && added)
-        requestAnimationFrame(() =>
-          document.getElementById('photo-title')?.focus()
+      if (retry) {
+        const key = files[0].uploadId;
+        const saved = current.find(
+          photo => photo.id === key || photoUploadId(photo.url) === key
         );
+        focusChoice(saved?.id ?? key);
+      } else {
+        const first = remaining.find(choice =>
+          files.some(file => file.uploadId === choice.uploadId)
+        );
+        if (first?.inspected) focusChoice(first.uploadId);
+      }
     });
   }
 
@@ -319,7 +370,7 @@ export function ProductPhotos({
         }
         if (result.kind === 'read') {
           gallery = result.gallery;
-          setFailures(unresolved(failures, gallery));
+          setWaiting(unresolved(waiting, gallery));
           setItems(gallery);
           const saved = mutation
             ? gallery.find(photo => photo.id === mutation.id)
@@ -399,6 +450,16 @@ export function ProductPhotos({
         {t('photoHelp', { count: max })}
       </p>
       {id && <p className="rounded-panel bg-muted p-3">{t('photoReview')}</p>}
+      <label className="flex min-h-control items-center gap-2 wrap-anywhere">
+        <input
+          type="checkbox"
+          className="size-5 shrink-0 accent-primary"
+          checked={review}
+          disabled={disabled || space <= 0}
+          onChange={event => setReview(event.target.checked)}
+        />
+        {t('reviewBeforeUpload')}
+      </label>
       <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
@@ -425,6 +486,7 @@ export function ProductPhotos({
           onChange={event =>
             upload(
               Array.from(event.target.files ?? [], file => ({
+                name: file.name,
                 file,
                 uploadId: crypto.randomUUID(),
               }))
@@ -454,25 +516,67 @@ export function ProductPhotos({
           {problem}
         </p>
       )}
-      {failures.map(failure => (
+      {waiting.map(choice => (
         <div
-          key={failure.uploadId}
-          className="space-y-2 rounded-control bg-warning-surface p-3 text-warning"
+          key={choice.uploadId}
+          role="group"
+          aria-labelledby={'file-' + choice.uploadId}
+          className={`space-y-2 rounded-control p-3 wrap-anywhere ${
+            choice.message || choice.inspected?.small || choice.inspected?.dark
+              ? 'bg-warning-surface text-warning'
+              : 'bg-muted'
+          }`}
         >
-          <p role="alert">
-            <bdi className="font-semibold">{failure.file.name}</bdi>{' '}
-            {failure.message}
-          </p>
+          <div className="flex flex-wrap items-start gap-3">
+            {choice.inspected && (
+              <div className="w-20 max-w-full">
+                <PhotoPreview
+                  photo={choice.inspected}
+                  adjustment={choice.adjustment}
+                />
+              </div>
+            )}
+            <div
+              className="min-w-0 grow basis-48"
+              id={'review-' + choice.uploadId}
+              role={choice.message ? 'alert' : 'status'}
+            >
+              <bdi id={'file-' + choice.uploadId} className="font-semibold">
+                {choice.name}
+              </bdi>
+              {choice.inspected?.small && <p>{t('smallPhoto')}</p>}
+              {choice.inspected?.dark && <p>{t('darkPhoto')}</p>}
+              {choice.message && <p>{choice.message}</p>}
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2">
+            {!blocked && choice.inspected && (
+              <Button
+                type="button"
+                className={button}
+                variant="outline"
+                id={'adjust-' + choice.uploadId}
+                aria-describedby={'review-' + choice.uploadId}
+                aria-haspopup="dialog"
+                disabled={disabled || items.length >= max}
+                onClick={() => setEditing(choice)}
+              >
+                {t('adjustPhoto')}
+              </Button>
+            )}
             {!blocked && (
               <Button
                 type="button"
                 className={button}
                 variant="outline"
-                disabled={disabled || space <= 0}
-                onClick={() => upload([failure], failure)}
+                disabled={disabled || items.length >= max}
+                onClick={() => upload([choice], true)}
               >
-                {cart('retry')}
+                {choice.message
+                  ? cart('retry')
+                  : choice.inspected?.small || choice.inspected?.dark
+                    ? t('useAnyway')
+                    : t('usePhoto')}
               </Button>
             )}
             <Button
@@ -482,7 +586,10 @@ export function ProductPhotos({
               disabled={saving || busy}
               onClick={() => {
                 clearError();
-                setFailures(failures.filter(entry => entry !== failure));
+                setWaiting(waiting.filter(entry => entry !== choice));
+                requestAnimationFrame(() =>
+                  document.getElementById('photo-title')?.focus()
+                );
               }}
             >
               {t('skipPhoto')}
@@ -490,6 +597,19 @@ export function ProductPhotos({
           </div>
         </div>
       ))}
+      {editing?.inspected && (
+        <PhotoEditor
+          name={editing.name}
+          photo={editing.inspected}
+          adjustment={editing.adjustment}
+          onClose={() => setEditing(null)}
+          restoreFocus={() => focusChoice(editing.uploadId)}
+          onUse={adjustment => {
+            setEditing(null);
+            upload([{ ...editing, adjustment }], true);
+          }}
+        />
+      )}
       {items.length > 0 && (
         <ol role="list" className="divide-y border-y">
           {items.map((item, index) => (

@@ -8,6 +8,8 @@ import {
   checkUploadAccount,
   ProductImageInputError,
   readImageMultipart,
+  readAdjustment,
+  readUploadId,
 } from '@/lib/product-image-input';
 import { publishProductImages } from '@/lib/product-image-publish';
 
@@ -53,16 +55,23 @@ async function uploadHandler(request: NextRequest): Promise<NextResponse> {
         { status: 400 }
       );
     }
-    return await publishProductImages(files, session.user.id, ([image]) =>
-      NextResponse.json({
-        success: true,
-        url: image.secure_url,
-        publicId: image.public_id,
-        width: image.width,
-        height: image.height,
-        format: image.format,
-        size: image.bytes,
-      })
+    return await publishProductImages(
+      files,
+      session.user.id,
+      ([image]) =>
+        NextResponse.json({
+          success: true,
+          url: image.secure_url,
+          publicId: image.public_id,
+          width: image.width,
+          height: image.height,
+          format: image.format,
+          size: image.bytes,
+        }),
+      {
+        adjustment: readAdjustment(formData, files),
+        draftId: readUploadId(formData, 'file'),
+      }
     );
   } catch (error) {
     if (error instanceof ProductImageInputError) {
