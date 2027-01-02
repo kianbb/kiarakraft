@@ -1,3 +1,5 @@
+import { escapeHtml } from '../lib/input-sanitization';
+import { z } from 'zod';
 import * as telemetryPolicy from '../lib/telemetry-policy';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -155,6 +157,16 @@ function email(env: Env) {
   };
 }
 
+// Use the real text escaping inside the isolated loader, which also
+// prevents the notification rate-limit timer from keeping the suite alive.
+const { sanitizeNotificationData, sanitizeText } = load<
+  typeof import('../lib/security')
+>(
+  'lib/security.ts',
+  {},
+  { './input-sanitization': { escapeHtml }, 'sanitize-html': {}, zod: { z } }
+);
+
 function notifications(env: Env) {
   const calls = { vapid: 0, push: 0, email: 0, reads: 0, subscription: 0 };
   const content = { email: '', push: '', idempotencyKey: '' };
@@ -224,9 +236,9 @@ function notifications(env: Env) {
       },
     },
     '@/lib/security': {
-      sanitizeText: (value: string) => value,
+      sanitizeText,
       sanitizeCustomerName: (value: string) => value,
-      sanitizeNotificationData: (value: object) => value,
+      sanitizeNotificationData,
       filterSensitiveData: (value: object) => value,
       checkNotificationRateLimit: () => ({ allowed: true }),
     },
@@ -748,6 +760,24 @@ async function run() {
       /being prepared|being processed|when your order ships|typically arrive|در حال پردازش|مطلع خواهید شد|روز کاری/i
     );
   }
+  const approval = await normalPush.module.sendNotification(
+    {
+      ...notice,
+      type: 'review_approved',
+      data: {
+        locale: 'en',
+        reviewTitle: `It's wonderful / <b>blue</b> & "green"`,
+      },
+    },
+    ['email']
+  );
+  assert.ok(approval[0].success);
+  assert.ok(
+    normalPush.content.email.includes(
+      'It&#x27;s wonderful &#x2F; &lt;b&gt;blue&lt;&#x2F;b&gt; &amp; &quot;green&quot;'
+    )
+  );
+  assert.doesNotMatch(normalPush.content.email, /<b>blue|&amp;lt;/);
   const normalPage = await rendering({ ...accidentalKeys });
   assert.equal(normalPage.elementTypes.has('TelemetrySpeed'), true);
   assert.equal(normalPage.elementTypes.has('TelemetryAnalytics'), true);

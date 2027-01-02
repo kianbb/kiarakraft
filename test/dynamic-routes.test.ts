@@ -223,6 +223,24 @@ async function run() {
     returnEligibility.returnIneligibility(recorded, Date.parse(deliveryTime)),
     null
   );
+  const reviewEnd = Date.parse(deliveryTime) + 90 * 86_400_000;
+  assert.equal(
+    returnEligibility.reviewWindow(recorded, reviewEnd - 1).state,
+    'open'
+  );
+  assert.deepEqual(returnEligibility.reviewWindow(recorded, reviewEnd), {
+    state: 'expired',
+    end: new Date(reviewEnd),
+  });
+  const legacyEnd = delivered.updatedAt.getTime() + 91 * 86_400_000;
+  assert.equal(
+    returnEligibility.reviewWindow(delivered, legacyEnd - 1).state,
+    'open'
+  );
+  assert.equal(
+    returnEligibility.reviewWindow(delivered, legacyEnd).state,
+    'expired'
+  );
   const legacySeller = {
     ...recorded,
     shipping: {

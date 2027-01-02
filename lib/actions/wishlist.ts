@@ -96,17 +96,16 @@ export async function toggleWishlistAction(
  * Get user's wishlist items
  */
 export async function getUserWishlist(locale = 'fa') {
-  const session = await auth();
-  if (!session?.user?.id) {
-    redirect('/auth/login');
+  const userId = (await auth())?.user?.id;
+  const language = locale === 'en' ? 'en' : 'fa';
+  if (!userId) {
+    const callback = new URLSearchParams({
+      callbackUrl: `/${language}/account/wishlist`,
+    });
+    redirect(`/${language}/auth/login?${callback}`);
   }
-
-  try {
-    return await readWishlist(prisma, session.user.id, locale);
-  } catch (error) {
-    console.error('Error fetching wishlist:', error);
-    return [];
-  }
+  const items = await readWishlist(prisma, userId, language).catch(() => null);
+  return { userId, items };
 }
 
 /**

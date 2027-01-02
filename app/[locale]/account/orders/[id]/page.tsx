@@ -1,5 +1,4 @@
-import { notFound, redirect } from 'next/navigation';
-import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -28,75 +27,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { SameUser } from '@/components/SameUser';
 import { Button } from '@/components/ui/button';
-import { chooseLocale } from '@/i18n/request';
-import { auth } from '@/lib/auth';
-import { prisma } from '@/lib/db';
 import { displayCountry } from '@/lib/country';
 import { displayDigits, latinDigits } from '@/lib/digits';
-import {
-  buyerOrderListingSelect,
-  buyerShippingSelect,
-  buyerShippingTimeline,
-  toBuyerOrderListing,
-  toBuyerShipping,
-} from '@/lib/order-read';
+import { buyerShippingTimeline } from '@/lib/order-read';
+import { buyerOrder, type OrderPageProps } from '@/lib/buyer-order';
 import { contentLang } from '@/lib/persian-text';
-import { returnIneligibility } from '@/lib/return-eligibility';
 import { formatPrice } from '@/lib/utils';
-
-async function readOrder(id: string, userId: string, locale: string) {
-  const order = await prisma.$transaction(
-    tx =>
-      tx.order.findFirst({
-        where: { id, userId },
-        select: {
-          id: true,
-          status: true,
-          createdAt: true,
-          updatedAt: true,
-          totalToman: true,
-          items: {
-            select: {
-              id: true,
-              productId: true,
-              unitPriceToman: true,
-              quantity: true,
-              snapshotTitle: true,
-              snapshotTitleEn: true,
-              snapshotImageUrl: true,
-              product: { select: buyerOrderListingSelect },
-              returnRequest: { select: { status: true } },
-            },
-          },
-          payment: { select: { status: true, updatedAt: true } },
-          shipping: { select: buyerShippingSelect },
-          address: {
-            select: {
-              fullName: true,
-              phone: true,
-              line1: true,
-              line2: true,
-              city: true,
-              province: true,
-              postal: true,
-              country: true,
-            },
-          },
-        },
-      }),
-    { isolationLevel: 'RepeatableRead' }
-  );
-  if (!order) return null;
-  return {
-    ...order,
-    items: order.items.map(item => ({
-      ...item,
-      product: toBuyerOrderListing(item, locale),
-    })),
-    shipping: toBuyerShipping(order.shipping),
-    returnIneligibility: returnIneligibility(order),
-  };
-}
 
 const shippingEvents = [
   { status: 'PROCESSING', label: 'preparingShipment', icon: Box },
@@ -105,9 +41,7 @@ const shippingEvents = [
   { status: 'RETURNED', label: 'returned', icon: RotateCcw },
 ] as const;
 
-function orderTimeline(
-  order: NonNullable<Awaited<ReturnType<typeof readOrder>>>
-) {
+function orderTimeline(order: Awaited<ReturnType<typeof buyerOrder>>['order']) {
   const timeline = [
     { date: order.createdAt, label: 'orderPlaced', icon: Package },
   ];
@@ -144,25 +78,9 @@ function LocalizedText({ value, locale }: { value: string; locale: string }) {
   return <bdi lang={contentLang(text, locale)}>{text}</bdi>;
 }
 
-export default async function OrderDetailPage({
-  params,
-}: {
-  params: Promise<{ locale: string; id: string }>;
-}) {
-  const { locale: requestedLocale, id } = await params;
-  const locale = chooseLocale(requestedLocale);
-  setRequestLocale(locale);
-  const userId = (await auth())?.user?.id;
-  const ordersPath = `/${locale}/account/orders`;
-  const receiptPath = `${ordersPath}/${encodeURIComponent(id)}`;
-  if (!userId)
-    redirect(
-      `/${locale}/auth/login?callbackUrl=${encodeURIComponent(receiptPath)}`
-    );
-
-  const order = await readOrder(id, userId, locale);
-  if (!order) notFound();
-
+export default async function OrderDetailPage({ params }: OrderPageProps) {
+  const { order, locale, userId, ordersPath, receiptPath } =
+    await buyerOrder(params);
   const [t, checkout, returns] = await Promise.all([
     getTranslations({ locale, namespace: 'orders' }),
     getTranslations({ locale, namespace: 'checkout' }),
@@ -177,9 +95,7 @@ export default async function OrderDetailPage({
   // Orders from before shipping was recorded can have no separate charge.
   const shippingPrice = shipping?.priceToman ?? 0;
   const reconciled = subtotal + shippingPrice === order.totalToman;
-  const canRequestReturn =
-    order.returnIneligibility === null &&
-    order.items.some(item => !item.returnRequest);
+  const canRequestReturn = order.returnable.length > 0;
   const trackingNo =
     shipping?.trackingNo ||
     shipping?.history?.events.find(
@@ -233,7 +149,7 @@ export default async function OrderDetailPage({
               </h2>
               <ul role="list" className="divide-y border-y">
                 {order.items.map(item => {
-                  const title = displayDigits(item.product.title, locale);
+                  const title = item.title;
                   const titleLang = contentLang(title, locale);
                   const returnStatus = item.returnRequest?.status;
                   const returnKey =
@@ -468,7 +384,7 @@ export default async function OrderDetailPage({
 
             {(canRequestReturn ||
               order.returnIneligibility === 'delivery_unconfirmed' ||
-              order.status === 'DELIVERED') && (
+              order.canReview) && (
               <div className="space-y-3">
                 {canRequestReturn && (
                   <Button
@@ -498,7 +414,7 @@ export default async function OrderDetailPage({
                     </Link>
                   </div>
                 )}
-                {order.status === 'DELIVERED' && (
+                {order.canReview && (
                   <Button asChild className="w-full text-center">
                     <Link href={`${receiptPath}/review`}>
                       {t('leaveReview')}

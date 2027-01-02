@@ -3,48 +3,59 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { recordEvent } from '@/lib/events';
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { withCSRF } from '@/lib/csrf';
-import {
-  RETURN_WINDOW_DAYS,
-  returnIneligibility,
-} from '@/lib/return-eligibility';
+import { returnIneligibility } from '@/lib/return-eligibility';
+
+const returnFields = {
+  id: true,
+  orderId: true,
+  orderItemId: true,
+  userId: true,
+  reason: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.ReturnRequestSelect;
+
+function failure(code: string, status: number) {
+  return NextResponse.json({ error: code, code }, { status });
+}
 
 const createReturnSchema = z.object({
   orderId: z.string().min(1).max(50),
   orderItemId: z.string().min(1).max(50),
-  reason: z
-    .string()
-    .min(10)
-    .max(1000)
-    .transform(val => {
-      // HTML entity encode to prevent any XSS - this is safer than trying to strip patterns
-      const htmlEntities: Record<string, string> = {
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;',
-        '/': '&#x2F;',
-        '`': '&#x60;',
-        '=': '&#x3D;',
-      };
-
-      return val.replace(/[&<>"'`=\/]/g, char => htmlEntities[char]);
-    }),
+  reason: z.string().trim().min(10).max(1000),
 });
 
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!session?.user?.id) {
+      return failure('unauthorized', 401);
     }
 
     const { searchParams } = new URL(request.url);
-    const status = searchParams.get('status');
     const orderId = searchParams.get('orderId');
+    const orderItemId = searchParams.get('orderItemId');
+    if (orderItemId && orderId) {
+      // An acknowledgement may be lost. Only the buyer can read back this request.
+      const returns = await prisma.returnRequest.findMany({
+        where: {
+          orderItemId,
+          orderId,
+          userId: session.user.id,
+          order: { userId: session.user.id },
+        },
+        select: { orderItemId: true, status: true, reason: true },
+      });
+      return NextResponse.json(
+        { returns },
+        { headers: { 'Cache-Control': 'private, no-store' } }
+      );
+    }
+    const status = searchParams.get('status');
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
     const limit = Math.min(
       Math.max(1, parseInt(searchParams.get('limit') || '10')),
@@ -75,7 +86,8 @@ export async function GET(request: NextRequest) {
     const [returns, total] = await Promise.all([
       prisma.returnRequest.findMany({
         where,
-        include: {
+        select: {
+          ...returnFields,
           order: {
             select: {
               id: true,
@@ -84,13 +96,28 @@ export async function GET(request: NextRequest) {
             },
           },
           orderItem: {
-            include: {
+            select: {
+              id: true,
+              productId: true,
+              orderId: true,
+              quantity: true,
+              unitPriceToman: true,
+              snapshotTitle: true,
+              snapshotTitleEn: true,
+              snapshotImageUrl: true,
               product: {
                 select: {
                   id: true,
                   title: true,
                   images: {
                     take: 1,
+                    select: {
+                      id: true,
+                      productId: true,
+                      url: true,
+                      alt: true,
+                      sortOrder: true,
+                    },
                     orderBy: { sortOrder: 'asc' },
                   },
                 },
@@ -126,119 +153,66 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching returns:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch returns' },
-      { status: 500 }
-    );
+    return failure('read_failed', 500);
   }
 }
 
 export const POST = withCSRF(async function (request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!session?.user?.id) {
+      return failure('unauthorized', 401);
     }
 
     const json = await readJsonObject(request);
-    if (!json.ok) return json.response;
-    const body = json.data;
-    const validatedData = createReturnSchema.parse(body);
-
-    // Verify the order and item belong to the user
+    if (!json.ok) return failure('INVALID_JSON', 400);
+    const { orderId, orderItemId, reason } = createReturnSchema.parse(
+      json.data
+    );
+    const userId = session.user.id;
     const order = await prisma.order.findFirst({
-      where: {
-        id: validatedData.orderId,
-        userId: session.user.id,
-      },
-      include: {
-        items: true,
-        payment: true,
+      where: { id: orderId, userId },
+      select: {
+        createdAt: true,
+        status: true,
+        items: { where: { id: orderItemId }, select: { productId: true } },
+        payment: { select: { status: true } },
         shipping: { select: { history: true } },
       },
     });
+    if (!order) return failure('not_found', 404);
+    const block = returnIneligibility(order);
+    if (block) return failure(block, 400);
+    const item = order.items[0];
+    if (!item) return failure('not_found', 404);
 
-    if (!order) {
-      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
-    }
-
-    const ineligibility = returnIneligibility(order);
-    if (ineligibility) {
-      const messages = {
-        unpaid: 'Order must be paid to request return',
-        undelivered: 'Order must be delivered to request return',
-        delivery_unconfirmed: 'Contact support to confirm the delivery date',
-        expired: `Return window of ${RETURN_WINDOW_DAYS} days has expired`,
-      };
-      return NextResponse.json(
-        {
-          error: messages[ineligibility],
-          ...(ineligibility === 'delivery_unconfirmed' && {
-            code: ineligibility,
-          }),
-        },
-        { status: 400 }
-      );
-    }
-
-    // Verify the item belongs to this order
-    const orderItem = order.items.find(
-      item => item.id === validatedData.orderItemId
-    );
-
-    if (!orderItem) {
-      return NextResponse.json(
-        { error: 'Order item not found' },
-        { status: 404 }
-      );
-    }
-
-    // Check if return already exists for this item
-    const existingReturn = await prisma.returnRequest.findUnique({
-      where: { orderItemId: validatedData.orderItemId },
-    });
-
-    if (existingReturn) {
-      return NextResponse.json(
-        { error: 'Return request already exists for this item' },
-        { status: 400 }
-      );
-    }
-
-    // Create the return request
-    const returnRequest = await prisma.$transaction(async tx => {
-      const created = await tx.returnRequest.create({
-        data: {
-          orderId: order.id,
-          orderItemId: orderItem.id,
-          userId: session.user.id,
-          reason: validatedData.reason,
-          status: 'REQUESTED',
-        },
+    // Let the unique constraint decide the race. Only the winning insert
+    // records an event, in the same transaction.
+    const result = await prisma.$transaction(async tx => {
+      const [created] = await tx.returnRequest.createManyAndReturn({
+        data: [{ orderId, orderItemId, userId, reason, status: 'REQUESTED' }],
+        select: returnFields,
+        skipDuplicates: true,
       });
+      if (!created) return null;
       await recordEvent(tx, {
         type: 'RETURN_REQUESTED',
         actorRole: 'BUYER',
-        actorId: session.user.id,
-        orderId: order.id,
-        productId: orderItem.productId,
+        actorId: userId,
+        orderId,
+        productId: item.productId,
       });
       return created;
     });
-
-    return NextResponse.json(returnRequest, { status: 201 });
+    if (!result) return failure('already_requested', 409);
+    return NextResponse.json(result, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: 'Invalid data', details: error.issues },
+        { error: 'invalid', code: 'invalid', details: error.issues },
         { status: 400 }
       );
     }
-
-    console.error('Error creating return request:', error);
-    return NextResponse.json(
-      { error: 'Failed to create return request' },
-      { status: 500 }
-    );
+    return failure('write_failed', 500);
   }
 });

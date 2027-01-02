@@ -1,3 +1,4 @@
+import { escapeHtml } from './input-sanitization';
 import sanitizeHtmlLib from 'sanitize-html';
 import { z } from 'zod';
 
@@ -163,7 +164,8 @@ export function sanitizeNotificationData(data: unknown): SafeNotificationData {
   }
 
   if (typeof input.reviewTitle === 'string') {
-    sanitized.reviewTitle = sanitizeText(input.reviewTitle);
+    // Plain review text is displayed literally, including words such as "wonderful".
+    sanitized.reviewTitle = escapeHtml(input.reviewTitle);
   }
 
   if (typeof input.customerName === 'string') {

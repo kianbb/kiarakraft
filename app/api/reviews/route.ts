@@ -5,126 +5,74 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withCSRF } from '@/lib/csrf';
 
-// XSS sanitization helper - HTML entity encoding
-const sanitizeText = (text: string): string => {
-  // HTML entity encode to prevent any XSS - this is safer than trying to strip patterns
-  const htmlEntities: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-    '/': '&#x2F;',
-    '`': '&#x60;',
-    '=': '&#x3D;',
-  };
+import { reviewWindow } from '@/lib/return-eligibility';
 
-  return text.replace(/[&<>"'`=\/]/g, char => htmlEntities[char]);
-};
+const reviewFields = {
+  id: true,
+  productId: true,
+  userId: true,
+  rating: true,
+  title: true,
+  body: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+function failure(code: string, status: number) {
+  return NextResponse.json({ error: code, code }, { status });
+}
 
 const createReviewSchema = z.object({
-  productId: z.string().max(50),
-  orderId: z.string().max(50),
-  rating: z.number().min(1).max(5),
-  title: z.string().max(100).transform(sanitizeText).optional(),
-  body: z.string().max(1000).transform(sanitizeText).optional(),
+  productId: z.string().min(1).max(50),
+  orderId: z.string().min(1).max(50),
+  rating: z.number().int().min(1).max(5),
+  title: z.string().trim().max(100).optional(),
+  body: z.string().trim().max(1000).optional(),
 });
 
 export const POST = withCSRF(async function (request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
+    const userId = (await auth())?.user?.id;
+    if (!userId) return failure('unauthorized', 401);
     const json = await readJsonObject(request);
-    if (!json.ok) return json.response;
-    const body = json.data;
-    const validation = createReviewSchema.safeParse(body);
+    if (!json.ok) return failure('INVALID_JSON', 400);
+    const validation = createReviewSchema.safeParse(json.data);
+    if (!validation.success) return failure('invalid', 400);
 
-    if (!validation.success) {
-      return NextResponse.json({ error: 'Invalid data' }, { status: 400 });
-    }
-
-    const {
-      productId,
-      orderId,
-      rating,
-      title,
-      body: reviewBody,
-    } = validation.data;
-
-    // Verify the user owns this order
+    const { productId, orderId, rating, title, body } = validation.data;
     const order = await prisma.order.findFirst({
-      where: {
-        id: orderId,
-        userId: session.user.id,
-        status: 'DELIVERED', // Only delivered orders can be reviewed
-      },
-      include: {
-        items: {
-          where: { productId },
-        },
+      where: { id: orderId, userId, items: { some: { productId } } },
+      select: {
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        shipping: { select: { history: true } },
       },
     });
+    if (!order) return failure('not_found', 404);
+    const { state } = reviewWindow(order);
+    if (state === 'undelivered') return failure('not_found', 404);
+    if (state === 'expired') return failure(state, 400);
 
-    if (!order || order.items.length === 0) {
-      return NextResponse.json(
-        { error: 'Not found' }, // Generic message to prevent enumeration
-        { status: 404 }
-      );
-    }
-
-    // Check review time window (90 days after delivery)
-    const deliveryDate = order.updatedAt; // Assuming updatedAt is when status changed to DELIVERED
-    const daysSinceDelivery = Math.floor(
-      (Date.now() - deliveryDate.getTime()) / (1000 * 60 * 60 * 24)
-    );
-    const REVIEW_WINDOW_DAYS = 90;
-
-    if (daysSinceDelivery > REVIEW_WINDOW_DAYS) {
-      return NextResponse.json(
-        { error: `Review window of ${REVIEW_WINDOW_DAYS} days has expired` },
-        { status: 400 }
-      );
-    }
-
-    // Check if review already exists
-    const existingReview = await prisma.review.findUnique({
-      where: {
-        productId_userId: {
+    const [review] = await prisma.review.createManyAndReturn({
+      data: [
+        {
           productId,
-          userId: session.user.id,
+          userId,
+          rating,
+          title: title || null,
+          body: body || null,
+          status: 'PENDING',
         },
-      },
+      ],
+      select: reviewFields,
+      skipDuplicates: true,
     });
-
-    if (existingReview) {
-      return NextResponse.json(
-        { error: 'Review already exists for this product' },
-        { status: 409 }
-      );
-    }
-
-    // Create the review
-    const review = await prisma.review.create({
-      data: {
-        productId,
-        userId: session.user.id,
-        rating,
-        title: title || null,
-        body: reviewBody || null,
-        status: 'PENDING', // Reviews start as pending
-      },
-    });
-
+    if (!review) return failure('already_reviewed', 409);
     return NextResponse.json(review, { status: 201 });
-  } catch (error) {
-    console.error('Error creating review:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+  } catch {
+    return failure('write_failed', 500);
   }
 });
 
@@ -133,7 +81,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.id || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return failure('unauthorized', 401);
     }
 
     const { searchParams } = new URL(request.url);
@@ -144,7 +92,8 @@ export async function GET(request: NextRequest) {
 
     const reviews = await prisma.review.findMany({
       where: { status },
-      include: {
+      select: {
+        ...reviewFields,
         user: {
           select: { name: true, email: true },
         },
@@ -175,9 +124,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching reviews:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    return failure('read_failed', 500);
   }
 }
