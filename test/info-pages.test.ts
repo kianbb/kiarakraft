@@ -118,8 +118,8 @@ for (const locale of ['fa', 'en'] as const) {
         .replace(/<nav\b[\s\S]*?<\/nav>/, '')
         .replace(/<[^>]+>/g, '\n')
         .replaceAll('&#x27;', "'")
-        .replaceAll('&amp;', '&')
-        .replaceAll('&quot;', '"');
+        .replaceAll('&quot;', '"')
+        .replaceAll('&amp;', '&');
       const other = {
         terms: [
           'legal@kiarakraft.com',

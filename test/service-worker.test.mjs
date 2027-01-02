@@ -228,7 +228,7 @@ test('the cached shell localizes and retries the failed navigation without displ
     const html = await response.text();
     assert.equal(html, shell);
     assert.doesNotMatch(html, /private|<link|\bsrc=/i);
-    const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const script = html.match(/<script>([\s\S]*?)<\/script\b[^>]*>/i)[1];
     let retry;
     let destination;
     const button = {
