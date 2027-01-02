@@ -85,3 +85,8 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Before launch: check the hosted data for accounts whose addresses differ only in letter case. They share one sign-in limit, and a successful sign-in to one clears the count of the other.
 - After a lost answer, a reload or language change forgets that a password reset or a registration may have worked, and shows the ordinary message.
 - A buyer cannot turn their account into a shop; they need a second account with another email. Owner to decide whether that should change.
+
+## Cart and checkout (from Codex review of PR #397)
+
+- When an unpaid order is canceled because a product is no longer available, its lines go back to the cart and replace a quantity the buyer chose since. Keep the larger quantity.
+- The first payment check reads products without a lock. If a product becomes available again in that moment, the order is still canceled and the cart restored.

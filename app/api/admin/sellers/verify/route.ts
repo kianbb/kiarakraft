@@ -59,6 +59,11 @@ export const POST = withRateLimit(
 
       const updatedProfile = await prisma.$transaction(
         async tx => {
+          // Checkout, payment and assessment lock a product before its shop.
+          // Use the same order, and hold all listings until publication is
+          // recorded so that no writer misses or repeats the event.
+          if (action === 'verify')
+            await tx.$queryRaw`SELECT id FROM "Product" WHERE "sellerId" = ${sellerId} ORDER BY id FOR UPDATE`;
           const profile = await tx.sellerProfile.update({
             where: {
               id: sellerId,
@@ -77,14 +82,11 @@ export const POST = withRateLimit(
             data: updateData,
           });
           if (action === 'verify') {
-            // No listing was public before this guarded false-to-true change.
-            // Serialize assessments of already active rows with the activation
-            // below so neither transaction misses the publication event.
-            await tx.$queryRaw`SELECT id FROM "Product" WHERE "sellerId" = ${sellerId} AND active ORDER BY id FOR UPDATE`;
             await tx.product.updateMany({
               where: { sellerId, active: false },
               data: { active: true },
             });
+            // None was public before this guarded false-to-true change.
             const published = await tx.product.findMany({
               where: { sellerId, ...publicProductWhere },
               select: { id: true },

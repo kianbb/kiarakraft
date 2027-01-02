@@ -1149,6 +1149,12 @@ async function checkWithdrawal({ f, client, send }) {
   assert.equal(exported.reviews.reviews[0].id, f.review);
   assert.equal(exported.returns.requests[0].orderItem.snapshotTitle, title);
   assert.equal(exported.wishlist.items[0].unavailable, true);
+  const own = (
+    await send('sellerA', 'GET', '/api/account/data/export', 200)
+  ).json();
+  const listing = own.sellerData.profile.products.find(p => p.id === f.product);
+  assert.equal(listing.title, current);
+  assert.equal(listing.slug, slug);
   const checkout = await send('buyerA', 'POST', '/api/orders', 409, {
     addressId: f.address,
     shippingMethod: 'STANDARD',

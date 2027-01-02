@@ -46,6 +46,7 @@ async function run() {
         role: 'SELLER',
         sellerProfile: {
           create: {
+            verified: true,
             shopName: 'Synthetic fulfillment shop',
             displayName: 'Synthetic fulfillment seller',
             handle: `fulfillment-${suffix}`,
