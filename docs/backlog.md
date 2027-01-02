@@ -2,12 +2,6 @@
 
 Findings that did not block a merge under the review stopping rule (see `docs/redesign-plan.md`, section 4), and visual issues seen in audit screenshots. Each line names its source. Claude schedules these as ordinary tasks.
 
-## Design phase (Phase 2)
-
-- Home: the featured category image is broken and shows its alt text. Source: audit screenshots, PR #348.
-- Desktop navigation: no gap between the logo and "Home". Source: audit screenshots, PR #348.
-- Persian pages show the footer address ("Tehran, Iran") in English. Source: audit screenshots, PR #348.
-
 ## Moderation
 
 - Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).
@@ -69,14 +63,6 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - The delivery page lists 30,000, 50,000 and 20,000 toman, free delivery over 500,000, worldwide rates and SMS updates. Checkout charges 50,000 or 120,000, pickup is free, and no SMS is sent. Delivery times differ too: 3 to 5 and 1 to 2 business days on the page, 5 to 7 and 2 to 3 at checkout.
 - The terms name online payment gateways. None is connected.
 - Four labels in the Persian privacy page are in English. Source: information pages task.
-
-## Dialogs
-
-- On phones the shared dialog runs edge to edge with square corners. The photo editor has a margin and rounded corners. Change the shared style once. Source: walk-through of the small-faults batch.
-
-## Footer
-
-- At 360 px in English the email address breaks inside ".com". Source: walk-through of the information pages.
 
 ## Seller forms
 

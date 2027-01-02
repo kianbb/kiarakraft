@@ -273,18 +273,14 @@ export function AddressSelector({
         }}
       >
         <DialogContent
-          showCloseButton={false}
-          className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto rounded-panel p-4 wrap-anywhere sm:rounded-panel"
           onCloseAutoFocus={event => {
             event.preventDefault();
             if (trigger.current) trigger.current.focus();
             else focusSelection();
           }}
         >
-          <DialogTitle className="text-intro">{t('deleteAddress')}</DialogTitle>
-          <DialogDescription className="text-reading">
-            {t('confirmDeleteAddress')}
-          </DialogDescription>
+          <DialogTitle>{t('deleteAddress')}</DialogTitle>
+          <DialogDescription>{t('confirmDeleteAddress')}</DialogDescription>
           {target && <AddressDetails address={target} />}
           {deleteError && <Notice>{deleteError}</Notice>}
           <div className="flex flex-wrap justify-end gap-2">

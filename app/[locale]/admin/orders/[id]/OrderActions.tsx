@@ -430,8 +430,6 @@ export function OrderActions({
         }}
       >
         <DialogContent
-          showCloseButton={false}
-          className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto rounded-panel p-4 wrap-anywhere sm:rounded-panel"
           onCloseAutoFocus={event => {
             event.preventDefault();
             (feedback.current ?? trigger.current)?.focus();
@@ -439,10 +437,8 @@ export function OrderActions({
         >
           {target && (
             <>
-              <DialogTitle className="text-intro leading-normal font-bold">
-                {t(target)}
-              </DialogTitle>
-              <DialogDescription className="text-reading text-foreground">
+              <DialogTitle>{t(target)}</DialogTitle>
+              <DialogDescription>
                 {t('question', {
                   amount: formatPrice(order.totalToman, locale),
                   id: displayOrderNumber(order.id, locale),

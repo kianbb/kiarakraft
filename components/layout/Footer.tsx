@@ -81,7 +81,9 @@ export default function Footer() {
               <li className="flex items-start gap-2">
                 <Mail className="mt-1 size-4 shrink-0" aria-hidden="true" />
                 <bdi className="[overflow-wrap:anywhere]">
-                  info@kiarakraft.com
+                  info@
+                  <wbr />
+                  kiarakraft.com
                 </bdi>
               </li>
               <li className="flex items-start gap-2">

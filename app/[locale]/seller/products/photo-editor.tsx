@@ -209,14 +209,11 @@ export function PhotoEditor({
       }}
     >
       <DialogContent
-        showCloseButton={false}
-        className="max-h-[94dvh] w-[calc(100%-1rem)] max-w-xl grid-cols-1 gap-3 overflow-y-auto rounded-panel p-3 wrap-anywhere sm:rounded-panel"
+        className="max-h-[94dvh] w-[calc(100%-1rem)] max-w-xl gap-3 p-3"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <div>
-          <DialogTitle className="text-intro leading-normal font-bold">
-            {t('adjustPhoto')}
-          </DialogTitle>
+          <DialogTitle>{t('adjustPhoto')}</DialogTitle>
           <DialogDescription className="text-caption text-muted-foreground">
             <bdi>{name}</bdi>
           </DialogDescription>
