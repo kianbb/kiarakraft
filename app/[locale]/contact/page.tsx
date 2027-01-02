@@ -1,45 +1,26 @@
-import { Metadata } from 'next';
-import { getTranslations, setRequestLocale } from 'next-intl/server';
 import ContactForm from '@/components/contact/ContactForm';
+import {
+  InfoPage,
+  infoLink,
+  pageMetadata,
+  pageText,
+  type PageProps,
+} from '@/components/InfoPage';
 
-interface ContactPageProps {
-  params: Promise<{ locale: string }>;
-}
+export const generateMetadata = pageMetadata('contact');
 
-export async function generateMetadata({
-  params,
-}: ContactPageProps): Promise<Metadata> {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  const t = await getTranslations({ locale, namespace: 'contact' });
-
-  return {
-    title: `${t('title')} – Kiara Kraft`,
-    description: t('description'),
-  };
-}
-
-export default async function ContactPage({ params }: ContactPageProps) {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  const t = await getTranslations({ locale, namespace: 'contact' });
-
+export default async function ContactPage(props: PageProps) {
+  const { t } = await pageText(props, 'contact');
   const mail = process.env.CONTACT_RECIPIENT || 'info@kiarakraft.com';
-
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-2">{t('title')}</h1>
-      <p className="text-muted-foreground mb-6">{t('subtitle')}</p>
-      <div className="rounded-lg border p-6 bg-card">
-        <ContactForm locale={locale} />
-        <div className="mt-6 text-sm text-muted-foreground">
-          {t('emailDirectly')}{' '}
-          <a className="text-primary underline" href={`mailto:${mail}`}>
-            {mail}
-          </a>
-          .
-        </div>
-      </div>
-    </div>
+    <InfoPage title={t('title')} intro={t('subtitle')}>
+      <ContactForm />
+      <p className="border-t pt-5 text-muted-foreground">
+        {t('emailDirectly')}{' '}
+        <a className={infoLink} href={`mailto:${mail}`}>
+          <bdi>{mail}</bdi>
+        </a>
+      </p>
+    </InfoPage>
   );
 }

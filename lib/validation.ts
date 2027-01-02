@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const emailSchema = z.string().trim().max(254).email();
+
 export const orderIdSchema = z
   .string()
   .regex(/^[a-zA-Z0-9]+$/, 'Invalid orderId format');

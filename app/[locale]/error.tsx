@@ -2,33 +2,34 @@
 
 import { useEffect } from 'react';
 import * as Sentry from '@sentry/nextjs';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { AlertTriangle } from 'lucide-react';
 
 export default function Error({
   error,
-  reset,
+  retry,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: unknown;
+  retry: () => void;
 }) {
-  const t = useTranslations('common');
-
+  const locale = useLocale();
+  const t = useTranslations('info');
+  const shop = useTranslations('shop');
   useEffect(() => {
     console.error('Localized route error boundary caught a render error');
     if (Sentry.isEnabled()) Sentry.captureException(error);
   }, [error]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="text-center max-w-md">
-        <AlertTriangle className="w-16 h-16 text-destructive mx-auto mb-4" />
-        <h1 className="text-2xl font-bold mb-4">{t('error')}</h1>
-        <p className="text-muted-foreground mb-6">
-          {error.message || 'Something went wrong'}
-        </p>
-        <Button onClick={reset}>Try again</Button>
+    <div className="mx-auto max-w-3xl space-y-4 px-gutter py-12 text-center wrap-anywhere lg:py-16">
+      <h1 className="text-display font-extrabold">{t('failed')}</h1>
+      <p className="text-intro text-muted-foreground">{t('failedHint')}</p>
+      <div className="flex flex-wrap justify-center gap-3">
+        <Button onClick={retry}>{t('retry')}</Button>
+        <Button asChild variant="outline">
+          <Link href={`/${locale}`}>{shop('notFound.home')}</Link>
+        </Button>
       </div>
     </div>
   );

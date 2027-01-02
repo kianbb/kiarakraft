@@ -1143,38 +1143,83 @@
   "about": {
     "title": "About Kiara Kraft",
     "description": "Learn about Kiara Kraft and our mission to support Iranian artisans.",
-    "subtitle": "We are a marketplace dedicated to celebrating and supporting Iranian artisans and their craft.",
-    "content": "Kiara Kraft connects buyers with authentic, handmade Iranian goods, ensuring fair opportunities for artisans while providing buyers with quality and meaningful products.",
-    "lastUpdated": "Last updated"
+    "subtitle": "Kiara Kraft brings together Iranian makers and the people who buy their work.",
+    "explore": {
+      "title": "Meet the maker",
+      "text": "From a ceramic bowl to a woven rug, each product page names the maker. Visit their shop to see more of their work.",
+      "link": "Explore handmade goods"
+    },
+    "sell": {
+      "title": "Share your craft",
+      "text": "Open a shop and use your own photos and words to show how you make each piece and what goes into it.",
+      "link": "Learn how to open a shop"
+    }
   },
   "contact": {
     "title": "Contact Us",
     "description": "Get in touch with Kiara Kraft. We would love to hear from you.",
-    "subtitle": "We'd love to hear from you. Send us a message and we'll get back as soon as we can.",
+    "subtitle": "Send us a question or suggestion. If you’re writing about an order, include the order number.",
     "name": "Name",
     "email": "Email",
     "message": "Message",
     "send": "Send",
     "sending": "Sending…",
-    "successMessage": "Message sent! We'll be in touch.",
-    "errorMessage": "Failed to send message",
-    "emailDirectly": "Or email us directly at"
+    "successMessage": "Your message was sent.",
+    "errorMessage": "We couldn’t send your message. Please try again later.",
+    "emailDirectly": "Or email us directly at",
+    "invalidName": "Enter your name on one line using up to 100 characters.",
+    "invalidMessage": "Enter a message between 10 and 2,000 characters.",
+    "noAnswer": "We didn’t hear back from the server. Your message may have arrived. Check your connection."
   },
   "help": {
     "title": "Help",
     "description": "Help center: FAQs and support options for Kiara Kraft.",
-    "subtitle": "Find answers to common questions and ways to contact support.",
-    "lastUpdated": "Last updated",
+    "subtitle": "Find out how to place and track an order, open a shop or prepare product photos.",
+    "buyers": "For buyers",
+    "makers": "For makers",
     "faq": {
       "howToOrder": {
         "question": "How do I place an order?",
-        "answer": "Browse products, add to cart, and follow checkout steps."
+        "answer": "Sign in and add the product to your <cart>cart</cart>. At checkout, choose your address and delivery method. Check the items and total before placing the order."
       },
-      "paymentMethods": {
-        "question": "What payment methods are supported?",
-        "answer": "See options on the checkout page; offline transfer may be available."
+      "transfer": {
+        "question": "When is my bank transfer confirmed?",
+        "answer": "If you choose bank transfer at <checkout>checkout</checkout>, keep your order number. Payment stays pending until the Kiara Kraft team checks and confirms the transfer. Include your order number when you <contact>contact support</contact>."
+      },
+      "tracking": {
+        "question": "Where is my order?",
+        "answer": "Open the order in <orders>My orders</orders> to see its status and any tracking number that’s been added. See <delivery>shipping information</delivery> for delivery details."
+      },
+      "returns": {
+        "question": "How do I request a return?",
+        "answer": "Read the <returns>return policy</returns> and open your <orders>order</orders>. If Request Return is available, choose it, select the item and explain why you want to return it. If the item hasn’t arrived, <contact>contact support</contact>."
+      },
+      "saving": {
+        "question": "How do I save a product for later?",
+        "answer": "Sign in and select the heart on a product to save it to your <saved>wishlist</saved>. Select the heart again to remove it."
+      },
+      "password": {
+        "question": "What if I forgot my password?",
+        "answer": "Enter your account email on the <password>password recovery page</password>. Follow the link in the email to choose a new password."
+      },
+      "language": {
+        "question": "How do I change the language?",
+        "answer": "Choose Persian or English from the language selector at the top of the page. On a phone, open the menu first."
+      },
+      "openShop": {
+        "question": "How do I open a shop?",
+        "answer": "Start on <sell>Sell on Kiara Kraft</sell>. Register as a seller and name your shop. Sign in and follow the verification instructions on your dashboard."
+      },
+      "visibility": {
+        "question": "When will buyers see my product?",
+        "answer": "Your listing must be active and approved. Check the review status in <products>your products</products>."
+      },
+      "photos": {
+        "question": "How do I adjust a product photo?",
+        "answer": "Open a listing in <products>your products</products>. Check “Adjust photos before uploading” before choosing the file, then select “Adjust photo”. Rotate the photo, adjust brightness or crop it to a square. Compare it with the original and choose “Use this photo”."
       }
-    }
+    },
+    "support": "Still have a question? <contact>Send us a message.</contact>"
   },
   "terms": {
     "title": "Terms of Service",
@@ -1412,5 +1457,18 @@
     "productExample": "Clay bowl",
     "noDrafts": "No drafts yet",
     "noDraftsDescription": "When you save an unfinished listing, it will appear here."
+  },
+  "info": {
+    "contents": "On this page",
+    "platform": "Platform",
+    "user": "User",
+    "seller": "Seller",
+    "buyer": "Buyer",
+    "content": "Content",
+    "missing": "Page not found",
+    "missingHint": "Check the address or browse the collection.",
+    "failed": "We couldn’t load this page",
+    "failedHint": "Try again. If the problem continues, start from the home page.",
+    "retry": "Try again"
   }
 }

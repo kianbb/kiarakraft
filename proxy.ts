@@ -38,13 +38,22 @@ export default async function proxy(req: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
 
-  if (isLocalePrefixed && isProtectedPath) {
-    // Check authentication for protected paths
+  // Serve the same public, self-contained shell for direct visits and offline
+  // navigations. The visible URL determines the language and retry destination.
+  if (/^\/(?:fa\/|en\/)?offline\/?$/.test(pathname)) {
+    return NextResponse.rewrite(new URL('/offline.html', req.url));
+  }
+
+  // The global 404 has no route params. Derive its language from the URL only.
+  const headers = new Headers(req.headers);
+  headers.set('x-kk-locale', pathSegments[0] === 'en' ? 'en' : 'fa');
+
+  if (isProtectedPath) {
+    const locale = pathSegments[0].toLowerCase();
     const session = await auth();
 
     if (!session?.user) {
       // Redirect to login with callback
-      const locale = pathSegments[0];
       const loginUrl = new URL(`/${locale}/auth/login`, req.url);
       // Relative path: req.url's host can differ from the browser's
       // (for example localhost versus 127.0.0.1), which made the login
@@ -64,11 +73,11 @@ export default async function proxy(req: NextRequest) {
       // Browser navigation to the seller's daily pages has a way home.
       // Keep the JSON denial for other clients and protected routes.
       if (
-        /^\/(fa|en)\/seller(?:\/(products|orders))?\/?$/.test(pathname) &&
+        /^\/(fa|en)\/seller(?:\/(products|orders))?\/?$/i.test(pathname) &&
         (req.headers.get('accept')?.includes('text/html') ||
           req.headers.get('rsc') === '1')
       ) {
-        return NextResponse.redirect(new URL(`/${pathSegments[0]}`, req.url));
+        return NextResponse.redirect(new URL(`/${locale}`, req.url));
       }
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
@@ -83,10 +92,14 @@ export default async function proxy(req: NextRequest) {
     return intlMiddleware(req);
   }
 
-  return NextResponse.next();
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {
-  // exclude static assets and ALL APIs from locale handling
-  matcher: ['/((?!_next|.*\\..*|api).*)'],
+  // Include dotted localized and protected paths, even before locale selection.
+  matcher: [
+    '/((?!_next|.*\\..*|api).*)',
+    '/:locale([eE][nN]|[fF][aA])/:path*',
+    '/:section([sS][eE][lL][lL][eE][rR]|[aA][dD][mM][iI][nN])/:path*',
+  ],
 };

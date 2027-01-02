@@ -64,9 +64,19 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Reuse one verified session for rate limiting and authorization so the two checks cannot disagree.
 - A blocked request can be told to wait for the next window if another request renews the counter at that moment. Return the deadline from the same statement.
 
+## Legal pages (owner decides the wording)
+
+- The delivery page lists 30,000, 50,000 and 20,000 toman, free delivery over 500,000, worldwide rates and SMS updates. Checkout charges 50,000 or 120,000, pickup is free, and no SMS is sent. Delivery times differ too: 3 to 5 and 1 to 2 business days on the page, 5 to 7 and 2 to 3 at checkout.
+- The terms name online payment gateways. None is connected.
+- Four labels in the Persian privacy page are in English. Source: information pages task.
+
 ## Dialogs
 
 - On phones the shared dialog runs edge to edge with square corners. The photo editor has a margin and rounded corners. Change the shared style once. Source: walk-through of the small-faults batch.
+
+## Footer
+
+- At 360 px in English the email address breaks inside ".com". Source: walk-through of the information pages.
 
 ## Seller forms
 
