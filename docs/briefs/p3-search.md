@@ -6,18 +6,18 @@ Make browse search find what a Persian buyer types. No AI, no embeddings, no new
 
 Measured on the sample catalog, which has a green glazed pottery bowl ("کاسهٔ سفالی لعاب سبز"), enamel work and a category "Ceramics" shown as «سرامیک»:
 
-| Query | Result |
-| --- | --- |
-| کاسه | the bowl |
-| کاسهٔ, کاسه‌ها, کاسه ها | nothing |
-| كاسه, ميناكاري (Arabic ي and ك) | nothing |
-| تِرمه (vowel mark) | nothing |
-| مینا کاری, مینا‌کاری (space, half-space) | nothing |
-| کاسه سبز, سبز کاسه | nothing: the words are not next to each other in the title |
-| سرامیک | nothing: the Persian category name is not searched |
-| چوب گردو, ۲۰ سانتی‌متر | nothing: product facts are not searched |
-| bowl on the Persian site | nothing: only the page's language is searched |
-| کاسح (one wrong letter) | nothing |
+| Query                                    | Result                                                     |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| کاسه                                     | the bowl                                                   |
+| کاسهٔ, کاسه‌ها, کاسه ها                   | nothing                                                    |
+| كاسه, ميناكاري (Arabic ي and ك)          | nothing                                                    |
+| تِرمه (vowel mark)                        | nothing                                                    |
+| مینا کاری, مینا‌کاری (space, half-space) | nothing                                                    |
+| کاسه سبز, سبز کاسه                       | nothing: the words are not next to each other in the title |
+| سرامیک                                   | nothing: the Persian category name is not searched         |
+| چوب گردو, ۲۰ سانتی‌متر                   | nothing: product facts are not searched                    |
+| bowl on the Persian site                 | nothing: only the page's language is searched              |
+| کاسح (one wrong letter)                  | nothing                                                    |
 
 Reasons: `lib/search.ts` compares raw text, uses the English text configuration, and treats several words as one phrase. The same long condition is written twice, for the list and for the count. If the database fails, the browse page says "no products found".
 
