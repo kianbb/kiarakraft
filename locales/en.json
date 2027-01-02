@@ -13,7 +13,8 @@
     "logout": "Logout",
     "search": "Search products...",
     "profile": "Profile",
-    "sellOnKiaraKraft": "Become a seller"
+    "sellOnKiaraKraft": "Become a seller",
+    "operatorDashboard": "Operator dashboard"
   },
   "common": {
     "search": "Search...",
@@ -164,8 +165,8 @@
     "confirmDeleteAddress": "Are you sure you want to delete this address?",
     "default": "Default",
     "setAsDefault": "Set as default address",
-    "addressLine1": "Address Line 1",
-    "addressLine2": "Address Line 2 (Optional)",
+    "addressLine1": "Street address",
+    "addressLine2": "More details to find the address (optional)",
     "standardShipping": "Standard Shipping",
     "expressShipping": "Express Shipping",
     "pickup": "Store Pickup",
@@ -221,7 +222,9 @@
     "startShopping": "Start Shopping",
     "orderNumber": "Order number",
     "total": "Total",
-    "pending": "Pending",
+    "pending": "Awaiting payment confirmation",
+    "paymentPending": "Pending",
+    "notPaid": "Not paid",
     "paid": "Paid",
     "processing": "Processing",
     "shipped": "Shipped",
@@ -370,7 +373,8 @@
     "shippingFrom": "Delivery starts at {price, number} {currency}.",
     "returnTerms": "For paid orders, you can request a return within {days, number} days of recorded delivery.",
     "relatedProducts": "More like this",
-    "demoProductNotice": "This is a demo product. Please visit our explore page to see real products!"
+    "demoProductNotice": "This is a demo product. Please visit our explore page to see real products!",
+    "viewCart": "View cart"
   },
   "auth": {
     "login": "Sign in",
@@ -436,7 +440,8 @@
     "invalidTokenDescription": "This link is invalid or has expired. Request a new link.",
     "requestNewResetLink": "Request a new link",
     "validatingToken": "Checking your reset link…",
-    "checkFailed": "We couldn’t check the link. Check your connection and reopen the link in your email."
+    "checkFailed": "We couldn’t check the link. Check your connection and reopen the link in your email.",
+    "cartLogin": "Sign in or create an account to add products to your cart."
   },
   "productFacts": {
     "heading": "Product details",
@@ -489,7 +494,7 @@
     "profileUnknown": "We don’t know whether your changes were saved. Check your entries and save again.",
     "profileUpdated": "Shop details saved.",
     "updateProfile": "Update shop details",
-    "manualVerificationDescription": "Once you’ve filled in your shop details, contact your Kiara Kraft coordinator for approval.",
+    "manualVerificationDescription": "Kiara Kraft is reviewing your shop. You’ll see the result here on this page. You can add products in the meantime.",
     "addProduct": "Add Product",
     "editProduct": "Edit Product",
     "productTitle": "Product name",
@@ -759,7 +764,8 @@
     "pendingDescription": "We’re checking this product before publication. The status updates automatically.",
     "productMaybeCreated": "We couldn’t confirm that the product was created. Your entries are still here. Check your product list in another tab before trying again.",
     "deliveryMethod": "Delivery method",
-    "confirmPickup": "The buyer will collect this order. Is it ready? The buyer will see it as shipped."
+    "confirmPickup": "The buyer will collect this order. Is it ready? The buyer will see it as shipped.",
+    "refusedVerificationDescription": "Once you’ve filled in your shop details, contact your Kiara Kraft coordinator for approval."
   },
   "shop": {
     "verified": "Verified maker",
@@ -855,7 +861,7 @@
     "unchanged": "No change is visible yet. Check the order before trying again.",
     "saved": "Change saved.",
     "tabs": {
-      "PENDING": "Waiting for payment",
+      "PENDING": "Awaiting payment confirmation",
       "PAID": "To send",
       "SHIPPED": "On the way",
       "DELIVERED": "Delivered",

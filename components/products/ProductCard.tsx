@@ -8,6 +8,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
+import { useCartToast } from './useCartToast';
 import { makerName } from '@/lib/persian-text';
 import { Button } from '@/components/ui/button';
 import { ProductRating } from '@/components/products/ProductRating';
@@ -64,6 +65,7 @@ export const ProductCard = React.memo(function ProductCard({
   const tProduct = useTranslations('product');
   const { status } = useSession();
   const router = useRouter();
+  const showAdded = useCartToast();
   const { seller } = product;
   const maker = makerName(
     seller,
@@ -104,7 +106,7 @@ export const ProductCard = React.memo(function ProductCard({
         return;
       }
 
-      toast.success(tProduct('addedToCart'));
+      showAdded();
       window.dispatchEvent(new Event('cart:updated'));
     } catch {
       toast.error(tProduct('addToCartError'));

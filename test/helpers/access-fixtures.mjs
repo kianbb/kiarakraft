@@ -158,8 +158,8 @@ export async function accessFixtures(client, kind, run) {
       );
       // Exercise the public predicate even if a legacy listing is still active.
       await sql(
-        `INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman",stock,"eligibilityStatus",active,"updatedAt")
-        VALUES ($1,$2,$3,$1,$4,100000,5,'APPROVED',true,$5)`,
+        `INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman",stock,"eligibilityStatus",active,"updatedAt","categoryId")
+        VALUES ($1,$2,$3,$1,$4,100000,5,'APPROVED',true,$5,(SELECT id FROM "Category" WHERE slug='ceramics'))`,
         [products[i], shops[i], id('title' + i), id('description' + i), stamp]
       );
     }

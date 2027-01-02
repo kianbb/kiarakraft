@@ -319,10 +319,9 @@ function entryPoints(
       '@/lib/deployment-policy': policy,
       '@/lib/cache': loadRoute('lib/cache.ts', {
         'next/cache': {
-          revalidateTag(tag: string) {
-            calls.revalidated.push(tag);
+          revalidatePath(path: string, type?: string) {
+            calls.revalidated.push(type ? path + '/' + type : path);
           },
-          revalidatePath() {},
         },
       }),
       '@/lib/events': { recordEvent() {} },
@@ -360,7 +359,6 @@ function entryPoints(
             assert.equal(where.id, 'product-test');
             return {
               id: where.id,
-              slug: 'bowl',
               revision: 2,
               eligibilityStatus: 'APPROVED',
               seller: { userId: session.user.id },
@@ -556,10 +554,16 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.ok((await edited.json()).success);
   assert.equal(entry.calls.persist, 3);
   assert.deepEqual(entry.calls.revalidated, [
-    'products',
-    'product:product-test',
-    'products',
-    'product:product-test',
+    '/[locale]/(public)/product/[slug]/page',
+    '/fa',
+    '/fa/admin/moderation',
+    '/en',
+    '/en/admin/moderation',
+    '/[locale]/(public)/product/[slug]/page',
+    '/fa',
+    '/fa/admin/moderation',
+    '/en',
+    '/en/admin/moderation',
   ]);
   assert.equal(entry.calls.sent.length, 8);
   const sellerOwner = createHash('sha256')

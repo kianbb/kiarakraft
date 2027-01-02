@@ -1151,8 +1151,7 @@ async function main() {
         },
         '@/lib/rateLimit': { withRateLimit: (_: unknown, h: unknown) => h },
         '@/lib/cache': {
-          revalidateSeller: async () => {},
-          revalidateProductsForSeller: async () => {},
+          revalidateSellerPublication: async () => {},
         },
         '@/lib/shop-details': shopDetails,
         '@/lib/shop-picture': shopPicture,

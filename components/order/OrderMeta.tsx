@@ -32,6 +32,16 @@ export function OrderDate({
   );
 }
 
+export function paymentStatusKey(order: string, payment: string) {
+  if (
+    (order === 'CANCELED' || order === 'CANCELLED') &&
+    ['PENDING', 'INITIATED', 'FAILED'].includes(payment)
+  )
+    return 'notPaid';
+  if (payment === 'PENDING' && order !== 'PENDING') return 'paymentPending';
+  return payment.toLowerCase();
+}
+
 const orderStatuses = {
   PENDING: 'pending',
   PAID: 'paid',

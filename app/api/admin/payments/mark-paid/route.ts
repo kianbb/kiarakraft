@@ -1,3 +1,4 @@
+import { revalidateProductPublication } from '@/lib/cache';
 import { isConcurrentChange } from '@/lib/fulfillment';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -88,7 +89,10 @@ export const POST = withRateLimit(
           });
           const items = await tx.orderItem.findMany({
             where: { orderId },
-            select: { productId: true, quantity: true },
+            select: {
+              productId: true,
+              quantity: true,
+            },
             orderBy: { productId: 'asc' },
           });
           await decrementOrderedStock(tx, items);
@@ -103,6 +107,7 @@ export const POST = withRateLimit(
       );
       if (result === 'AMOUNT_MISMATCH')
         return NextResponse.json({ error: result }, { status: 400 });
+      await revalidateProductPublication();
       scheduleJobs();
       return NextResponse.json({ ok: true });
     } catch (error) {

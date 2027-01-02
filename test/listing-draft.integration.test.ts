@@ -151,7 +151,7 @@ async function run() {
           '@/lib/product-moderation': moderation,
           '@/lib/deployment-policy': { isStagingDeployment: () => false },
           '@/lib/events': events,
-          '@/lib/cache': { revalidateProduct: async () => {} },
+          '@/lib/cache': { revalidateProductPublication: async () => {} },
           '@sentry/nextjs': {
             setUser() {},
             captureException(error: unknown) {

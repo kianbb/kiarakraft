@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import Link from 'next/link';
@@ -213,75 +214,91 @@ async function localizeProduct(
   };
 }
 
+async function relatedProducts(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  categoryId: string,
+  locale: string
+) {
+  const read = (available: boolean, take: number) =>
+    tx.product.findMany({
+      where: {
+        ...publicProductWhere,
+        categoryId,
+        stock: available ? { gt: 0 } : { lte: 0 },
+        id: { not: productId },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take,
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        description: true,
+        priceToman: true,
+        stock: true,
+        seller: {
+          select: {
+            displayName: true,
+            shopName: true,
+            handle: true,
+            verified: true,
+          },
+        },
+        images: {
+          orderBy: publicProductSelect.images.orderBy,
+          take: 1,
+          select: { url: true, alt: true },
+        },
+        translations: {
+          where: { locale },
+          select: { title: true, description: true },
+        },
+      },
+    });
+  const available = await read(true, 4);
+  if (available.length === 4) return available;
+  return available.concat(await read(false, 4 - available.length));
+}
+
 export default async function Page({ params }: { params: Params }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
 
   // Prisma can fetch relations separately. Read approval and facts together
   // so a concurrent seller edit cannot expose an unreviewed revision.
-  const product = await db.$transaction(
-    tx =>
-      tx.product.findFirst({
+  const { product, related } = await db.$transaction(
+    async tx => {
+      const product = await tx.product.findFirst({
         where: { slug, ...publicProductWhere },
         select: {
           ...publicProductSelect,
           attributes: { select: { key: true, value: true } },
         },
-      }),
+      });
+      // A sale between the two stock groups must not duplicate a card.
+      const related = product?.categoryId
+        ? await relatedProducts(tx, product.id, product.categoryId, locale)
+        : [];
+      return { product, related };
+    },
     { isolationLevel: 'RepeatableRead' }
   );
   if (!product) notFound();
 
-  const [t, tCategories, tHome, tNav, tCommon, reviews, related] =
-    await Promise.all([
-      getTranslations({ locale, namespace: 'product' }),
-      getTranslations({ locale, namespace: 'categories' }),
-      getTranslations({ locale, namespace: 'home' }),
-      getTranslations({ locale, namespace: 'navigation' }),
-      getTranslations({ locale, namespace: 'common' }),
-      db.review.findMany({
-        where: { productId: product.id, status: 'APPROVED' },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 5,
-        select: { rating: true, title: true, body: true, createdAt: true },
-      }),
-      product.categoryId
-        ? db.product.findMany({
-            where: {
-              ...publicProductWhere,
-              categoryId: product.categoryId,
-              id: { not: product.id },
-            },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            take: 4,
-            select: {
-              id: true,
-              title: true,
-              slug: true,
-              description: true,
-              priceToman: true,
-              stock: true,
-              seller: {
-                select: {
-                  displayName: true,
-                  shopName: true,
-                  handle: true,
-                  verified: true,
-                },
-              },
-              images: {
-                orderBy: publicProductSelect.images.orderBy,
-                take: 1,
-                select: { url: true, alt: true },
-              },
-              translations: {
-                where: { locale },
-                select: { title: true, description: true },
-              },
-            },
-          })
-        : [],
-    ]);
+  const [t, tCategories, tHome, tNav, tCommon, reviews] = await Promise.all([
+    getTranslations({ locale, namespace: 'product' }),
+    getTranslations({ locale, namespace: 'categories' }),
+    getTranslations({ locale, namespace: 'home' }),
+    getTranslations({ locale, namespace: 'navigation' }),
+    getTranslations({ locale, namespace: 'common' }),
+    db.review.findMany({
+      where: { productId: product.id, status: 'APPROVED' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 5,
+      select: { rating: true, title: true, body: true, createdAt: true },
+    }),
+  ]);
 
   const [localized, ratings] = await Promise.all([
     localizeProduct(product, locale, tHome),
@@ -293,13 +310,17 @@ export default async function Page({ params }: { params: Params }) {
   const rating = ratings.get(product.id);
   const { title, description } = localized;
   const { category, seller } = product;
-  const maker = makerName(
+  const shop = makerName(
     seller,
     locale,
-    seller.displayName || seller.shopName
+    seller.shopName.trim() || seller.displayName.trim() || seller.handle || ''
   );
   const region =
     locale === 'en' && seller.region === 'تهران' ? 'Tehran' : seller.region;
+  // A maker may use one name for the shop and themselves. Show it once.
+  const [firstFact, secondFact] = [
+    ...new Set([seller.displayName.trim(), region]),
+  ].filter((fact): fact is string => !!fact && fact !== shop);
   const categoryName =
     category &&
     (tCategories.has(category.slug)
@@ -453,19 +474,33 @@ export default async function Page({ params }: { params: Params }) {
                 {seller.handle ? (
                   <Link
                     href={`/${locale}/shop/${seller.handle}`}
+                    lang={contentLang(shop, locale)}
                     className="inline-flex min-h-6 items-center rounded-sm font-bold underline underline-offset-4 hover:text-primary"
                     dir="auto"
                   >
-                    {maker}
+                    {shop}
                   </Link>
                 ) : (
-                  <p className="font-bold" dir="auto">
-                    {maker}
+                  <p
+                    className="font-bold"
+                    dir="auto"
+                    lang={contentLang(shop, locale)}
+                  >
+                    {shop}
                   </p>
                 )}
-                {region && (
+                {firstFact && (
                   <p className="text-caption text-muted-foreground">
-                    <bdi lang={contentLang(region, locale)}>{region}</bdi>
+                    <bdi lang={contentLang(firstFact, locale)}>{firstFact}</bdi>
+                    {secondFact && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <bdi lang={contentLang(secondFact, locale)}>
+                          {secondFact}
+                        </bdi>
+                      </>
+                    )}
                   </p>
                 )}
                 {seller.verified && (

@@ -169,10 +169,16 @@ async function run() {
         }),
       },
     });
+    let refreshed = 0;
     const dependencies = {
       '@/lib/operator': operator,
       '@/lib/operator-orders': operatorOrders,
       '@/lib/digits': digits,
+      '@/lib/cache': {
+        revalidateProductPublication() {
+          refreshed++;
+        },
+      },
       '@/lib/orderStock': orderStock,
       '@/lib/offline-payment-order': orderClaim,
       'next/server': { NextResponse },
@@ -984,6 +990,7 @@ async function run() {
       where: { id: product.id },
       data: { active: true },
     });
+    assert.equal(refreshed, 0);
     const captures = await Promise.all([
       confirm(transfer.id),
       confirm(transfer.id),
@@ -1004,6 +1011,7 @@ async function run() {
     );
     assert.equal(await paidJobs(transfer.id), 1);
     assert.equal((await stock()).stock, 3);
+    assert.equal(refreshed, 1);
 
     await prisma.product.update({
       where: { id: product.id },
@@ -1021,6 +1029,7 @@ async function run() {
       active: false,
       eligibilityStatus: 'REVIEW',
     });
+    assert.equal(refreshed, 2);
     assert.deepEqual((await getOrder(transfer.id)).payment, paid.payment);
     const current = await request(read.GET, transfer.id, 'GET', {});
     assert.equal(current.status, 200);

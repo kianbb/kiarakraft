@@ -34,7 +34,7 @@ export async function generateMetadata({
 
   return {
     title: isRTL
-      ? 'خانه | کیارا کرفت - بازار دستسازهای ایرانی'
+      ? 'خانه | کیارا کرفت - بازار دست‌سازهای ایرانی'
       : 'Home | Kiara Kraft - Iranian Handmade Marketplace',
     description: isRTL
       ? 'محصولات منحصر به فرد دست‌ساز ایرانی را کشف کنید. از صنایع دستی سنتی تا هنرهای مدرن. از هنرمندان محلی حمایت کنید.'
@@ -48,7 +48,7 @@ export async function generateMetadata({
     },
     openGraph: {
       title: isRTL
-        ? 'کیارا کرفت - بازار دستسازهای ایرانی'
+        ? 'کیارا کرفت - بازار دست‌سازهای ایرانی'
         : 'Kiara Kraft - Iranian Handmade Marketplace',
       description: isRTL
         ? 'محصولات منحصر به فرد دست‌ساز ایرانی را کشف کنید'
@@ -64,6 +64,7 @@ async function getFeaturedProducts(locale: string) {
   try {
     const results = await searchProducts({
       sortBy: 'newest',
+      inStockFirst: true,
       limit: 4, // Show 4 featured products
       locale,
     });

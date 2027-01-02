@@ -235,7 +235,8 @@ export async function updateOrderFulfillment(
       shipping = await createShipment(tx, order.id, options.method);
     }
     const updated = await transitionFulfillmentOrder(tx, order, status, actor);
-    if (status === 'CANCELED' && order.status === 'PAID') {
+    const restocked = status === 'CANCELED' && order.status === 'PAID';
+    if (restocked) {
       // The locked PAID -> CANCELED transition owns the stock reversal.
       // Visibility and review state must never prevent or change it.
       const items = await tx.orderItem.findMany({
@@ -247,6 +248,7 @@ export async function updateOrderFulfillment(
         await tx.product.update({
           where: { id: item.productId },
           data: { stock: { increment: item.quantity } },
+          select: { id: true },
         });
       }
     }
@@ -267,10 +269,14 @@ export async function updateOrderFulfillment(
     if (notify) {
       await enqueueFulfillmentNotification(tx, updated.id, status);
     }
-    return { order: updated, shipment, notify };
+    return { order: updated, shipment, notify, restocked };
   });
   if (result.notify) scheduleJobs();
-  return { order: result.order, shipment: result.shipment };
+  return {
+    order: result.order,
+    shipment: result.shipment,
+    restocked: result.restocked,
+  };
 }
 
 export async function transitionFulfillmentOrder(

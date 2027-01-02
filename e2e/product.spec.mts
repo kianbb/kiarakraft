@@ -10,6 +10,7 @@ import {
   seededBowl,
   signIn,
   test,
+  reloadPage,
 } from './support.mjs';
 
 async function expectProductToFit(page: Page, isMobile: boolean) {
@@ -84,8 +85,39 @@ for (const locale of locales) {
     await expect(page).toHaveURL(`/${locale}${path}`);
     await page.unroute('**/api/auth/session');
     await save.click();
+    await expect(page).toHaveURL(
+      url => url.pathname === `/${locale}/auth/login`
+    );
+    await expect(page.getByText(messages[locale].auth.cartLogin)).toHaveCount(
+      0
+    );
     await completeSignIn(page, locale, `/${locale}${path}`);
     await expect(save).toBeEnabled();
+  });
+
+  test(`${locale} adding to the cart explains sign-in and preserves the product through registration`, async ({
+    page,
+  }) => {
+    const auth = messages[locale].auth;
+    await openPage(page, locale, `/product/${seededBowl}`);
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: t.addToCart, exact: true }).click();
+    await expect(main.getByText(auth.cartLogin)).toBeVisible();
+    const callback =
+      '?callbackUrl=' + encodeURIComponent(`/${locale}/product/${seededBowl}`);
+    const register = main.getByRole('link', {
+      name: auth.register,
+      exact: true,
+    });
+    await expect(register).toHaveAttribute(
+      'href',
+      `/${locale}/auth/register` + callback
+    );
+    await register.click();
+    await expect(page).toHaveURL(`/${locale}/auth/register` + callback);
+    await expect(
+      main.getByRole('link', { name: auth.login, exact: true })
+    ).toHaveAttribute('href', `/${locale}/auth/login` + callback);
   });
 
   test(`${locale} a late wishlist session response cannot redirect the next page`, async ({
@@ -229,6 +261,22 @@ for (const locale of locales) {
   }) => {
     const page = await scenario.newPage();
     scenario.useSeededCart();
+    // A maker's change and deletion must reach the related cards at once.
+    // This also clears cards cached from listings removed by test cleanup.
+    const maker = await scenario.newPage();
+    await signIn(maker, locale, 'seller', `/${locale}/seller`);
+    const api = `/api/seller/products/${await scenario.addBowlListing(1)}`;
+    const headers = { origin: new URL(maker.url()).origin };
+    const changed = await maker.request.put(api, {
+      data: { stock: 2 },
+      headers,
+    });
+    expect(changed.ok()).toBe(true);
+    await openPage(page, locale, `/product/${seededBowl}`);
+    const related = page.getByRole('region', { name: t.relatedProducts });
+    await expect(related).toContainText(scenario.title);
+    const deleted = await maker.request.delete(api, { headers });
+    expect(deleted.ok()).toBe(true);
     await signIn(page, locale, 'buyer', `/${locale}/product/${seededBowl}`);
     const buy = page.getByRole('button', { name: t.addToCart, exact: true });
     await expect(buy).toBeEnabled();
@@ -238,9 +286,7 @@ for (const locale of locales) {
       page.getByRole('img', { name: t.photoUnavailable })
     ).toBeVisible();
     await expect(page.getByRole('region', { name: t.reviews })).toHaveCount(0);
-    await expect(
-      page.getByRole('region', { name: t.relatedProducts })
-    ).toHaveCount(0);
+    await expect(related).toHaveCount(0);
     await quantity.fill('۲');
     await expect(quantity).toHaveValue(number.format(2));
     await quantity.fill('۲۲');
@@ -250,7 +296,24 @@ for (const locale of locales) {
 
     await addToCart(page, locale);
     const toast = page.locator('[data-sonner-toast]');
-    await expect(toast.filter({ hasText: t.addedToCart })).toBeVisible();
+    const added = toast.filter({ hasText: t.addedToCart });
+    await expect(added).toBeVisible();
+    await expect(added.getByRole('link', { name: t.viewCart })).toHaveAttribute(
+      'href',
+      `/${locale}/cart`
+    );
+    const body = await page
+      .locator('body')
+      .evaluate(el => [
+        getComputedStyle(el).fontFamily,
+        getComputedStyle(el).fontSize,
+      ]);
+    await expect(added).toHaveCSS('font-family', body[0]);
+    await expect(added).toHaveCSS('font-size', body[1]);
+    const header = await page.locator('[data-site-navbar]').boundingBox();
+    expect((await added.boundingBox())!.y).toBeGreaterThan(
+      header!.y + header!.height
+    );
 
     const rawError = 'Raw API cart error';
     await page.route('**/api/cart', route =>
@@ -276,7 +339,7 @@ for (const locale of locales) {
     expect(saved.status()).toBe(200);
     expect((await saved.json()).quantity).toBe(3);
     await expect(cartQuantity).toHaveValue(number.format(3));
-    await page.reload();
+    await reloadPage(page);
     await expect(cartQuantity).toHaveValue(number.format(3));
   });
 }

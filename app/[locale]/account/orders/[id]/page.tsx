@@ -23,6 +23,7 @@ import {
   OrderCode,
   OrderDate,
   OrderStatus,
+  paymentStatusKey,
 } from '@/components/order/OrderMeta';
 import { Badge } from '@/components/ui/badge';
 import { SameUser } from '@/components/SameUser';
@@ -62,8 +63,14 @@ function orderTimeline(order: Awaited<ReturnType<typeof buyerOrder>>['order']) {
     });
     for (const { status, label, icon } of shippingEvents) {
       const event = events.find(entry => entry.status === status);
-      if (event)
-        timeline.push({ date: new Date(event.timestamp), label, icon });
+      if (!event) continue;
+      let date = new Date(event.timestamp);
+      // The shipment record is created at checkout, before preparation starts.
+      if (status === 'PROCESSING') {
+        if (order.payment?.status !== 'PAID') continue;
+        if (date < order.payment.updatedAt) date = order.payment.updatedAt;
+      }
+      timeline.push({ date, label, icon });
     }
   }
 
@@ -296,7 +303,7 @@ export default async function OrderDetailPage({ params }: OrderPageProps) {
                   <dd className="min-w-0">
                     <Badge variant={paymentVariant} className="max-w-full">
                       {paymentStatus
-                        ? t(paymentStatus.toLowerCase())
+                        ? t(paymentStatusKey(order.status, paymentStatus))
                         : t('noPaymentRecord')}
                     </Badge>
                   </dd>

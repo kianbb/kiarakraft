@@ -304,6 +304,7 @@ async function verifyJobWriters(guarded) {
             'lib/jobs/notification-enqueue.ts',
             { './enqueue': queue }
           ),
+          '@/lib/cache': { revalidateProductPublication() {} },
           '@/lib/orderStock': library('orderStock'),
           '@/lib/fulfillment': library('fulfillment'),
           '@/lib/offline-payment-order': library('offline-payment-order'),

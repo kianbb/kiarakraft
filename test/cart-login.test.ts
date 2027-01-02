@@ -8,6 +8,7 @@ test('add-to-cart login preserves the locale and returns to the product', () => 
     const login = new URL(cartLoginHref(locale, 'کاسه-سفالی'), origin);
     assert.equal(login.pathname, `/${locale}/auth/login`);
 
+    assert.equal(login.searchParams.get('reason'), 'cart');
     const callback = login.searchParams.get('callbackUrl');
     assert.ok(callback);
     assert.equal(decodeURIComponent(callback), `/${locale}/product/کاسه-سفالی`);

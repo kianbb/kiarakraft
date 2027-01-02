@@ -1,5 +1,12 @@
 import { checkLayout } from './layout.mjs';
-import { expect, locales, messages, signIn, test } from './support.mjs';
+import {
+  expect,
+  locales,
+  messages,
+  signIn,
+  test,
+  reloadPage,
+} from './support.mjs';
 
 const endpoint = '**/api/seller/listing-draft';
 const suggestion = {
@@ -47,7 +54,7 @@ for (const locale of locales) {
         await release.promise;
         return route.fulfill({ json: suggestion });
       });
-      await page.reload();
+      await reloadPage(page);
       const main = page.getByRole('main');
       const panel = main.getByRole('region', { name: t.heading });
       const description = main.getByLabel(seller.productDescription, {

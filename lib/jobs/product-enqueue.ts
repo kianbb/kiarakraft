@@ -81,7 +81,6 @@ export async function reviseProductImages(
     data: { revision: { increment: 1 } },
     select: {
       id: true,
-      slug: true,
       revision: true,
       eligibilityStatus: true,
       eligibilityReasons: true,
@@ -89,9 +88,7 @@ export async function reviseProductImages(
     },
   });
   const unpublished =
-    product.eligibilityStatus === purchaseProductWhere.eligibilityStatus
-      ? product
-      : null;
+    product.eligibilityStatus === purchaseProductWhere.eligibilityStatus;
   const moderation = transitionListing(product, { type: 'galleryChange' });
   await tx.product.update({
     where: { id: productId, sellerId },
@@ -139,14 +136,7 @@ export async function finishImageRevision({
   unpublished,
 }: Awaited<ReturnType<typeof reviseProductImages>>) {
   if (queued) scheduleJobs();
-  if (unpublished) {
-    try {
-      await revalidateProductPublication(unpublished);
-    } catch (error) {
-      // A cache failure must never trigger cleanup of a committed image upload.
-      console.warn('Gallery publication cache revalidation failed:', error);
-    }
-  }
+  if (unpublished) await revalidateProductPublication();
 }
 
 export async function withImageRevision<T>(

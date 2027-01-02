@@ -1,3 +1,4 @@
+import { revalidateProductPublication } from '@/lib/cache';
 import { isStagingDeployment } from '@/lib/deployment-policy';
 import { transitionListing } from '@/lib/product-moderation';
 import { recordDraftSave } from '@/lib/listing-draft';
@@ -25,7 +26,6 @@ export const runtime = 'nodejs';
 
 // Dynamic imports to avoid module loading failures in Next.js 16
 const getSentry = () => import('@sentry/nextjs');
-const getCache = () => import('@/lib/cache').then(m => m.revalidateProduct);
 const getCSRF = () => import('@/lib/csrf').then(m => m.withCSRF);
 
 export async function GET(
@@ -262,13 +262,7 @@ async function handlePUT(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     if (result.submitted && !manualReview) scheduleJobs();
 
-    // Revalidate cache
-    try {
-      const revalidateProduct = await getCache();
-      await revalidateProduct(productId);
-    } catch (e) {
-      console.warn('Cache revalidation failed:', e);
-    }
+    await revalidateProductPublication();
 
     return NextResponse.json(result.product);
   } catch (error) {
@@ -335,18 +329,15 @@ async function handleDELETE(
       await tx.review.deleteMany({ where: { productId } });
       await tx.productTranslation.deleteMany({ where: { productId } });
       await tx.listingImage.deleteMany({ where: { productId } });
-      await tx.product.delete({ where: { id: productId, sellerId } });
-      return true;
+      return tx.product.delete({
+        where: { id: productId, sellerId },
+        select: { id: true },
+      });
     });
     if (!deleted)
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
 
-    try {
-      const revalidateProduct = await getCache();
-      await revalidateProduct(productId);
-    } catch (e) {
-      console.warn('Cache revalidation failed:', e);
-    }
+    await revalidateProductPublication();
 
     return NextResponse.json({ message: 'Product deleted successfully' });
   } catch (error) {

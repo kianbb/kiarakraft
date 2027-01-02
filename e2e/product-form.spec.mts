@@ -10,6 +10,7 @@ import {
   seededBowl,
   signIn,
   test,
+  reloadPage,
 } from './support.mjs';
 
 for (const locale of locales) {
@@ -917,7 +918,7 @@ for (const locale of locales) {
         }
       );
       expect(lastPhoto.status()).toBe(409);
-      await page.reload();
+      await reloadPage(page);
       await expect(rows).toHaveCount(1);
       await expect(rows.first().getByRole('img')).toHaveAttribute(
         'alt',

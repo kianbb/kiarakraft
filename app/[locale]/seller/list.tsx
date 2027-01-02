@@ -35,7 +35,7 @@ export function SellerList({
   userId: string;
   section: 'orders' | 'products';
   query: ListQuery;
-  result: { current: number; last: number } | null;
+  result: { current: number; last: number; emptyShop?: boolean } | null;
   children: ReactNode;
 }) {
   const locale = useLocale();
@@ -46,7 +46,8 @@ export function SellerList({
   const path = `${home}/${section}`;
   const products = section === 'products';
   const { q, status } = query;
-  const filtered = !!(q || status);
+  const emptyShop = products && result?.emptyShop;
+  const filtered = !emptyShop && !!(q || status);
   const options = products
     ? [
         ['rejected', t('eligibility_rejected')],
@@ -77,46 +78,48 @@ export function SellerList({
           </Link>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-section font-extrabold">{t(section)}</h1>
-            {products && <AddProduct />}
+            {products && !emptyShop && <AddProduct />}
           </div>
         </header>
-        <form
-          role="search"
-          action={path}
-          method="get"
-          key={href(1)}
-          className="mb-7 flex flex-wrap items-end gap-3"
-        >
-          <label className="min-w-0 grow basis-64 space-y-1">
-            <span className="block font-semibold">
-              {t(products ? 'searchProducts' : 'searchOrders')}
-            </span>
-            <Input type="search" name="q" dir="auto" defaultValue={q} />
-          </label>
-          <label className="min-w-0 grow basis-52 space-y-1 sm:grow-0">
-            <span className="block font-semibold">{t('filterStatus')}</span>
-            <select
-              name="status"
-              defaultValue={status}
-              className="block min-h-control w-full rounded-control border border-input bg-background px-2 py-2 text-reading"
-            >
-              <option value="">{t('allStates')}</option>
-              {options.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit" className="max-w-full">
-            {t('search')}
-          </Button>
-          {filtered && (
-            <Link href={path} className={textLink}>
-              {t('clearFilters')}
-            </Link>
-          )}
-        </form>
+        {!emptyShop && (
+          <form
+            role="search"
+            action={path}
+            method="get"
+            key={href(1)}
+            className="mb-7 flex flex-wrap items-end gap-3"
+          >
+            <label className="min-w-0 grow basis-64 space-y-1">
+              <span className="block font-semibold">
+                {t(products ? 'searchProducts' : 'searchOrders')}
+              </span>
+              <Input type="search" name="q" dir="auto" defaultValue={q} />
+            </label>
+            <label className="min-w-0 grow basis-52 space-y-1 sm:grow-0">
+              <span className="block font-semibold">{t('filterStatus')}</span>
+              <select
+                name="status"
+                defaultValue={status}
+                className="block min-h-control w-full rounded-control border border-input bg-background px-2 py-2 text-reading"
+              >
+                <option value="">{t('allStates')}</option>
+                {options.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" className="max-w-full">
+              {t('search')}
+            </Button>
+            {filtered && (
+              <Link href={path} className={textLink}>
+                {t('clearFilters')}
+              </Link>
+            )}
+          </form>
+        )}
         {!result ? (
           <LoadError />
         ) : (
@@ -128,6 +131,7 @@ export function SellerList({
                     ? t(filtered ? 'noProductsFound' : 'noProductsYet')
                     : t(filtered ? 'noOrdersFound' : 'noOrdersYet')}
                 </h2>
+                {emptyShop && <AddProduct />}
                 {filtered && <p>{t('tryDifferentSearch')}</p>}
               </div>
             )}

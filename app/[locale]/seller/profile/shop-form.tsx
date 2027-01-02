@@ -142,6 +142,12 @@ export function ShopForm({
       return { current: shopValues(result), missing };
     }
 
+    function confirmSave() {
+      setSaved(true);
+      // A saved edit can return a refused shop to review.
+      if (!verified) router.refresh();
+    }
+
     writing.current = true;
     setSaving(true);
     try {
@@ -168,7 +174,7 @@ export function ShopForm({
       setTouched(new Set());
       setUncertain(false);
       setErrors({});
-      setSaved(true);
+      confirmSave();
     } catch {
       try {
         const { current, missing } = await readProfile(
@@ -182,7 +188,7 @@ export function ShopForm({
         setUncertain(false);
         setErrors({});
         if (missing.length) setMessage(t('profileNotSaved'));
-        else setSaved(true);
+        else confirmSave();
       } catch {
         // Even a field put back to its original value may now differ on the server.
         setUncertain(true);

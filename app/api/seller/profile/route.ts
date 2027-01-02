@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, sellerRateLimit } from '@/lib/rateLimit';
-import { revalidateSeller, revalidateProductsForSeller } from '@/lib/cache';
+import { revalidateSellerPublication } from '@/lib/cache';
 import { withCSRF } from '@/lib/csrf';
 import { sellerSelfProfileSelect } from '@/lib/seller-profile-read';
 import { shopChanges } from '@/lib/shop-details';
@@ -126,8 +126,7 @@ export const PUT = withRateLimit(
         return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
       scheduleDueJobs();
       try {
-        await revalidateSeller(updated.sellerProfile.id);
-        await revalidateProductsForSeller(updated.sellerProfile.id);
+        await revalidateSellerPublication(updated.sellerProfile.id);
       } catch {
         console.warn('Cache revalidation (seller) failed');
       }

@@ -54,6 +54,6 @@ export async function reviewProduct(
     },
     success: true,
   });
-  await revalidateProductPublication(product);
+  await revalidateProductPublication();
   return rejected ? 'rejected' : 'approved';
 }

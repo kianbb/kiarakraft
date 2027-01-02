@@ -125,6 +125,11 @@ function setup(
     email: 'admin@example.invalid',
   };
   const dependencies = {
+    '@/lib/cache': {
+      revalidateProductPublication() {
+        events.push('refresh');
+      },
+    },
     '@/lib/json-input': jsonInput,
     'next/server': {
       NextResponse: {
@@ -274,6 +279,7 @@ async function run() {
   assert.equal(blocked.status, 409);
   assert.equal((blocked.data as { error: string }).error, 'STOCK_UNAVAILABLE');
   assert.ok(!unavailable.events.includes('notification'));
+  assert.ok(!unavailable.events.includes('refresh'));
   assert.equal(unavailable.wakes(), 1);
   const rawFailure = (originalCode: string) => ({
     code: 'P2010',
@@ -329,6 +335,7 @@ async function run() {
     'payment',
     'stock',
     'notification',
+    'refresh',
     'lock',
   ]);
   for (const value of ['٥٠،٠٠٠', '50 000', '50,000'])

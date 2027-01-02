@@ -49,7 +49,7 @@ export async function generateMetadata({
     description: t('hero.description'),
     keywords:
       locale === 'fa'
-        ? 'محصولات دستساز ایرانی، صنایع دستی، بازار آنلاین، هنرمندان ایرانی، کیارا کرفت، سرامیک، نساجی، جواهرات، صنایع چوبی'
+        ? 'محصولات دست‌ساز ایرانی، صنایع دستی، بازار آنلاین، هنرمندان ایرانی، کیارا کرفت، سرامیک، نساجی، جواهرات، صنایع چوبی'
         : 'Iranian handmade, handcrafted products, online marketplace, Iranian artisans, Kiara Kraft, ceramics, textiles, jewelry, woodwork',
     authors: [{ name: 'Kiara Kraft' }],
     creator: 'Kiara Kraft',

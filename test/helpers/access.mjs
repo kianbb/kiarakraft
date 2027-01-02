@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-
 import { readFileSync } from 'node:fs';
+import sanitizeHtml from 'sanitize-html';
 import { checkAccessInventory } from './access-inventory.mjs';
 import { accessFixtures } from './access-fixtures.mjs';
 
@@ -253,6 +253,7 @@ export function accessTable(f = {}) {
       'legal/shipping',
       'legal/terms',
       'order/failed',
+      'order/placed',
       'reset-password',
       'sell',
     ].map(path => [path, 'public']),
@@ -268,7 +269,6 @@ export function accessTable(f = {}) {
     ]),
     ...[
       'seller',
-      'seller/onboarding',
       'seller/orders',
       'seller/products',
       'seller/products/new',
@@ -279,6 +279,7 @@ export function accessTable(f = {}) {
       'seller',
       'seller/products/' + product + '/edit',
     ],
+    ['seller/onboarding', 'seller', 'seller/onboarding', 'seller'],
     ['seller/settings', 'seller', 'seller/settings', 'seller/profile'],
     ['admin', 'operator'],
     ['admin/[queue]', 'operator', 'admin/moderation'],
@@ -344,7 +345,7 @@ function missingPage(response) {
     'Expected missing page'
   );
 }
-function redirected(response, target, origin) {
+export function redirected(response, target, origin) {
   if (response.status === 307) {
     assert.equal(
       new URL(response.headers.get('location'), origin).pathname,
@@ -874,17 +875,47 @@ async function checkOwnership(routes, { f, send, privateValues, client }) {
     .json()
     .find(order => order.id === f.order);
   assert.equal(returned.address, null);
+  // Warm the listing and its card on a different product page. Both must
+  // reflect the edit on the first request inside the cache window.
+  async function checkInventory(count, price) {
+    for (const locale of ['fa', 'en']) {
+      const product = await get(
+        'visitor',
+        `/${locale}/product/${f.otherProduct}`
+      );
+      const label =
+        locale === 'fa'
+          ? `${count.toLocaleString('fa')} عدد موجود`
+          : `${count} items in stock`;
+      assert.ok(
+        product.text.includes('>' + label + '</span>'),
+        `Expected ${label} in ${locale} product HTML`
+      );
+      const other = await get('visitor', `/${locale}/product/${f.product}`);
+      const card = other.text
+        .match(/<article\b[^>]*>[\s\S]*?<\/article>/g)
+        ?.find(part =>
+          part.includes(`href="/${locale}/product/${f.otherProduct}"`)
+        );
+      assert.ok(
+        card?.includes('>' + price.toLocaleString(locale)),
+        `Expected ${price} on the related card in ${locale}`
+      );
+    }
+  }
+  await checkInventory(5, 100000);
   // Saving one's own inventory cannot attach another seller's draft.
   const inventory = await send(
     'sellerB',
     'PUT',
     '/api/seller/products/' + f.otherProduct,
     200,
-    { draftId: f.draft, stock: 4 },
+    { draftId: f.draft, stock: 4, priceToman: 123456 },
     {},
     true
   );
   hide(inventory, f.draft, 'draftText' + f.key);
+  await checkInventory(4, 123456);
   const saved = await client.query(
     'SELECT id FROM "ListingDraft" WHERE id=$1 AND "savedAt" IS NULL',
     [f.draft]
@@ -1203,4 +1234,51 @@ async function checkWithdrawal({ f, client, send }) {
     [pending]
   );
   assert.deepEqual(state.rows, [{ status: 'CANCELED', payment: null }]);
+
+  // A canceled order can still have a pending transfer record.
+  await sql(
+    `INSERT INTO "Payment" (id,"orderId",gateway,status,"amountToman","updatedAt")
+     VALUES ($1,$1,'OFFLINE','PENDING',100000,now())`,
+    [pending]
+  );
+  // The withdrawn shop has a waiting listing, but none in the operator queue.
+  await sql(`UPDATE "Product" SET "eligibilityStatus"='REVIEW' WHERE id=$1`, [
+    f.moderation,
+  ]);
+  for (const locale of ['fa', 'en']) {
+    const readPage = async (person, path) => {
+      const page = await send(person, 'GET', `/${locale}/${path}`, 200);
+      // Exclude the serialized translation dictionary.
+      return sanitizeHtml(page.text, {
+        allowedTags: ['p', 'a'],
+        allowedAttributes: {},
+      });
+    };
+    const maker = await readPage('operator', 'admin/sellers/' + f.shop);
+    const waiting =
+      locale === 'fa'
+        ? 'محصولات در انتظار تأیید · ۱'
+        : 'Products waiting for approval · 1';
+    assert.ok(
+      maker.includes(`<p>${waiting}</p>`),
+      'Expected a plain waiting count outside the queue'
+    );
+    for (const [person, area] of [
+      ['buyerA', 'account'],
+      ['operator', 'admin'],
+    ]) {
+      const html = await readPage(person, `${area}/orders/${pending}`);
+      assert.ok(
+        html.includes(locale === 'fa' ? 'پرداخت نشده' : 'Not paid'),
+        person + ' unpaid cancellation'
+      );
+      assert.ok(
+        !html.includes(
+          locale === 'fa'
+            ? 'در انتظار تأیید پرداخت'
+            : 'Awaiting payment confirmation'
+        )
+      );
+    }
+  }
 }

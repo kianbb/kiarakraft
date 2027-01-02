@@ -211,7 +211,7 @@ export async function decideProductReview(
           ? { type: 'approve' }
           : { type: 'reject', reason: input.reason }
       ),
-      select: { id: true, slug: true, sellerId: true },
+      select: { id: true, sellerId: true },
     });
     if (!product) return;
 
@@ -230,6 +230,6 @@ export async function decideProductReview(
     if (approved)
       await recordEvent(tx, { ...attribution, type: 'LISTING_PUBLISHED' });
 
-    return { id: product.id, slug: product.slug };
+    return product;
   });
 }

@@ -29,10 +29,7 @@ for (const locale of locales) {
     const heading = header.getByRole('heading', { level: 1, name: shop.name });
     await expect(heading).toBeVisible();
     if (locale === 'fa') await expect(heading).toHaveAttribute('lang', 'en');
-    await expect(header.getByText(`@${shop.handle}`)).toHaveAttribute(
-      'dir',
-      'ltr'
-    );
+    await expect(header.getByText(`@${shop.handle}`)).toHaveCount(0);
     await expect(header.getByText(t.verified, { exact: true })).toBeVisible();
     await expect(
       header.getByText(locale === 'fa' ? '۲۱ محصول' : '21 products', {

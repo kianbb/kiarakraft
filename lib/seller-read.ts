@@ -111,7 +111,15 @@ export async function readProducts(
     orderBy: [...newest],
     select: productSelect,
   });
-  return { products, current, last };
+  // A filtered miss still needs the search controls if the shop has listings.
+  const emptyShop =
+    products.length === 0 &&
+    (!(q || status) ||
+      !(await tx.product.findFirst({
+        where: { sellerId },
+        select: { id: true },
+      })));
+  return { products, current, last, emptyShop };
 }
 
 // Support records a return on the shipment and leaves the order state alone.

@@ -8,6 +8,7 @@ import {
   type BrowserContext,
   type Frame,
   type Page,
+  type Request,
   type Response,
 } from '@playwright/test';
 import type { Cart, CartItem } from '@prisma/client';
@@ -60,6 +61,7 @@ type Scenario = {
   addPurchase: (products?: 1 | 2) => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
+  addNewerSoldOutBowls: () => Promise<void>;
   addShop: (populated: boolean) => Promise<{
     handle: string;
     name: string;
@@ -97,6 +99,7 @@ export const test = base.extend<{ scenario: Scenario }>({
     const sellerEmail = `seller-${search}@kiarakraft.invalid`;
     const shops = [search + '-one', search + '-two'];
     const contexts: BrowserContext[] = [];
+    const cartRequests = new Set<Request>();
     const photos = new Set([imageUrl]);
     let usesSeededCart = false;
     const cartRates = cartRateIdentifiers(ip, userIds);
@@ -272,6 +275,18 @@ export const test = base.extend<{ scenario: Scenario }>({
                   )
                 : [],
             };
+          },
+          addNewerSoldOutBowls: async () => {
+            // Enough newer listings to fill the entire selection before sorting.
+            const inserted = await db.query(
+              `INSERT INTO "Product" (id,"sellerId","categoryId",title,slug,description,"priceToman",stock,"eligibilityStatus","createdAt","updatedAt")
+               SELECT p.id||'-out-'||n, p."sellerId",p."categoryId",p.title,p.slug||'-out-'||n,'Sold out',100000,0,'APPROVED',
+                      p."createdAt" + n * interval '1 minute',now()
+               FROM "Product" p CROSS JOIN generate_series(1,4) AS n
+               WHERE p.id=$1 AND p."sellerId"=$2 AND p.title=$3`,
+              [search, seller, title]
+            );
+            assert.equal(inserted.rowCount, 4);
           },
           addBowlListing: async stock => {
             const inserted = await db.query(
@@ -538,6 +553,16 @@ export const test = base.extend<{ scenario: Scenario }>({
               serviceWorkers: 'block',
             });
             contexts.push(context);
+            context.on('request', request => {
+              if (new URL(request.url()).pathname.startsWith('/api/cart'))
+                cartRequests.add(request);
+            });
+            context.on('requestfinished', request =>
+              cartRequests.delete(request)
+            );
+            context.on('requestfailed', request =>
+              cartRequests.delete(request)
+            );
             await context.route('**/*', async route => {
               const url = new URL(route.request().url());
               const source =
@@ -580,6 +605,11 @@ export const test = base.extend<{ scenario: Scenario }>({
           },
         });
       } finally {
+        // The server finishes a cart request even after its page is closed, and
+        // would record it after the cleanup. A test may hold one back for good.
+        const deadline = Date.now() + 3_000;
+        while (cartRequests.size && Date.now() < deadline)
+          await new Promise(done => setTimeout(done, 25));
         await Promise.all(contexts.map(context => context.close()));
         await db.query('BEGIN');
         try {
@@ -614,12 +644,16 @@ export const test = base.extend<{ scenario: Scenario }>({
             )
           ).rows.map(row => row.id);
           await db.query(
-            `DELETE FROM "Job" WHERE payload->>'productId'=ANY($1::text[]) OR payload->>'orderId'=ANY($2::text[])`,
-            [products, orders]
+            `DELETE FROM "Job" WHERE payload->>'productId'=ANY($1::text[]) OR payload->>'orderId'=ANY($2::text[]) OR payload->>'reviewId'=$3`,
+            [products, orders, search + '-pending']
           );
           await db.query(
             'DELETE FROM "NotificationLog" WHERE "userId"=$1 AND data->>\'orderId\'=ANY($2::text[])',
             [buyer, orders]
+          );
+          await db.query(
+            `DELETE FROM "NotificationLog" WHERE "userId"='kk_local_admin' AND type='review_approved' AND data->>'productTitle'=$1`,
+            [title]
           );
           for (const table of [
             'ReturnRequest',
@@ -772,9 +806,18 @@ export async function openPage(page: Page, locale: Locale, route = '') {
       name: new RegExp(messages[locale].navigation.cart),
     })
   ).toBeVisible();
-  // React streams late content into hidden containers before moving it into
-  // place. Until then a field can be in the document twice.
+  await expectStreamed(page);
+}
+
+// React streams late content into hidden containers before moving it into
+// place. Until then a field can be in the document twice.
+async function expectStreamed(page: Page) {
   await expect(page.locator('div[hidden][id^="S:"]')).toHaveCount(0);
+}
+
+export async function reloadPage(page: Page) {
+  expectResponse(await page.reload(), 200);
+  await expectStreamed(page);
 }
 
 export async function signIn(
@@ -882,7 +925,7 @@ export async function fillSeededCart(
   await addToCart(page, locale);
 }
 
-export async function onboardSeller(
+export async function openPendingMaker(
   page: Page,
   operator: Page,
   scenario: Scenario,
@@ -933,9 +976,23 @@ export async function onboardSeller(
   await expect(
     page.getByRole('heading', { name: t.seller.dashboard, exact: true })
   ).toBeVisible();
-  await openPage(page, locale, '/seller/onboarding');
+  const main = page.getByRole('main');
   await expect(
-    page.getByRole('heading', { name: t.seller.sellerOnboarding })
+    main.getByText(t.seller.manualVerificationDescription)
+  ).toBeVisible();
+  await expect(main.locator('a[href$="/onboarding"]')).toHaveCount(0);
+  await openPage(page, locale, '/seller/products');
+  await expect(main.getByRole('search')).toHaveCount(0);
+  const empty = main
+    .getByRole('heading', { name: t.seller.noProductsYet })
+    .locator('..');
+  await expect(
+    empty.getByRole('link', { name: t.seller.addProduct })
+  ).toHaveAttribute('href', `/${locale}/seller/products/new`);
+  await openPage(page, locale, '/seller/onboarding');
+  await expect(page).toHaveURL(`/${locale}/seller`);
+  await expect(
+    main.getByText(t.seller.manualVerificationDescription)
   ).toBeVisible();
   await page
     .getByRole('link', { name: t.seller.updateProfile, exact: true })
@@ -957,7 +1014,7 @@ export async function onboardSeller(
       .click(),
   ]);
   expectResponse(saved);
-  expectResponse(await page.reload(), 200);
+  await reloadPage(page);
   await expect(page.getByLabel(t.seller.fullName, { exact: true })).toHaveValue(
     fullName
   );
@@ -983,6 +1040,22 @@ export async function onboardSeller(
     operator.getByRole('heading', { name: shopName, exact: true })
   ).toBeVisible();
   await operator.getByRole('link').filter({ hasText: shopName }).click();
+  return { shop, address, fullName, shopName };
+}
+
+export async function onboardSeller(
+  page: Page,
+  operator: Page,
+  scenario: Scenario,
+  locale: Locale
+) {
+  const t = messages[locale];
+  const { shop, address, fullName, shopName } = await openPendingMaker(
+    page,
+    operator,
+    scenario,
+    locale
+  );
   await operator
     .getByLabel(t.admin.makerMessage)
     .fill('Verified synthetic artisan for browser tests.');
@@ -999,7 +1072,7 @@ export async function onboardSeller(
   await expect(
     operator.getByText(t.admin.makerStatus.APPROVED, { exact: true })
   ).toBeVisible();
-  expectResponse(await page.reload(), 200);
+  await reloadPage(page);
   await expect(page.locator(`a[href="${address}"]`)).toBeVisible();
   await expect(page.getByText(t.seller.shopAddressPending)).toHaveCount(0);
   return { ...shop, fullName, shopName };

@@ -391,19 +391,20 @@ for (const locale of locales) {
   }) => {
     const page = await scenario.newPage();
     await fillSeededCart(page, scenario, locale);
-    let saved: typeof home | undefined;
+    const submitted = { ...home, phone: '+09 12', postal: '012' };
+    let saved: typeof submitted | undefined;
     const attempts: unknown[] = [];
     await page.route('**/api/addresses', route => {
       if (route.request().method() === 'GET')
         return route.fulfill({ json: saved ? [saved] : [] });
       attempts.push(route.request().postDataJSON());
-      if (attempts.length > 1) saved = home;
+      if (attempts.length > 1) saved = submitted;
       return attempts.length === 1
         ? route.fulfill({
             status: 500,
             json: { error: 'Internal server error' },
           })
-        : route.fulfill({ status: 201, json: home });
+        : route.fulfill({ status: 201, json: submitted });
     });
     await openPage(page, locale, '/checkout');
     for (const [label, value] of [
@@ -431,6 +432,12 @@ for (const locale of locales) {
     await expect(page.getByRole('radio')).toBeChecked();
     expect(attempts).toHaveLength(2);
     expect(attempts[1]).toMatchObject({ phone: '+09 12', postal: '012' });
+    await expect(
+      page.getByText(locale === 'fa' ? '+۰۹ ۱۲' : '+09 12', { exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByText(locale === 'fa' ? '۰۱۲' : '012', { exact: true })
+    ).toBeVisible();
 
     await page.route('**/api/addresses/home', route => {
       const update = { ...home, ...route.request().postDataJSON() };
@@ -447,6 +454,29 @@ for (const locale of locales) {
     await expect(
       page.getByRole('radio', { name: /Synthetic updated house.*Fresh city/ })
     ).toBeChecked();
+  });
+
+  test(`${locale} changing only the default on an address stored with Persian digits`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    const address = { ...office, phone: '۰۹۱۲۳۴۵۶۷۸۹', postal: '۰۱۲۳۴۵۶۷۸۹' };
+    await page.route('**/api/addresses', route =>
+      route.fulfill({ json: [address] })
+    );
+    await page.route('**/api/addresses/office', route =>
+      route.fulfill({ json: { ...address, isDefault: true } })
+    );
+    await openPage(page, locale, '/checkout');
+    await page.getByRole('button', { name: new RegExp(t.editAddress) }).click();
+    await page.getByLabel(t.setAsDefault).check();
+    const [request] = await Promise.all([
+      page.waitForRequest('**/api/addresses/office'),
+      page.getByRole('button', { name: t.updateAddress, exact: true }).click(),
+    ]);
+    expect(request.method()).toBe('PUT');
+    expect(request.postDataJSON()).toEqual({ isDefault: true });
   });
 
   test(`${locale} a changed price requires a fresh review before placing exactly one order`, async ({
@@ -502,8 +532,8 @@ for (const locale of locales) {
     await confirm.click();
     await expect(page).toHaveURL(
       url =>
-        url.pathname === `/${locale}/order/failed` &&
-        url.searchParams.get('reason') === 'manual'
+        url.pathname === `/${locale}/order/placed` &&
+        !url.searchParams.has('reason')
     );
     expect(statuses).toEqual([409, 200]);
     expect(await scenario.bowlOrderTotals()).toEqual([135000 + deliveryCost]);
@@ -533,6 +563,16 @@ for (const locale of locales) {
     });
     await expect(viewOrder).toHaveAttribute('href', receiptPath);
     await checkLayout(page, isMobile);
+    await openPage(
+      page,
+      locale,
+      `/order/failed?reason=manual&orderId=${orderId}`
+    );
+    await expect(page).toHaveURL(`/${locale}/order/placed?orderId=${orderId}`);
+    await expect(
+      main.getByRole('heading', { name: order.success })
+    ).toBeVisible();
+    await expect(viewOrder).toHaveAttribute('href', receiptPath);
     await viewOrder.click();
     await expect(page).toHaveURL(receiptPath);
     const receiptSummary = main.getByRole('region', {

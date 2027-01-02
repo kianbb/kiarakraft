@@ -9,14 +9,17 @@ export function ToastProvider() {
 
   return (
     <Toaster
-      position={isRTL ? 'top-left' : 'top-right'}
+      position={isRTL ? 'bottom-left' : 'bottom-right'}
       dir={isRTL ? 'rtl' : 'ltr'}
+      style={{ fontFamily: 'inherit' }}
       richColors
       closeButton
       theme="light"
       toastOptions={{
         style: {
-          fontFamily: 'var(--font-inter)',
+          fontFamily: 'inherit',
+          fontSize: 'var(--text-reading)',
+          lineHeight: 'var(--leading-body)',
         },
       }}
     />

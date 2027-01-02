@@ -34,14 +34,10 @@ async function checkVerification(
   let productsActivated = false;
   let notification: Notification | undefined;
   const refreshed: string[] = [];
-  const tags: string[] = [];
   const cache = loadRoute('lib/cache.ts', {
     'next/cache': {
       revalidatePath(path: string, type?: string) {
         refreshed.push(path + (type ? '/' + type : ''));
-      },
-      revalidateTag(tag: string) {
-        tags.push(tag);
       },
     },
   });
@@ -210,6 +206,8 @@ async function checkVerification(
       ? [
           '/fa',
           '/en',
+          '/fa/admin/sellers/' + sellerId,
+          '/en/admin/sellers/' + sellerId,
           '/fa/explore',
           '/en/explore',
           '/[locale]/(public)/product/[slug]/page',
@@ -219,11 +217,6 @@ async function checkVerification(
         ].sort()
       : []
   );
-  if (approved) {
-    assert.ok(tags.includes('products'));
-    assert.ok(tags.includes('sellers'));
-    assert.ok(tags.includes('seller:' + sellerId));
-  }
   assert.ok(notification);
   assert.deepEqual(Object.keys(notification).sort(), [
     'react',

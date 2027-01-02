@@ -35,10 +35,11 @@ export async function readSellerPage<T>(
       async tx => {
         const profile = await tx.sellerProfile.findUniqueOrThrow({
           where: { userId: user.id },
-          select: { id: true, verified: true },
+          select: { id: true, verified: true, refusedAt: true },
         });
         return {
           verified: profile.verified,
+          refused: !!profile.refusedAt,
           result: await read(tx, profile.id, locale),
         };
       },

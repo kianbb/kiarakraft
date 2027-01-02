@@ -50,7 +50,7 @@ async function reviewLockOrder() {
     }>('app/api/admin/reviews/[id]/status/route.ts', {
       '@/lib/json-input': jsonInput,
       '@/lib/operator': { currentOperator: async () => ({ id: 'admin' }) },
-      '@/lib/cache': { revalidateProduct() {}, revalidateReviews() {} },
+      '@/lib/cache': { revalidateProductPublication() {} },
       '@/lib/fulfillment': {
         isConcurrentChange(error: unknown) {
           throw error;

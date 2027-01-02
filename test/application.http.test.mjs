@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import sanitizeHtml from 'sanitize-html';
-import { checkAccess } from './helpers/access.mjs';
+import { checkAccess, redirected } from './helpers/access.mjs';
 import { checkPageWeight } from './helpers/page-weight.mjs';
 import { localDir, safeEnvironment } from '../scripts/dev/environment.mjs';
 import { connectLocal, verifyIdentity } from '../scripts/dev/database.mjs';
@@ -423,7 +423,11 @@ async function run() {
         assert.equal(url.pathname, `/${locale}/auth/login`);
         assert.equal(url.searchParams.get('callbackUrl'), route);
       }
-      const page = await seller(`/${locale}/seller/onboarding`);
+      const onboarding = await seller(`/${locale}/seller/onboarding`, {
+        redirect: 'manual',
+      });
+      redirected(onboarding, `/${locale}/seller`, origin);
+      const page = await seller(`/${locale}/seller`);
       assert.equal(page.status, 200);
       const messages = JSON.parse(
         readFileSync(
@@ -431,9 +435,8 @@ async function run() {
           'utf8'
         )
       );
-      assert.ok(
-        page.text.includes(messages.seller.manualVerificationDescription)
-      );
+      assert.ok(page.text.includes(messages.seller.dashboard));
+      assert.ok(!page.text.includes(`href="/${locale}/seller/onboarding"`));
       assert.ok(page.text.includes(`href="/${locale}/seller/profile"`));
       assert.doesNotMatch(page.text, /\s(?:name="nationalId"|type="file")/);
     }

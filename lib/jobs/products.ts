@@ -4,7 +4,7 @@ import { productFacts } from '@/lib/product-fields';
 import { AIBudgetError } from '@/lib/ai-budget';
 import { isPublicProduct } from '@/lib/public-product';
 import { recordEvent } from '@/lib/events';
-import { revalidateProduct } from '@/lib/cache';
+import { revalidateProductPublication } from '@/lib/cache';
 import { getBilingualProgress } from '@/lib/progress-messages';
 import { PRODUCT_ENHANCEMENT_ENABLED } from './policy';
 import {
@@ -120,7 +120,7 @@ export const translateProduct: JobHandlers['PRODUCT_TRANSLATION'] = async (
           });
       if (!written.count) return 'superseded';
     },
-    { afterCommit: () => revalidateProduct(productId) }
+    { afterCommit: revalidateProductPublication }
   );
 };
 
@@ -233,6 +233,6 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
         });
       }
     },
-    { ...result, afterCommit: () => revalidateProduct(productId) }
+    { ...result, afterCommit: revalidateProductPublication }
   );
 };

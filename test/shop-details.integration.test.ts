@@ -21,8 +21,7 @@ function writer(id: string) {
       '@/lib/csrf': { withCSRF: passthrough },
       '@/lib/rateLimit': { withRateLimit: (_config: unknown, h: unknown) => h },
       '@/lib/cache': {
-        revalidateSeller() {},
-        revalidateProductsForSeller() {},
+        revalidateSellerPublication() {},
       },
       '@/lib/json-input': jsonInput,
       '@/lib/product-image-id': imageId,

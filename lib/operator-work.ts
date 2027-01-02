@@ -164,6 +164,7 @@ export async function readMaker(id: string) {
         verificationNotes: true,
         verifiedAt: true,
         user: { select: { ...contact, updatedAt: true } },
+        products: { where: reviewQueue, select: { id: true }, take: 1 },
         _count: {
           select: {
             products: {
@@ -180,9 +181,11 @@ export async function readMaker(id: string) {
       },
     });
     if (!maker) return null;
+    const { products, ...details } = maker;
     return {
       queue: 'maker' as const,
-      ...maker,
+      ...details,
+      hasQueuedProducts: products.length > 0,
       status: makerStatus(maker),
       refusedAt: maker.refusedAt?.toISOString(),
       // Legacy onboarding stored document counts here. Only the private

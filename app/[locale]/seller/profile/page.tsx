@@ -52,7 +52,9 @@ export default async function ShopDetails({ params }: SellerPageProps) {
               {t(
                 isSellerIdentityCollectionEnabled()
                   ? 'verificationPendingMessage'
-                  : 'manualVerificationDescription'
+                  : data.refused
+                    ? 'refusedVerificationDescription'
+                    : 'manualVerificationDescription'
               )}
             </p>
           )}

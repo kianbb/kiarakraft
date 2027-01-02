@@ -26,7 +26,7 @@ export function AddressDetails({ address }: { address: DeliveryAddress }) {
       <bdi className="block text-reading font-bold text-foreground">
         {displayDigits(address.fullName, locale)}
       </bdi>
-      <bdi dir="ltr">{address.phone}</bdi>
+      <bdi dir="ltr">{displayDigits(address.phone, locale)}</bdi>
       <span className="block">
         {displayDigits(
           [address.line1, address.line2].filter(Boolean).join(separator),
@@ -42,7 +42,9 @@ export function AddressDetails({ address }: { address: DeliveryAddress }) {
           ].join(separator),
           locale
         )}{' '}
-        {address.postal && <bdi dir="ltr">{address.postal}</bdi>}
+        {address.postal && (
+          <bdi dir="ltr">{displayDigits(address.postal, locale)}</bdi>
+        )}
       </span>
     </span>
   );
