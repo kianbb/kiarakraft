@@ -26,6 +26,18 @@ try {
     ['--import', 'tsx', 'test/orderStock.integration.test.ts'],
     env
   );
+  await run(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'test/search.integration.test.ts',
+      ...(process.argv.includes('--measure-search')
+        ? ['--measure-search']
+        : []),
+    ],
+    env
+  );
   for (const file of [
     'manual-review-migration',
     'checkout',

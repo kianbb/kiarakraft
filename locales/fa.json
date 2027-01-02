@@ -315,6 +315,8 @@
     },
     "resultsCount": "{count, number} محصول",
     "noResults": "محصولی یافت نشد",
+    "similarResults": "نتیجهٔ دقیقی پیدا نشد. محصولات مشابه را می‌بینید.",
+    "loadFailed": "بارگذاری محصولات ممکن نشد. دوباره تلاش کنید.",
     "noSearchResults": "محصولی مطابق جست‌وجوی شما یافت نشد",
     "activeFilters": "فیلترهای فعال",
     "removeFilter": "حذف فیلتر: {filter}",

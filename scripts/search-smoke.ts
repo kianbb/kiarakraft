@@ -12,11 +12,9 @@ async function run(term: string) {
     title: p.title,
     slug: p.slug,
     sellerVerified: p.seller.verified,
-    relevance: (p as any)._relevance ?? null,
+    similar: res.similar,
   }));
-  // eslint-disable-next-line no-console
   console.log(`\nQuery: ${term}`);
-  // eslint-disable-next-line no-console
   console.table(items);
 }
 

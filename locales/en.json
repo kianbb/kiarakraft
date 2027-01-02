@@ -315,6 +315,8 @@
     },
     "resultsCount": "{count, plural, one {# product} other {# products}}",
     "noResults": "No products found",
+    "similarResults": "No exact matches. Showing similar results.",
+    "loadFailed": "We couldn’t load the products. Please try again.",
     "noSearchResults": "No products match your search",
     "activeFilters": "Active filters",
     "removeFilter": "Remove filter: {filter}",

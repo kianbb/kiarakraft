@@ -37,7 +37,7 @@ function SearchQuerySync({
 }) {
   const params = useSearchParams();
   const location = onExplore ? `?${params.toString()}` : '';
-  const query = onExplore ? (params.get('q')?.trim() ?? '') : '';
+  const query = onExplore ? (params.get('q') ?? '') : '';
 
   useEffect(() => {
     sync(location, query);
@@ -147,9 +147,8 @@ export default function Navbar() {
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const query = String(
-      new FormData(event.currentTarget).get('q') ?? ''
-    ).trim();
+    const input = String(new FormData(event.currentTarget).get('q') ?? '');
+    const query = input.trim() ? input : '';
     const params = new URLSearchParams(
       pathname === explore ? window.location.search : ''
     );

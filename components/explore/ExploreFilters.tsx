@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, type FocusEvent, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/checkout/PurchasePage';
 import { Input } from '@/components/ui/input';
 import {
   EXPLORE_SORTS,
@@ -13,6 +14,23 @@ import {
   type ExploreParams,
   type ExploreSort,
 } from '@/lib/explore-params';
+
+export function SearchError() {
+  const t = useTranslations('explore');
+  const cart = useTranslations('cart');
+  return (
+    <Notice>
+      <p>{t('loadFailed')}</p>
+      <Button
+        className="max-w-full"
+        variant="outline"
+        onClick={() => window.location.reload()}
+      >
+        {cart('retry')}
+      </Button>
+    </Notice>
+  );
+}
 
 const sortLabels = {
   relevance: 'relevance',
@@ -30,6 +48,8 @@ export function ExploreFilters({
   locale: string;
 }) {
   const router = useRouter();
+  // Back can switch between different URLs with the same parsed prices.
+  const address = useSearchParams().toString();
   const t = useTranslations('explore.filters');
   const [open, setOpen] = useState(false);
   const sort = filters.sort ?? (filters.q ? 'relevance' : 'newest');
@@ -88,11 +108,7 @@ export function ExploreFilters({
         id="explore-price-filters"
         className={`${open ? 'block' : 'hidden'} w-full min-w-0 lg:block lg:w-auto lg:flex-1`}
       >
-        <PriceFilters
-          key={exploreHref(locale, filters, { page: filters.page })}
-          filters={filters}
-          locale={locale}
-        />
+        <PriceFilters key={address} filters={filters} locale={locale} />
       </div>
     </div>
   );
@@ -164,7 +180,7 @@ function PriceFilters({
   }
 
   return (
-    <form action={`/${locale}/explore`} onSubmit={apply}>
+    <form action={`/${locale}/explore`} onSubmit={apply} autoComplete="off">
       {filters.q && <input type="hidden" name="q" value={filters.q} />}
       {filters.category && (
         <input type="hidden" name="category" value={filters.category} />

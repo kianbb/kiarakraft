@@ -38,3 +38,9 @@ export function makerName(
         .join(' ')
     : publicName;
 }
+
+// The product page and search must suppress untranslated English fields
+// independently. Saved English may include Persian craft names.
+export function untranslatedEnglish(value: string, useSaved: boolean) {
+  return useSaved ? mainlyPersian(value) : /[\u0600-\u06FF]/.test(value);
+}

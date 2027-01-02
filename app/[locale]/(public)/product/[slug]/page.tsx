@@ -4,7 +4,12 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
-import { contentLang, mainlyPersian, makerName } from '@/lib/persian-text';
+import {
+  contentLang,
+  mainlyPersian,
+  makerName,
+  untranslatedEnglish,
+} from '@/lib/persian-text';
 import {
   savedTranslationsOnly,
   translateProductFields,
@@ -184,7 +189,7 @@ async function localizeProduct(
     }
   }
 
-  const useSaved = savedTranslationsOnly && saved;
+  const useSaved = savedTranslationsOnly && Boolean(saved);
   if (!saved && product.slug === 'handmade-ceramic-bowl') {
     return {
       title: tHome('sampleProducts.ceramicBowl.title'),
@@ -201,15 +206,14 @@ async function localizeProduct(
   title ??= product.title;
   description ??= product.description;
   // Saved English copy may include Persian craft terms.
-  const isUntranslated = useSaved ? mainlyPersian : hasPersian;
   return {
-    title: isUntranslated(title)
+    title: untranslatedEnglish(title, useSaved)
       ? product.slug
           .split('-')
           .map(word => word.charAt(0).toUpperCase() + word.slice(1))
           .join(' ')
       : title,
-    description: isUntranslated(description) ? '' : description,
+    description: untranslatedEnglish(description, useSaved) ? '' : description,
   };
 }
 
