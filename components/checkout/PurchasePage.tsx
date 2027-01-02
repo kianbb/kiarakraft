@@ -269,6 +269,11 @@ export function PurchasePage({ page, content }: PageProps) {
   return (
     <div className={purchasePage}>
       <h1 className="mb-6 text-section font-extrabold lg:mb-8">{t('title')}</h1>
+      {page === 'checkout' && process.env.NEXT_PUBLIC_KK_STAGING === 'true' && (
+        <p className="mb-5 rounded-panel bg-warning-surface p-4 font-semibold text-warning">
+          {t('previewPayment')}
+        </p>
+      )}
       {failed ? (
         <Notice>
           <p>{auth('connectionFailed')}</p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { SampleMark } from '@/components/products/SampleMark';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -226,6 +227,7 @@ function CartRow({
             <Thumbnail src={image} />
           </div>
           <div className="min-w-0 grow basis-36 space-y-1">
+            <SampleMark />
             <h2 className="text-intro font-bold" tabIndex={-1}>
               {item.unavailable ? (
                 title

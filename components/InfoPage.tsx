@@ -1,9 +1,18 @@
+import { publicContact } from '@/lib/public-contact';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 export type PageProps = { params: Promise<{ locale: string }> };
 type Topic =
-  'about' | 'help' | 'contact' | 'terms' | 'privacy' | 'shipping' | 'refunds';
+  | 'credits'
+  | 'about'
+  | 'help'
+  | 'contact'
+  | 'terms'
+  | 'privacy'
+  | 'shipping'
+  | 'refunds';
 
 export async function pageText({ params }: PageProps, namespace: Topic) {
   const { locale } = await params;
@@ -116,28 +125,65 @@ export function Definitions({
   );
 }
 
-export function legalDates(locale: string, updated: string, effective: string) {
-  const date = (
-    <time dateTime="2025-08-18">
-      {locale === 'fa' ? '۱۸ اوت ۲۰۲۵' : 'August 18, 2025'}
-    </time>
-  );
+export function legalDates(
+  locale: string,
+  updated: string,
+  lastUpdated: '2025-08-18' | '2027-01-02',
+  effective?: string
+) {
+  const original = locale === 'fa' ? '۱۸ اوت ۲۰۲۵' : 'August 18, 2025';
   return (
     <p className="flex flex-wrap gap-x-6 text-caption">
       <span>
-        {updated} {date}
+        {updated}{' '}
+        <time dateTime={lastUpdated}>
+          {lastUpdated === '2025-08-18'
+            ? original
+            : locale === 'fa'
+              ? '۲ ژانویهٔ ۲۰۲۷'
+              : 'January 2, 2027'}
+        </time>
       </span>
-      <span>
-        {effective} {date}
-      </span>
+      {effective && (
+        <span>
+          {effective} <time dateTime="2025-08-18">{original}</time>
+        </span>
+      )}
     </p>
   );
 }
 
-export function supportPhone(locale: string) {
+export function LegalContact({
+  locale,
+  link,
+  emailLabel,
+  phoneLabel,
+  details,
+}: {
+  locale: string;
+  link: string;
+  emailLabel: string;
+  phoneLabel: string;
+  details: [string, ReactNode][];
+}) {
+  const { email, phone } = publicContact();
+  const items: [string, ReactNode][] = [];
+  if (email) items.push([emailLabel, <bdi key="email">{email}</bdi>]);
+  if (phone)
+    items.push([
+      phoneLabel,
+      <bdi key="phone" dir="ltr">
+        {phone}
+      </bdi>,
+    ]);
   return (
-    <bdi dir="ltr">
-      {locale === 'fa' ? '+۹۸ ۲۱ ۱۲۳۴ ۵۶۷۸' : '+98 21 1234 5678'}
-    </bdi>
+    <>
+      {!email && (
+        <Link className={infoLink} href={`/${locale}/contact`}>
+          {link}
+        </Link>
+      )}
+      {!!items.length && <Definitions items={[...items, ...details]} />}
+    </>
   );
 }

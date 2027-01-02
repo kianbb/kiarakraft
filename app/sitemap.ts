@@ -1,9 +1,11 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { MetadataRoute } from 'next';
 
 /**
  * Sitemap index - points to segmented sitemaps for better performance
  */
 export default function sitemap(): MetadataRoute.Sitemap {
+  if (isStagingDeployment()) return [];
   const baseUrl = 'https://www.kiarakraft.com';
 
   return [

@@ -6,7 +6,7 @@ import {
   legalDates,
   pageMetadata,
   pageText,
-  supportPhone,
+  LegalContact,
   type PageProps,
 } from '@/components/InfoPage';
 
@@ -41,7 +41,12 @@ export default async function PrivacyPage(props: PageProps) {
       intro={
         <>
           <p>{t('description')}</p>
-          {legalDates(locale, t('lastUpdated'), t('effectiveDate'))}
+          {legalDates(
+            locale,
+            t('lastUpdated'),
+            '2025-08-18',
+            t('effectiveDate')
+          )}
         </>
       }
       numberClauses={new Intl.NumberFormat(locale)}
@@ -98,14 +103,12 @@ export default async function PrivacyPage(props: PageProps) {
           body: (
             <>
               <p>{t('contact.intro')}</p>
-              <Definitions
-                items={[
-                  [
-                    t('contact.email'),
-                    <bdi key="email">privacy@kiarakraft.com</bdi>,
-                  ],
-                  [t('contact.phone'), supportPhone(locale)],
-                  [t('contact.address'), t('contact.addressValue')],
+              <LegalContact
+                locale={locale}
+                link={labels('contact')}
+                emailLabel={t('contact.email')}
+                phoneLabel={t('contact.phone')}
+                details={[
                   [t('contact.responseTime'), t('contact.responseTimeValue')],
                 ]}
               />

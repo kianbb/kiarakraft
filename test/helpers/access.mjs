@@ -248,6 +248,7 @@ export function accessTable(f = {}) {
       'explore',
       'forgot-password',
       'help',
+      'legal/photo-credits',
       'legal/privacy',
       'legal/refunds',
       'legal/shipping',

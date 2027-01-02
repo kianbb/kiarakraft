@@ -1,3 +1,4 @@
+import { contactPoint } from '@/lib/public-contact';
 import {
   getMessages,
   getTranslations,
@@ -140,17 +141,7 @@ export default async function LocaleLayout({
       'https://facebook.com/kiarakraft',
       'https://twitter.com/kiarakraft',
     ],
-    contactPoint: {
-      '@type': 'ContactPoint',
-      contactType: 'Customer Service',
-      areaServed: 'IR',
-      availableLanguage: ['Persian', 'English'],
-    },
-    address: {
-      '@type': 'PostalAddress',
-      addressCountry: 'IR',
-      addressLocality: 'Tehran',
-    },
+    contactPoint: contactPoint(),
   };
 
   // WebSite structured data
@@ -233,14 +224,19 @@ export default async function LocaleLayout({
             <>
               <SpeedInsights />
               <Analytics />
+              <StructuredData data={organizationStructuredData} />
+              <StructuredData data={websiteStructuredData} />
             </>
           )}
-          <StructuredData data={organizationStructuredData} />
-          <StructuredData data={websiteStructuredData} />
           <div className="min-h-screen bg-background">
             <a href="#main-content" className="skip-link">
               {tCommon('skipToContent')}
             </a>
+            {staging && (
+              <p className="bg-primary px-gutter py-1.5 text-center text-sm font-semibold leading-6 text-primary-foreground text-balance">
+                {t('preview')}
+              </p>
+            )}
             <Navbar shopDetails={seller('shopDetails')} />
             <main id="main-content" className="flex-1">
               {children}

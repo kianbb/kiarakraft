@@ -1,3 +1,5 @@
+import en from '../locales/en.json';
+import fa from '../locales/fa.json';
 import * as methods from '../lib/payments/methods';
 import { escapeHtml } from '../lib/input-sanitization';
 import { z } from 'zod';
@@ -403,7 +405,7 @@ function renderedResourceUrls(elements: Element[]): URL[] {
   });
 }
 
-async function rendering(env: Env) {
+async function rendering(env: Env, locale = 'fa') {
   const jsx = (type: unknown, props: Record<string, unknown>) => ({
     type,
     props,
@@ -417,6 +419,7 @@ async function rendering(env: Env) {
     },
     '@/components/providers/Providers': { Providers: 'Providers' },
     '@/components/layout/Navbar': { __esModule: true, default: 'Navbar' },
+    '@/lib/public-contact': { contactPoint: () => undefined },
     '@/components/layout/Footer': { __esModule: true, default: 'Footer' },
     '@/components/seo/StructuredData': { StructuredData: 'StructuredData' },
     '@/components/ServiceWorkerRegistration': {
@@ -442,7 +445,7 @@ async function rendering(env: Env) {
   }>('app/[locale]/layout.tsx', env, dependencies);
   const props = {
     children: 'Synthetic content',
-    params: Promise.resolve({ locale: 'fa' }),
+    params: Promise.resolve({ locale }),
   };
   const tree = await layout.default(props);
   const metadata = await layout.generateMetadata(props);
@@ -457,7 +460,10 @@ async function rendering(env: Env) {
       env: { NEXT_PUBLIC_KK_STAGING: string; NEXT_PUBLIC_SENTRY_DSN: string };
       images: { remotePatterns: unknown[] };
       headers: () => Promise<
-        Array<{ headers: Array<{ key: string; value: string }> }>
+        Array<{
+          source: string;
+          headers: Array<{ key: string; value: string }>;
+        }>
       >;
     };
   }>('next.config.mjs', env, {
@@ -471,19 +477,70 @@ async function rendering(env: Env) {
   }).default;
   const headers = await config.headers();
   return {
+    banner: elements.findIndex(
+      element => element.type === 'p' && element.props.children === 'preview'
+    ),
+    navbar: elements.findIndex(element => element.type === 'Navbar'),
     elementTypes: new Set(elements.map(element => element.type)),
     resourceUrls: renderedResourceUrls(elements),
     metadata,
     robots,
     config,
-    noindex: headers.some(entry =>
-      entry.headers.some(
-        header =>
-          header.key === 'X-Robots-Tag' &&
-          header.value === 'noindex, nofollow, noarchive'
-      )
+    noindex: headers.some(
+      entry =>
+        entry.source === '/:path*' &&
+        entry.headers.some(
+          header =>
+            header.key === 'X-Robots-Tag' &&
+            header.value === 'noindex, nofollow, noarchive'
+        )
     ),
   };
+}
+
+async function operatorInstructions(env: Env, staging: boolean) {
+  const config = load<{
+    default: (options: {
+      requestLocale: Promise<string>;
+    }) => Promise<{ messages: typeof fa }>;
+  }>('i18n/request.ts', env, {
+    'next-intl/server': { getRequestConfig: (create: unknown) => create },
+    '../locales/en.json': en,
+    '../locales/fa.json': fa,
+  });
+  for (const [locale, original] of Object.entries({ fa, en })) {
+    const { messages } = await config.default({
+      requestLocale: Promise.resolve(locale),
+    });
+    if (!staging) {
+      assert.equal(messages, original);
+      continue;
+    }
+    const { operatorOrders: orders, admin } = messages;
+    const originalOrders = original.operatorOrders;
+    const notice = originalOrders.previewOrder;
+    for (const key of [
+      'moneyHeld',
+      'cancelled',
+      'returned',
+      'stockUnavailable',
+    ] as const) {
+      assert.ok(orders[key].includes(notice), key);
+      assert.ok(!orders[key].includes(originalOrders.moneyHeld), key);
+    }
+    assert.ok(orders.moneyHeld.includes(originalOrders.cancelled));
+    assert.ok(orders.returned.includes(originalOrders.returned));
+    assert.ok(
+      orders.stockUnavailable.includes(originalOrders.previewStockUnavailable)
+    );
+    assert.ok(
+      !orders.stockUnavailable.includes(originalOrders.stockUnavailable)
+    );
+    assert.equal(orders.amount, originalOrders.previewAmount);
+    assert.equal(orders.mismatch, originalOrders.previewMismatch);
+    assert.equal(admin.outside, `${original.admin.previewReceived} ${notice}`);
+    assert.ok(!admin.outside.includes(original.admin.outside));
+  }
 }
 
 async function run() {
@@ -493,7 +550,7 @@ async function run() {
     type: 'order_paid',
     data: { orderId: 'synthetic-order', locale: 'en' },
   };
-  const stagingModes = [
+  const stagingModes: Env[] = [
     { KK_DEPLOYMENT_MODE: 'staging' },
     { KK_DEPLOYMENT_MODE: 'staging', VERCEL_ENV: 'production' },
     { VERCEL_ENV: 'preview' },
@@ -504,6 +561,7 @@ async function run() {
     { KK_DEPLOYMENT_MODE: 'production' },
     ...stagingModes,
   ]) {
+    await operatorInstructions(mode, stagingModes.includes(mode));
     const paymentAdapters = {
       './methods': methods,
       './adapters/offline': { OfflineAdapter: 'synthetic-offline' },
@@ -618,6 +676,29 @@ async function run() {
       page.resourceUrls.every(url => url.origin === renderingOrigin),
       'Staging renders no external resource URLs or connection hints'
     );
+    const english = await rendering(env, 'en');
+    for (const layout of [page, english]) {
+      assert.ok(layout.banner >= 0 && layout.banner < layout.navbar);
+      assert.equal(layout.metadata.robots.index, false);
+      assert.ok(layout.noindex);
+    }
+    const index = load<{ default: () => unknown[] }>('app/sitemap.ts', env, {});
+    assert.equal(index.default().length, 0);
+    for (const part of ['products', 'shops', 'static']) {
+      const segment = load<{ GET: () => Promise<Response> }>(
+        `app/sitemap/${part}.xml/route.ts`,
+        env,
+        {
+          'next/server': { NextResponse: Response },
+          '@/lib/public-product': {},
+          '@/lib/db': {},
+        }
+      );
+      const response = await segment.GET();
+      assert.equal(response.status, 404);
+      assert.equal(await response.text(), '');
+    }
+    assert.equal(page.elementTypes.has('StructuredData'), false);
     assert.equal(page.metadata.robots.index, false);
     assert.equal(page.metadata.robots.follow, false);
     assert.equal(await page.robots.text(), 'User-agent: *\nDisallow: /');
@@ -794,6 +875,8 @@ async function run() {
     ),
     new Set(['https://plausible.io', 'https://res.cloudinary.com'])
   );
+  assert.equal(normalPage.banner, -1);
+  assert.ok(normalPage.elementTypes.has('StructuredData'));
   assert.equal(normalPage.metadata.robots.index, true);
   assert.equal(
     await normalPage.robots.text(),

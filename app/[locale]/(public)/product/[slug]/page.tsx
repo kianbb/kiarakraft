@@ -1,3 +1,4 @@
+import { SampleMark } from '@/components/products/SampleMark';
 import type { Prisma } from '@prisma/client';
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
@@ -438,6 +439,7 @@ export default async function Page({ params }: { params: Params }) {
 
           <div className="min-w-0 space-y-5">
             <div className="space-y-2">
+              <SampleMark />
               <h1
                 className="text-[1.625rem] leading-(--leading-heading) font-extrabold wrap-anywhere lg:text-[2.125rem]"
                 dir="auto"

@@ -71,7 +71,9 @@ async function submit({ target, action, note }: Intent, locale: string) {
     if (res.ok) {
       const data = await res.json();
       if (kind === 'maker' && data.success && data.seller.id === id)
-        return data.emailSent ? 'saved' : 'emailFailed';
+        return data.emailSent || process.env.NEXT_PUBLIC_KK_STAGING === 'true'
+          ? 'saved'
+          : 'emailFailed';
       if (
         kind === 'moderation' &&
         data.result === (action === 'reject' ? 'rejected' : 'approved')
@@ -412,7 +414,15 @@ export function useDecisions(initial: Work) {
               </p>
             )}
             <p id={'help-' + id} className="text-caption text-muted-foreground">
-              {t(refused ? 'approvalHelp' : maker ? 'notesHelp' : 'reasonHelp')}
+              {t(
+                maker && process.env.NEXT_PUBLIC_KK_STAGING === 'true'
+                  ? 'previewEmail'
+                  : refused
+                    ? 'approvalHelp'
+                    : maker
+                      ? 'notesHelp'
+                      : 'reasonHelp'
+              )}
             </p>
           </>
         )}

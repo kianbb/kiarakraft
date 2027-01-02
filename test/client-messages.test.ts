@@ -223,7 +223,7 @@ test('each client translation group is supplied by an enclosing layout', () => {
     for (const client of clients) {
       assert.doesNotMatch(
         client.text,
-        /process\.env\.TRANSFER_/,
+        /process\.env\.(?:TRANSFER_|CONTACT_RECIPIENT|CONTACT_PHONE|KK_INVITE_CODES)/,
         client.fileName
       );
       for (const group of requiredGroups(client)) {

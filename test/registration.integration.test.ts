@@ -1,3 +1,4 @@
+import { registrationError, registrationMode } from '../lib/invites';
 import '../scripts/dev/guard-test.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -16,9 +17,13 @@ async function run() {
   const id = randomUUID();
   const ip = 'registration-' + id;
   const email = (n: number) => `maker-${n}-${id}@example.invalid`;
-  const emails = Array.from({ length: 8 }, (_, n) => email(n));
+  const emails = Array.from({ length: 11 }, (_, n) => email(n));
   const legacy = email(0).toUpperCase();
   emails.push(legacy);
+  const env: Record<string, string> = {};
+  const logs: unknown[][] = [];
+  const capture = (...args: unknown[]) => logs.push(args);
+  const logger = { ...console, log: capture, warn: capture, error: capture };
   const rateLimit = loadRoute<typeof import('../lib/rateLimit')>(
     'lib/rateLimit.ts',
     {
@@ -26,7 +31,7 @@ async function run() {
       './rate-limit-window': rateWindow,
       '@/lib/auth': { auth: async () => null },
     },
-    { globals: { setInterval: () => 0 } }
+    { console: logger, globals: { Response, setInterval: () => 0 } }
   );
 
   // Ensure both duplicate-email requests pass the initial lookup before either writes.
@@ -50,18 +55,24 @@ async function run() {
       bcryptjs: bcrypt,
       zod: { z },
       '@/lib/json-input': jsonInput,
+      '@/lib/invites': {
+        registrationError: (value: unknown) => registrationError(value, env),
+      },
       '@/lib/db': { prisma: db },
       '@/lib/auth-security': security,
       '@/lib/captcha': captcha,
       '@/lib/shop-handle': handles,
       '@/lib/rateLimit': rateLimit,
-    }
+    },
+    { console: logger }
   );
   const register = (
     n: number,
     shopName?: string,
     displayName = '  مریم  ',
-    address = email(n)
+    address = email(n),
+    inviteCode?: string,
+    role = 'SELLER'
   ) =>
     POST(
       new NextRequest('http://127.0.0.1/api/auth/register', {
@@ -76,7 +87,8 @@ async function run() {
           email: address,
           password: 'Synthetic42!Clay',
           name: '  نام خصوصی  ',
-          role: 'SELLER',
+          role,
+          inviteCode,
           shopName,
           displayName,
           region: ' همدان ',
@@ -172,6 +184,62 @@ async function run() {
     const duplicate = await register(0, 'New shop');
     assert.equal(duplicate.status, 400);
     assert.equal((await duplicate.json()).code, 'EMAIL_TAKEN');
+
+    const right = randomUUID();
+    const wrong = randomUUID();
+    const safe = (output: string) => {
+      assert.ok(
+        !output.includes(wrong) && !output.includes(right),
+        'Invite was disclosed'
+      );
+    };
+    assert.equal(registrationMode(env), 'open');
+    env.KK_DEPLOYMENT_MODE = 'staging';
+    for (const [n, role] of [
+      [8, 'BUYER'],
+      [9, 'SELLER'],
+    ] as const) {
+      const attempt = async (code: string | undefined, expected: number) => {
+        const response = await register(
+          n,
+          'Invite ' + id,
+          undefined,
+          email(n),
+          code,
+          role
+        );
+        assert.equal(response.status, expected);
+        const text = await response.text();
+        safe(text);
+        return JSON.parse(text);
+      };
+      delete env.KK_INVITE_CODES;
+      assert.equal(registrationMode(env), 'closed');
+      assert.equal((await attempt(right, 403)).code, 'REGISTRATION_CLOSED');
+      env.KK_INVITE_CODES = 'short';
+      assert.equal((await attempt('short', 403)).code, 'REGISTRATION_CLOSED');
+      env.KK_INVITE_CODES = [randomUUID(), right, randomUUID()].join(', ');
+      assert.equal(registrationMode(env), 'invite');
+      for (const code of [undefined, wrong])
+        assert.equal((await attempt(code, 403)).code, 'INVALID_INVITE');
+      assert.equal(await prisma.user.count({ where: { email: email(n) } }), 0);
+      const { user } = await attempt(right, 200);
+      assert.equal(user.role, role);
+      assert.equal(!!user.sellerProfile, role === 'SELLER');
+    }
+    for (let attempt = 0; attempt < 11; attempt++) {
+      const response = await register(
+        10,
+        'Limit',
+        undefined,
+        email(10),
+        attempt === 10 ? right : wrong
+      );
+      assert.equal(response.status, attempt === 10 ? 429 : 403);
+      safe(await response.text());
+    }
+    assert.equal(await prisma.user.count({ where: { email: email(10) } }), 0);
+    safe(JSON.stringify(logs));
   } finally {
     await prisma.sellerProfile.deleteMany({ where: { user: where } });
     await prisma.user.deleteMany({ where });

@@ -1,3 +1,10 @@
+import * as account from '../components/auth/AccountForm';
+import * as React from 'react';
+import * as forms from 'react-hook-form';
+import * as intl from 'next-intl';
+import AccessForm from '../components/auth/AccessForm';
+import { SampleMark } from '../components/products/SampleMark';
+import { registrationMode } from '../lib/invites';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
@@ -28,22 +35,23 @@ import * as jsonInput from '../lib/json-input';
 import type { PageProps } from '../components/InfoPage';
 
 // JSON.stringify snapshots from ad70c82, with terms and shipping updated
-// for the approved bank transfer and domestic delivery changes.
+// for transfer and delivery changes. The preview removes retired contact fields
+// and adds the phone label in terms. All other legal values stay pinned.
 // The localized terms labels used to be hard-coded in JSX, outside these snapshots.
 const baseline = {
   fa: {
-    terms: 'c7d7f3e7df1e5227a4faf9377860867a9b3e13e010ce9c86401e07eb26cc3c63',
-    privacy: '1c024f8e8f04d624c190204a69b2ca9755ac4e45af116306d3fc5464a3821006',
+    terms: '71d3c34f0480a0625e6b98e7bb64c8e33fd946814e50a5fdef434302b4b1f053',
+    privacy: '04e199b7a63377002dfa5bf65839664b064003997e2f96d6a0a29af7786a2a3a',
     refunds: '3723e068191bf6987f3d53e2f3849c43c01af586461a82fbfbc5b0be2b9828fb',
     shipping:
-      'd0c1899affdf369c3c701a0968fdc1b49fc2e2036830ac02d00bfe047ce68ae5',
+      '8e384e267288ac82b39e10edea4d57dba838f8e4f54282c74d73f3f50f990a83',
   },
   en: {
-    terms: '7725673042d8849bf52ba23885545290038b585aa1e4b9acbad60eeca276a95c',
-    privacy: 'c9354fe57319f4cee12c64c0d9fe3a48477ff422423f0fb1c10964dbb2caf2d0',
+    terms: 'b3f8d278effcdffef3372f7116db7e88c8f79ee8b6a4380d7f45a5ae5150848a',
+    privacy: '9b2e534c18497322f723bcb9d750987b91da256f8f49379242e8be0afc97c734',
     refunds: '1425be017e3206100bfea327e84116053ae9401263389185c94915b88cbc97a7',
     shipping:
-      '590342258a0be63b8a8ba2c73c7f017b85c08822134bb8a32d729fcafd708918',
+      '2ec2a89bf618d7b2baf51ab55dd2774fb0ee5651ce7bd36fd75cdf03028eded9',
   },
 };
 
@@ -53,8 +61,126 @@ function values(input: unknown): string[] {
     : Object.values(input as object).flatMap(values);
 }
 
+test('an invite arriving after mount only changes the code and clears the fragment', () => {
+  const location = new URL(
+    'https://example.invalid/fa/auth/register?role=seller#invite=initial-code'
+  );
+  const state = { page: 1 };
+  const window = Object.assign(new EventTarget(), {
+    location,
+    history: {
+      state,
+      replaceState(data: unknown, _: string, url: string) {
+        assert.equal(data, state);
+        location.href = new URL(url, location).href;
+      },
+    },
+  });
+  let cleanup: (() => void) | undefined;
+  let form: forms.UseFormReturn<account.AccountValues>;
+  const { default: Signup } = loadRoute<
+    typeof import('../components/auth/AccessForm')
+  >(
+    'components/auth/AccessForm.tsx',
+    {
+      react: {
+        ...React,
+        useEffect: (effect: () => typeof cleanup) => {
+          cleanup = effect();
+        },
+      },
+      'react/jsx-runtime': runtime,
+      'next/link': Link,
+      'next-auth/react': {},
+      'next-intl': intl,
+      'react-hook-form': {
+        ...forms,
+        useForm: (options: forms.UseFormProps<account.AccountValues>) =>
+          (form = forms.useForm<account.AccountValues>(options)),
+      },
+      '@/lib/use-hydrated': { useHydrated: () => false },
+      '@/lib/return-path': {},
+      './AccountForm': account,
+    },
+    { globals: { window } }
+  );
+  renderToStaticMarkup(
+    createElement(NextIntlClientProvider, {
+      locale: 'fa',
+      messages: fa,
+      timeZone: 'UTC',
+      children: createElement(Signup, {
+        mode: 'register',
+        registration: 'invite',
+        seller: true,
+      }),
+    })
+  );
+  assert.equal(form!.getValues('inviteCode'), 'initial-code');
+  assert.equal(location.hash, '');
+  form!.setValue('name', 'Synthetic maker');
+  form!.setValue('shopName', 'Draft shop');
+  form!.setValue('email', 'maker@example.invalid');
+  const draft = form!.getValues();
+  assert.equal(draft.shopName, 'Draft shop');
+  location.hash = '#invite=next%2Bcode%21';
+  window.dispatchEvent(new Event('hashchange'));
+  assert.equal(
+    location.href,
+    'https://example.invalid/fa/auth/register?role=seller'
+  );
+  assert.deepEqual(form!.getValues(), { ...draft, inviteCode: 'next+code!' });
+  cleanup!();
+  location.hash = '#invite=after-unmount';
+  window.dispatchEvent(new Event('hashchange'));
+  assert.equal(location.hash, '#invite=after-unmount');
+});
+
 for (const locale of ['fa', 'en'] as const) {
   const messages = { fa, en }[locale];
+  test(`${locale} signup and sample labels follow the preview settings`, context => {
+    const renderClient = (children: React.ReactNode) =>
+      renderToStaticMarkup(
+        createElement(NextIntlClientProvider, {
+          locale,
+          messages,
+          timeZone: 'UTC',
+          children,
+        })
+      );
+    const signup = (env: Record<string, string>) =>
+      renderClient(
+        createElement(AccessForm, {
+          mode: 'register',
+          registration: registrationMode(env),
+        })
+      );
+    const preview = { KK_DEPLOYMENT_MODE: 'staging' };
+    const closed = signup(preview);
+    assert.doesNotMatch(closed, /<form/);
+    assert.ok(closed.includes(messages.auth.registrationClosed));
+    const open = signup({});
+    assert.match(open, /<form/);
+    assert.doesNotMatch(open, /name="inviteCode"/);
+    const invited = signup({
+      ...preview,
+      KK_INVITE_CODES: 'only-on-the-server',
+    });
+    assert.match(invited, /name="inviteCode"/);
+    assert.ok(invited.includes(messages.auth.inviteHelp));
+    assert.doesNotMatch(invited, /only-on-the-server/);
+    const original = process.env.NEXT_PUBLIC_KK_STAGING;
+    context.after(() => {
+      if (original === undefined) delete process.env.NEXT_PUBLIC_KK_STAGING;
+      else process.env.NEXT_PUBLIC_KK_STAGING = original;
+    });
+    process.env.NEXT_PUBLIC_KK_STAGING = 'true';
+    assert.ok(
+      renderClient(createElement(SampleMark)).includes(messages.product.sample)
+    );
+    process.env.NEXT_PUBLIC_KK_STAGING = 'false';
+    assert.equal(renderClient(createElement(SampleMark)), '');
+  });
   test(`${locale} delivery numbers come from the rate table`, async () => {
     // Maker preparation, returns and payment processing have distinct timelines.
     const exceptions = new Set([
@@ -121,20 +247,33 @@ for (const locale of ['fa', 'en'] as const) {
     }
   });
 
+  let staging = false;
+  const support: { email?: string; phone?: string } = {};
   const modules = {
+    '@/lib/public-contact': { publicContact: () => support },
+    '@/lib/deployment-policy': { isStagingDeployment: () => staging },
+    '@/components/contact/ContactForm': () => createElement('form'),
     'react/jsx-runtime': runtime,
     'next/link': Link,
     'next-intl/server': {
       setRequestLocale: (lang: string) => assert.equal(lang, locale),
-      getTranslations: ({ namespace }: { namespace: keyof typeof messages }) =>
-        createTranslator({
+      getTranslations: ({
+        locale: requested,
+        namespace,
+      }: {
+        locale: string;
+        namespace: keyof typeof messages;
+      }) => {
+        assert.equal(requested, locale);
+        return createTranslator({
           locale,
           messages,
           namespace,
           onError: error => {
             throw error;
           },
-        }),
+        });
+      },
     },
   };
   const layout = loadRoute('components/InfoPage.tsx', modules);
@@ -144,6 +283,9 @@ for (const locale of ['fa', 'en'] as const) {
     }>(`app/[locale]/${path}/page.tsx`, {
       ...modules,
       '@/components/InfoPage': layout,
+      '@/components/auth/AccountForm': account,
+      '@/components/auth/RecoveryForm': () =>
+        assert.fail('Recovery is disabled in preview'),
       '@/lib/payments/methods': methods,
       '@/components/checkout/ShippingOptions': { ShippingOptions },
     });
@@ -153,6 +295,17 @@ for (const locale of ['fa', 'en'] as const) {
     assert.equal(html.match(/<h1\b/g)?.length, 1);
     return html;
   };
+
+  test(`${locale} preview recovery uses the route locale`, async () => {
+    staging = true;
+    try {
+      const html = await render('forgot-password');
+      assert.ok(html.includes(messages.auth.forgotPassword));
+      assert.ok(html.includes(messages.auth.previewRecovery));
+    } finally {
+      staging = false;
+    }
+  });
 
   test(`${locale} help links stay in the current language`, async () => {
     const html = await render('help');
@@ -174,6 +327,29 @@ for (const locale of ['fa', 'en'] as const) {
     }
   });
 
+  test(`${locale} contact and help reflect configured support and unavailable providers`, async () => {
+    delete support.email;
+    delete support.phone;
+    const empty = await render('contact');
+    assert.ok(empty.includes(messages.contact.supportOpens));
+    assert.doesNotMatch(empty, /<form|mailto:/);
+    support.email = 'desk@example.invalid';
+    assert.match(await render('contact'), /<form/);
+    support.phone = '+00 555';
+    staging = true;
+    const contact = await render('contact');
+    assert.doesNotMatch(contact, /<form/);
+    assert.ok(contact.includes(messages.contact.previewForm));
+    const help = await render('help');
+    for (const text of Object.values(messages.help.preview))
+      assert.ok(help.includes(text));
+    for (const html of [help, contact]) {
+      assert.ok(html.includes(support.email));
+      assert.ok(html.includes(support.phone));
+    }
+    staging = false;
+  });
+
   for (const topic of ['terms', 'privacy', 'refunds', 'shipping'] as const) {
     test(`${locale} ${topic} preserves every published value and links each section`, async () => {
       const original = messages[topic];
@@ -181,6 +357,16 @@ for (const locale of ['fa', 'en'] as const) {
         createHash('sha256').update(JSON.stringify(original)).digest('hex'),
         baseline[locale][topic]
       );
+      delete support.email;
+      delete support.phone;
+      const fallback = await render('legal/' + topic);
+      assert.ok(fallback.includes(`href="/${locale}/contact"`));
+      assert.doesNotMatch(fallback, /@kiarakraft|۱۲۳۴|1234|۹۱۲|912/);
+      support.phone = locale === 'fa' ? '+۰۰ ۵۵۵' : '+00 555';
+      const phoneOnly = await render('legal/' + topic);
+      assert.ok(phoneOnly.includes(support.phone));
+      assert.ok(phoneOnly.includes(`href="/${locale}/contact"`));
+      support.email = 'support@example.invalid';
       const html = await render('legal/' + topic);
       const anchors = Array.from(html.matchAll(/href="#([^"]+)"/g), m => m[1]);
       assert.ok(anchors.length > 0);
@@ -195,9 +381,8 @@ for (const locale of ['fa', 'en'] as const) {
         .replaceAll('&#x27;', "'")
         .replaceAll('&quot;', '"')
         .replaceAll('&amp;', '&');
-      const other = {
+      const other: string[] = {
         terms: [
-          'legal@kiarakraft.com',
           ...(locale === 'fa'
             ? ['پلتفرم', 'کاربر', 'فروشنده', 'خریدار', 'محتوا']
             : ['Platform', 'User', 'Seller', 'Buyer', 'Content']),
@@ -207,12 +392,9 @@ for (const locale of ['fa', 'en'] as const) {
           'Service Providers:',
           'Legal Authorities:',
           'Business Transfers:',
-          'privacy@kiarakraft.com',
         ],
-        refunds: ['refunds@kiarakraft.com'],
+        refunds: [],
         shipping: [
-          'shipping@kiarakraft.com',
-          'track@kiarakraft.com',
           messages.checkout.standardShipping,
           messages.checkout.expressShipping,
           messages.checkout.pickup,
@@ -220,11 +402,9 @@ for (const locale of ['fa', 'en'] as const) {
           messages.checkout.pickupDesc,
           locale === 'fa' ? '۵ تا ۷ روز کاری' : '5 to 7 working days',
           locale === 'fa' ? '۲ تا ۳ روز کاری' : '2 to 3 working days',
-          locale === 'fa' ? '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹' : '+98 912 345 6789',
         ],
       }[topic];
-      if (topic !== 'terms')
-        other.push(locale === 'fa' ? '+۹۸ ۲۱ ۱۲۳۴ ۵۶۷۸' : '+98 21 1234 5678');
+      other.push(support.email, support.phone);
       if (topic === 'terms' || topic === 'privacy') {
         const format = new Intl.NumberFormat(locale);
         for (let i = 1; i <= (topic === 'terms' ? 10 : 9); i++)
@@ -232,8 +412,18 @@ for (const locale of ['fa', 'en'] as const) {
       }
       if (topic === 'privacy' || topic === 'shipping') {
         const date = locale === 'fa' ? '۱۸ اوت ۲۰۲۵' : 'August 18, 2025';
-        assert.equal(text.split(date).length, 3);
-        assert.equal(html.match(/datetime="2025-08-18"/gi)?.length, 2);
+        const occurrences = topic === 'shipping' ? 1 : 2;
+        assert.equal(text.split(date).length, 1 + occurrences);
+        assert.equal(
+          html.match(/datetime="2025-08-18"/gi)?.length,
+          occurrences
+        );
+      }
+      if (topic === 'terms' || topic === 'shipping') {
+        assert.equal(html.match(/datetime="2027-01-02"/gi)?.length, 1);
+        assert.ok(
+          text.includes(locale === 'fa' ? '۲ ژانویهٔ ۲۰۲۷' : 'January 2, 2027')
+        );
       }
       if (topic === 'shipping') {
         assert.deepEqual(
@@ -263,13 +453,37 @@ for (const locale of ['fa', 'en'] as const) {
   }
 }
 
+test('public contact settings are optional and structured data uses only configured fields', () => {
+  const env: Record<string, string> = {};
+  const { contactPoint, publicContact } = loadRoute<
+    typeof import('../lib/public-contact')
+  >(
+    'lib/public-contact.ts',
+    { './valid-email': { isValidFormEmail } },
+    { env }
+  );
+  assert.equal(contactPoint(), undefined);
+  env.CONTACT_RECIPIENT = ' desk@example.invalid ';
+  assert.equal(contactPoint()?.email, 'desk@example.invalid');
+  assert.equal(contactPoint()?.telephone, undefined);
+  env.CONTACT_PHONE = '+۰۰ ۵۵۵';
+  assert.equal(contactPoint()?.telephone, env.CONTACT_PHONE);
+  env.CONTACT_RECIPIENT = 'bad';
+  assert.equal(publicContact().email, undefined);
+  assert.equal(contactPoint()?.telephone, env.CONTACT_PHONE);
+});
+
 test('contact validates both encodings, sends unmodified text once and never returns provider details', async () => {
+  let staging = false;
+  let recipient = 'support@example.invalid';
   const sent: EmailMessage[] = [];
   let fault = 'none';
   let limited = false;
   const { POST } = loadRoute<{ POST: (req: NextRequest) => Promise<Response> }>(
     'app/api/contact/route.ts',
     {
+      '@/lib/public-contact': { publicContact: () => ({ email: recipient }) },
+      '@/lib/deployment-policy': { isStagingDeployment: () => staging },
       '@/lib/json-input': jsonInput,
       '@/lib/input-sanitization': { escapeHtml },
       '@/lib/valid-email': { isValidFormEmail },
@@ -316,6 +530,13 @@ test('contact validates both encodings, sends unmodified text once and never ret
     message: '  سلام\n"quote" <tag> & https://example.invalid/?a=b&x=y\n ',
   };
   const json = JSON.stringify(input);
+  staging = true;
+  assert.equal((await contact(json)).status, 503);
+  staging = false;
+  recipient = '';
+  assert.equal((await contact(json)).status, 503);
+  assert.equal(sent.length, 0);
+  recipient = 'support@example.invalid';
   for (const response of [
     await contact(json),
     await contact(
@@ -328,6 +549,7 @@ test('contact validates both encodings, sends unmodified text once and never ret
   }
   assert.equal(sent.length, 2);
   for (const mail of sent) {
+    assert.equal(mail.to, recipient);
     assert.equal(
       mail.text,
       `${input.name} <${input.email}>\n\n${input.message}`

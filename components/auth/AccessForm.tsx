@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getCsrfToken, getSession } from 'next-auth/react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useForm, useFormState, useWatch } from 'react-hook-form';
@@ -58,12 +58,14 @@ async function signIn(
 export default function AccessForm({
   mode,
   seller,
+  registration = 'open',
   registered,
   cartLogin,
   callbackUrl,
 }: {
   mode: 'register' | 'login';
   seller?: boolean;
+  registration?: 'open' | 'invite' | 'closed';
   registered?: boolean;
   cartLogin?: boolean;
   callbackUrl?: string;
@@ -75,7 +77,24 @@ export default function AccessForm({
     shouldFocusError: false,
     defaultValues: { role: seller ? 'SELLER' : 'BUYER' },
   });
-  const { register, setError } = form;
+  const { register, setError, setValue } = form;
+  useEffect(() => {
+    if (registration !== 'invite') return;
+    function readInvite() {
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      const invite = fragment.get('invite');
+      if (invite === null) return;
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search
+      );
+      setValue('inviteCode', invite);
+    }
+    readInvite();
+    window.addEventListener('hashchange', readInvite);
+    return () => window.removeEventListener('hashchange', readInvite);
+  }, [registration, setValue]);
   const { errors } = useFormState({ control: form.control });
   const role = useWatch({ control: form.control, name: 'role' });
   const [created, setCreated] = useState(false);
@@ -91,6 +110,7 @@ export default function AccessForm({
   const login = `/${locale}/auth/login${query}`;
 
   async function onSubmit({
+    inviteCode,
     email,
     password,
     name,
@@ -108,6 +128,7 @@ export default function AccessForm({
           redirect: 'error',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            inviteCode,
             name,
             email,
             password,
@@ -119,6 +140,10 @@ export default function AccessForm({
         const result = await response.json();
         if (!response.ok) {
           switch (result.code) {
+            case 'REGISTRATION_CLOSED':
+              return setFailure(t('registrationClosed'));
+            case 'INVALID_INVITE':
+              return setError('inviteCode', { message: t('invalidInvite') });
             case 'EMAIL_TAKEN':
             case 'INVALID_EMAIL':
               return setError('email', {
@@ -155,6 +180,16 @@ export default function AccessForm({
     }
     setCreated(true);
   }
+
+  if (registration === 'closed')
+    return (
+      <AccountPage title={t(mode)}>
+        <p>{t('registrationClosed')}</p>
+        <Link className={accountLink} href={login}>
+          {t('login')}
+        </Link>
+      </AccountPage>
+    );
 
   if (created) {
     return (
@@ -227,6 +262,25 @@ export default function AccessForm({
       >
         {registering && (
           <>
+            {registration === 'invite' && (
+              <div className="space-y-1">
+                <Field
+                  label={t('inviteCode')}
+                  help="invite-help"
+                  autoComplete="off"
+                  field={register('inviteCode', {
+                    required: t('invalidInvite'),
+                  })}
+                  error={errors.inviteCode?.message}
+                />
+                <p
+                  id="invite-help"
+                  className="text-caption text-muted-foreground"
+                >
+                  {t('inviteHelp')}
+                </p>
+              </div>
+            )}
             <fieldset className="min-w-0 space-y-2">
               <legend className="mb-2 font-semibold">{t('role')}</legend>
               {(['BUYER', 'SELLER'] as const).map(value => (

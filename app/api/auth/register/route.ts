@@ -1,3 +1,4 @@
+import { registrationError } from '@/lib/invites';
 import { INVALID_JSON, readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -71,6 +72,8 @@ export const POST = withRateLimit(
           { status: 400 }
         );
       const body = json.data;
+      const denied = registrationError(body.inviteCode);
+      if (denied) return NextResponse.json({ code: denied }, { status: 403 });
       const {
         email,
         password,

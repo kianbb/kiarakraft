@@ -1,4 +1,5 @@
 import { getRequestConfig } from 'next-intl/server';
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import en from '../locales/en.json';
 import fa from '../locales/fa.json';
 
@@ -23,6 +24,28 @@ function getTimeZoneForLocale(locale: Locale): string {
   return locale === 'en' ? 'UTC' : 'Asia/Tehran';
 }
 
+// The server order list and client-side actions and returns queue must
+// give the same instructions. Keep the shared locale dictionaries intact.
+function messagesFor(locale: Locale) {
+  const messages = messagesMap[locale];
+  if (!isStagingDeployment()) return messages;
+  const { operatorOrders: orders, admin } = messages;
+  const notice = orders.previewOrder;
+  return {
+    ...messages,
+    operatorOrders: {
+      ...orders,
+      moneyHeld: `${orders.cancelled} ${notice}`,
+      cancelled: `${orders.cancelled} ${notice}`,
+      returned: `${orders.returned} ${notice}`,
+      stockUnavailable: `${orders.previewStockUnavailable} ${notice}`,
+      amount: orders.previewAmount,
+      mismatch: orders.previewMismatch,
+    },
+    admin: { ...admin, outside: `${admin.previewReceived} ${notice}` },
+  };
+}
+
 // next-intl 4: the locale arrives through `requestLocale`, which reflects the
 // `[locale]` segment registered with `setRequestLocale`, or an explicit
 // override such as `getTranslations({ locale })`.
@@ -31,7 +54,7 @@ export default getRequestConfig(async ({ requestLocale }) => {
 
   return {
     locale: chosen,
-    messages: messagesMap[chosen],
+    messages: messagesFor(chosen),
     timeZone: getTimeZoneForLocale(chosen),
     onError: error => {
       console.error('[i18n] Translation error for locale', chosen, error);

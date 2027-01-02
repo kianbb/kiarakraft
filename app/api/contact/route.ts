@@ -1,3 +1,5 @@
+import { publicContact } from '@/lib/public-contact';
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import type { NextRequest } from 'next/server';
 import { readJsonObject } from '@/lib/json-input';
 import { withRateLimit, createRateLimiter } from '@/lib/rateLimit';
@@ -11,6 +13,8 @@ const contactRateLimit = createRateLimiter({
 });
 
 const submit = withRateLimit(contactRateLimit, async (req: NextRequest) => {
+  if (isStagingDeployment())
+    return Response.json({ error: 'PREVIEW_UNAVAILABLE' }, { status: 503 });
   const contentType = req.headers.get('content-type')?.split(';')[0].trim();
   let payload: Record<string, unknown>;
 
@@ -42,9 +46,13 @@ const submit = withRateLimit(contactRateLimit, async (req: NextRequest) => {
     return Response.json({ error: 'INVALID_FIELDS', fields }, { status: 400 });
   }
 
+  const { email: recipient } = publicContact();
+  if (!recipient)
+    return Response.json({ error: 'SUPPORT_UNAVAILABLE' }, { status: 503 });
+
   // Keep user text out of mail headers. Escape only the HTML representation.
   const result = await sendEmail({
-    to: process.env.CONTACT_RECIPIENT || 'info@kiarakraft.com',
+    to: recipient,
     subject: 'New contact message',
     text: `${name} <${email}>\n\n${message}`,
     html: `<p dir="auto">${escapeHtml(name)} &lt;${escapeHtml(email)}&gt;</p>

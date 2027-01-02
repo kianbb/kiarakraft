@@ -1,21 +1,61 @@
+import en from '../../locales/en.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import sanitizeHtml from 'sanitize-html';
 import fa from '../../locales/fa.json' with { type: 'json' };
 
 // Target: 200. Raise a limit only with a reason in the commit message.
-const limitsKB = { default: 205, '/fa/contact': 212, '/fa/auth/login': 212 };
-const headings = {
-  '/fa': fa.home.hero.heading,
-  '/fa/explore': fa.explore.title,
-  '/fa/product/synthetic-ceramic-bowl': 'کاسه سفالی نمونه',
-  '/fa/shop/synthetic-studio': 'Synthetic Studio',
-  '/fa/sell': fa.sell.title,
-  '/fa/help': fa.help.title,
-  '/fa/contact': fa.contact.title,
-  '/fa/auth/login': fa.auth.login,
-  '/fa/cart': fa.cart.title,
-};
+const limitsKB = { default: 205, contact: 212, 'auth/login': 212 };
+// Registration and recovery share the account form and its login budget.
+const accountForms = new Set([
+  'auth/register',
+  'forgot-password',
+  'reset-password',
+]);
+
+export function publicHeadings(preview = false) {
+  const headings = {};
+  for (const [locale, t] of Object.entries({ fa, en })) {
+    const product = preview ? 'sample-bowl' : 'synthetic-ceramic-bowl';
+    const shop = preview ? 'sample-isfahan' : 'synthetic-studio';
+    const pages = {
+      '': t.home.hero.heading,
+      explore: t.explore.title,
+      ['product/' + product]: preview
+        ? locale === 'fa'
+          ? 'شکلات‌خوری میناکاری'
+          : 'Enamelled lidded bowl'
+        : locale === 'fa'
+          ? 'کاسه سفالی نمونه'
+          : 'Synthetic Ceramic Bowl',
+      ['shop/' + shop]: preview
+        ? locale === 'fa'
+          ? 'کارگاه نمونهٔ اصفهان'
+          : 'Sample Isfahan'
+        : 'Synthetic Studio',
+      sell: t.sell.title,
+      about: t.about.title,
+      help: t.help.title,
+      contact: t.contact.title,
+      'legal/photo-credits': t.credits.title,
+      'legal/privacy': t.privacy.title,
+      'legal/terms': t.terms.title,
+      'legal/refunds': t.refunds.title,
+      'legal/shipping': t.shipping.title,
+      'auth/login': t.auth.login,
+      'auth/register': t.auth.register,
+      'forgot-password': t.auth.forgotPassword,
+      'reset-password': t.auth.resetPassword,
+      cart: t.cart.title,
+      checkout: t.checkout.title,
+      'order/placed': t.order.paymentFailed,
+      'order/failed': t.order.paymentFailed,
+    };
+    for (const [route, heading] of Object.entries(pages))
+      headings['/' + locale + (route ? '/' + route : '')] = heading;
+  }
+  return headings;
+}
 
 // Flight normally separates rows with newlines. Long text and typed arrays
 // instead have a hexadecimal byte length and can contain arbitrary newlines.
@@ -71,7 +111,7 @@ function moduleScripts(path, flight) {
   return sources;
 }
 
-export function firstLoadScripts(path, html) {
+export function firstLoadScripts(path, html, heading = publicHeadings()[path]) {
   const tags = new Set();
   const titles = [];
   const flight = [];
@@ -99,18 +139,15 @@ export function firstLoadScripts(path, html) {
     },
   });
   // A late error/404 heading alongside the expected one must also fail.
-  assert.deepEqual(
-    titles,
-    [headings[path]],
-    `Unexpected page heading on ${path}`
-  );
+  assert.deepEqual(titles, [heading], `Unexpected page heading on ${path}`);
   assert.ok(tags.size, `No first-load scripts found on ${path}`);
   const modules = moduleScripts(path, flight);
   for (const src of tags) modules.delete(src);
   return { tags, modules };
 }
 
-export async function checkPageWeight(request) {
+export async function checkPageWeight(request, preview = false) {
+  const headings = publicHeadings(preview);
   const sizes = new Map();
   const failures = [];
   async function measure(sources) {
@@ -133,12 +170,49 @@ export async function checkPageWeight(request) {
     const page = await request(path);
     assert.equal(page.status, 200, path);
     assert.match(page.headers.get('content-type'), /text\/html/, path);
-    assert.match(page.text, /<html[^>]*lang="fa"/, path);
-    const { tags, modules } = firstLoadScripts(path, page.text);
+    const locale = path.split('/')[1];
+    assert.match(page.text, new RegExp(`<html[^>]*lang="${locale}"`), path);
+    const t = locale === 'fa' ? fa : en;
+    const visible = sanitizeHtml(page.text, {
+      allowedTags: [],
+      allowedAttributes: {},
+    });
+    assert.equal(visible.includes(t.home.preview), preview, path);
+    assert.equal(
+      page.text.includes(`href="/${locale}/legal/photo-credits"`),
+      preview,
+      path
+    );
+    const sampleMark = `>${t.product.sample}</span>`;
+    if (
+      !preview ||
+      /^\/(?:fa|en)(?:$|\/explore|\/product\/|\/shop\/)/.test(path)
+    ) {
+      assert.equal(page.text.includes(sampleMark), preview, path);
+    }
+    if (preview) {
+      if (path.endsWith('/checkout') || path.includes('/order/'))
+        assert.ok(visible.includes(t.order.previewPayment), path);
+      if (path.endsWith('/contact'))
+        assert.ok(visible.includes(t.contact.previewForm), path);
+      if (path.endsWith('/forgot-password'))
+        assert.ok(visible.includes(t.auth.previewRecovery), path);
+      assert.match(page.headers.get('x-robots-tag') ?? '', /noindex/, path);
+      assert.match(
+        page.text,
+        /<meta name="robots" content="[^"]*noindex/,
+        path
+      );
+      assert.doesNotMatch(page.text, /application\/ld\+json/, path);
+    }
+    const { tags, modules } = firstLoadScripts(path, page.text, headings[path]);
     const tagBytes = await measure(tags);
     const moduleBytes = await measure(modules);
     const bytes = tagBytes + moduleBytes;
-    const limit = limitsKB[path] ?? limitsKB.default;
+    const route = path.slice(4);
+    const limit =
+      limitsKB[accountForms.has(route) ? 'auth/login' : route] ??
+      limitsKB.default;
     const summary = `${path} JS ${kb(bytes)} KB (limit ${limit} KB)`;
     console.log(
       `${summary}, tags ${kb(tagBytes)} KB, additional module references ${kb(moduleBytes)} KB, HTML ${kb(gzipSync(page.text).length)} KB gzipped`

@@ -1,6 +1,6 @@
 # Staging
 
-Staging is a separate, access-protected environment for verifying a reviewed revision with synthetic data. It must not share production database credentials, customer records, authentication secrets or provider capabilities. A local production build is useful verification but is not hosted staging.
+The owner selected an open preview on kiarakraft.com on 2 January 2027. Visitors can browse the site while it is being built. Registration requires an invitation, and only signed-in accounts can place test orders or use seller tools. The preview uses staging mode and a new, separate database with sample content. It must not share production database credentials, customer records, authentication secrets or provider capabilities. A local production build is useful verification but is not hosted staging.
 
 The configuration and build guards described here are repository controls. Hosting access restrictions, dedicated database provisioning, secret separation and the deployed revision must also be verified externally before use. No hosted deployment is established by this document.
 
@@ -23,13 +23,31 @@ The staging database must contain the expected `kk_staging_guard.identity` marke
 
 Provider credentials and paid capabilities are not permitted in this staging mode. Keep paid admission settings disabled and use synthetic/offline behavior. A provider experiment requires a separately reviewed configuration and explicit bounded authorization; do not add keys to make a staging guard pass.
 
+## Invitations and support
+
+Set the server-only `KK_INVITE_CODES` to comma-separated or newline-separated random codes. Whitespace around entries is trimmed. Entries shorter than 12 characters are ignored. With no valid entry, registration stays closed. Codes are shared and case-sensitive. Remove an entry to stop new registrations with that code. Existing accounts keep their access. The ordinary registration limit includes wrong codes.
+
+Give an invited tester the code privately, or use the localized registration path `/fa/auth/register#invite=…` or `/en/auth/register?role=seller#invite=…` with a URL-encoded fragment. Never use a query parameter for the code. The form removes the fragment and submits the code only in the POST body. Do not log request bodies or share invitation links in tickets.
+
+The optional server settings `CONTACT_RECIPIENT` and `CONTACT_PHONE` are **public**. Leave them empty until support is available. The email also receives contact form messages outside staging. The sender is independent. Rebuild when changing settings that affect static pages. In the preview, testers can reply to their inviter. Recovery emails, contact submissions, receipts and photo uploads are off. Makers can save listings without photos. Do not supply transfer settings or send money.
+
 ## Provisioning and access
 
 Provision an empty dedicated database and a restricted staging role. Establish its synthetic identity under an authorized provisioning operation, apply reviewed forward migrations, and load synthetic fixtures only. The identity marker is not authorization to relabel an existing production database. Do not create it on a target whose ownership and contents are uncertain.
 
+The functions run in Frankfurt (`fra1` in `vercel.json`), next to the database. Keep both in the same region. Add `connection_limit=10` to the pooled `DATABASE_URL`: the default is one connection per instance, which makes parallel pages wait and can stop the build with `P2028`.
+
 The application role should have only the privileges it needs; do not grant it control of the identity marker. Keep migration permissions separate where supported. Review provider capabilities and database targets before enabling a build that can reach them.
 
-Protect staging pages and APIs with hosting access controls, including alternate deployment URLs and any automation access. Verify an unauthenticated request is denied before using synthetic test credentials. Do not assume an unlisted URL is private.
+Keep internal staging and alternate deployment URLs protected. Public browsing applies only to the owner-approved preview. Check the preview while signed out and verify that protected pages, API data and operator actions still require authorization. Hosting access changes remain a separate owner decision.
+
+## Sample content
+
+After provisioning and migrations, before inviting anyone, run `node scripts/staging/seed-samples.mjs` from an authorized staging runner with locked dependencies installed. Supply `KK_SAMPLE_OPERATOR_EMAIL` and `KK_SAMPLE_OPERATOR_PASSWORD` only to this process through its private environment. Use a dedicated operator login with a password of at least 16 characters and at most 72 UTF-8 bytes. Keep these settings out of the deployment environment, command history and logs.
+
+The script requires explicit staging mode. It verifies both database targets and checks the marker on the direct connection that performs the transaction. The direct role needs insert access including categories. Keep the runtime role restricted. An empty database receives three verified shops with disabled maker logins, eight products including one sold out, photos, facts, translations and one operator with a bcrypt password hash. No orders or reviews are generated. An unchanged rerun with the same credentials makes no writes. Foreign accounts, shops, products, orders, reviews or changed sample content stop setup. Investigate a refusal without clearing the database. The guarded build never runs this script.
+
+Photo sources and cropping notes are on `/fa/legal/photo-credits` and `/en/legal/photo-credits`. Both are linked from the preview footer. Keep the credits with the bundled images.
 
 ## Guarded build
 
@@ -52,10 +70,12 @@ Select this entry point in the hosting build configuration. Merely committing th
 ## Review and verification
 
 1. Select a reviewed revision and run the local verification, integration tests and isolated build.
-2. Confirm hosting access protection, separate secrets and the dedicated database identity. Keep this evidence private and redact values.
+2. Confirm the intended hosting access for each URL, separate secrets and the dedicated database identity. Keep this evidence private and redact values.
 3. Run the guarded staging build for that exact revision. A guard failure must stop the build; do not bypass it with local mode or a production URL.
 4. Verify the deployed revision and access restrictions, then exercise Persian/English pages and the affected buyer/seller/admin flows using synthetic accounts.
 5. Review application logs and failure behavior without exposing credentials or private data. Record what was actually tested, what was mocked, and any remaining limits.
+
+On the authorized public preview, run `node test/preview.http.test.mjs` with only `KK_DEPLOYMENT_MODE=staging` and the canonical HTTPS `PUBLIC_APP_BASE`. This read-only check covers Persian and English public pages, preview notices, sample marks, page weight, indexing headers, structured data and sitemaps. It expects the original sample bowl and Isfahan shop. Never target the hosted preview with the database-writing local application suite.
 
 GitHub environment reviewers protect only jobs that reference that environment. Review hosting integrations and automatic preview/production deployments independently. A public PR can also trigger external hosting; verify that path before publishing a branch.
 

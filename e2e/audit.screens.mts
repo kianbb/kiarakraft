@@ -69,7 +69,7 @@ for (const locale of locales) {
           nav.getByRole('link', { name: t.navigation.brand })
         ).toBeVisible();
         await expect(storefront.getByRole('contentinfo')).toContainText(
-          t.footer.address
+          'support@example.invalid'
         );
         expect(
           await storefront.evaluate(

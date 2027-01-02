@@ -91,6 +91,66 @@ for (const locale of locales) {
     await expect(quantity).toHaveValue(number.format(2));
   });
 
+  test(`${locale} checkout can retry a failed address chunk without losing the cart`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    // Discover the hashed editor chunk in this build, then keep that script
+    // alone unavailable on a fresh visit. The addresses API stays available.
+    const scripts = new Set<string>();
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/_next/static/chunks/'))
+        scripts.add(request.url());
+    });
+    await openPage(page, locale, '/checkout');
+    const address = page.getByRole('radio').first();
+    await expect(address).toBeChecked();
+    const summary = page.getByRole('region', { name: t.orderSummary });
+    const original = await summary.innerText();
+    const chunks: string[] = [];
+    for (const url of scripts) {
+      const script = await (await page.request.get(url)).text();
+      if (
+        script.includes('/api/addresses') &&
+        script.includes('addressLoadFailed')
+      )
+        chunks.push(url);
+    }
+    expect(chunks).toHaveLength(1);
+    // The browser or the chunk loader may ask again by itself.
+    let offline = true;
+    let blocked = 0;
+    await page.context().route(chunks[0], route => {
+      if (!offline) return route.fallback();
+      blocked++;
+      return route.abort('failed');
+    });
+    await page.reload();
+    const failure = page
+      .getByRole('alert')
+      .filter({ hasText: t.addressLoadFailed });
+    await expect(failure).toBeVisible();
+    expect(blocked).toBeGreaterThan(0);
+    await expect(page.locator('[aria-current="step"]')).toContainText(
+      t.shippingAddress
+    );
+    await expect(summary).toBeVisible();
+    expect(await summary.innerText()).toBe(original);
+    offline = false;
+    await failure.getByRole('button', { name: cart.retry }).click();
+    await expect(address).toBeChecked();
+    await expect(failure).toHaveCount(0);
+    await expect(page.locator('[aria-current="step"]')).toContainText(
+      t.shippingAddress
+    );
+    expect(await summary.innerText()).toBe(original);
+    await page.getByRole('button', { name: common.next, exact: true }).click();
+    await expect(page.locator('[aria-current="step"]')).toContainText(
+      t.shippingMethod
+    );
+  });
+
   test(`${locale} reconnect preserves a saved address choice and a new draft through a failed address read`, async ({
     scenario,
   }) => {

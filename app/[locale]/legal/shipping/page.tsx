@@ -7,7 +7,7 @@ import {
   legalDates,
   pageMetadata,
   pageText,
-  supportPhone,
+  LegalContact,
   type PageProps,
 } from '@/components/InfoPage';
 
@@ -31,7 +31,12 @@ export default async function ShippingPage(props: PageProps) {
       intro={
         <>
           <p>{t('description')}</p>
-          {legalDates(locale, t('lastUpdated'), t('effectiveDate'))}
+          {legalDates(
+            locale,
+            t('lastUpdated'),
+            '2027-01-02',
+            t('effectiveDate')
+          )}
           <p>{t('shippingNotice')}</p>
         </>
       }
@@ -130,27 +135,14 @@ export default async function ShippingPage(props: PageProps) {
           body: (
             <>
               <p>{t('supportDescription')}</p>
-              <Definitions
-                items={[
-                  [
-                    t('generalInquiries'),
-                    <bdi key="shipping">shipping@kiarakraft.com</bdi>,
-                  ],
-                  [
-                    t('orderTracking'),
-                    <bdi key="tracking">track@kiarakraft.com</bdi>,
-                  ],
-                  [t('phoneSupport'), supportPhone(locale)],
+              <LegalContact
+                locale={locale}
+                link={labels('contact')}
+                emailLabel={t('generalInquiries')}
+                phoneLabel={t('phoneSupport')}
+                details={[
                   [t('hours'), t('supportHours')],
                   [t('responseTime'), t('supportResponseTime')],
-                  [
-                    t('emergency'),
-                    <bdi key="phone" dir="ltr">
-                      {locale === 'fa'
-                        ? '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹'
-                        : '+98 912 345 6789'}
-                    </bdi>,
-                  ],
                 ]}
               />
             </>

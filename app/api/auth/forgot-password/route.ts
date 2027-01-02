@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { log } from '@/lib/log';
 import { prisma } from '@/lib/prisma';
@@ -27,6 +28,11 @@ const handleForgotPassword = withCSRF(async function (
   requestStartedAt: number
 ) {
   try {
+    if (isStagingDeployment())
+      return NextResponse.json(
+        { error: 'PREVIEW_UNAVAILABLE' },
+        { status: 503 }
+      );
     const body = await readResetBody(request);
     const { email, locale } = forgotPasswordSchema.parse(body);
 

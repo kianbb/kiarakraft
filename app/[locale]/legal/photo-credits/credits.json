@@ -1,0 +1,58 @@
+{
+  "bowl.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Esfahan_Craftsman_Art.jpg",
+    "author": "M@Mad on Flickr",
+    "licence": "CC BY 2.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/2.0",
+    "title": "Esfahan Craftsman Art"
+  },
+  "box.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Boite_khatam.jpg",
+    "author": "Fabienkhan",
+    "licence": "Public domain",
+    "licenceUrl": "https://commons.wikimedia.org/wiki/Template:PD-self",
+    "title": "Boite khatam"
+  },
+  "board.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Persian_Backgammon_board_made_in_Khatam_technique.jpg",
+    "author": "Nikos Kitsakis",
+    "licence": "CC BY 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by/4.0",
+    "title": "Persian Backgammon board made in Khatam technique"
+  },
+  "dishes.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Meenakaari_art_from_Iran.jpg",
+    "author": "Interesting009",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "title": "Meenakaari art from Iran"
+  },
+  "kilim.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Bijar_Kilim_19th_century.jpg",
+    "author": "Photographer uncredited; source: Mohammad Tehrani, item 127",
+    "licence": "Public domain",
+    "licenceUrl": "https://commons.wikimedia.org/wiki/Template:PD-Art",
+    "title": "Bijar Kilim 19th century"
+  },
+  "green.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Bowl,_Iran,_10th_or_11th_century_AD,_earthenware_with_slip-painted_decoratino_under_green_glaze_-_Cincinnati_Art_Museum_-_DSC04156.JPG",
+    "author": "Daderot",
+    "licence": "CC0",
+    "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "title": "Bowl, Iran, 10th or 11th century AD, earthenware with slip-painted decoratino under green glaze - Cincinnati Art Museum - DSC04156"
+  },
+  "cushion.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Farwayart-handwoven-Termeh-pillow.jpg",
+    "author": "Sr3207",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "title": "Farwayart-handwoven-Termeh-pillow"
+  },
+  "termeh.webp": {
+    "pageUrl": "https://commons.wikimedia.org/wiki/File:Farwayart-Termeh-mandala-wall_hanging.jpg",
+    "author": "Sr3207",
+    "licence": "CC BY-SA 4.0",
+    "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "title": "Farwayart-Termeh-mandala-wall hanging"
+  }
+}

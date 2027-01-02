@@ -143,6 +143,7 @@ export function OrderActions({
   order: OperatorOrder;
   onRead: (order: OperatorOrder) => void;
 }) {
+  const preview = process.env.NEXT_PUBLIC_KK_STAGING === 'true';
   const t = useTranslations('operatorOrders');
   const checkout = useTranslations('checkout');
   const seller = useTranslations('seller');
@@ -446,10 +447,16 @@ export function OrderActions({
                 {target === 'send' && pickup && (
                   <span className="mt-2 block">{seller('confirmPickup')}</span>
                 )}
-                {email && <span className="mt-2 block">{t('email')}</span>}
-                {target === 'cancel' && status === 'PAID' && (
+                {email && (
+                  <span className="mt-2 block">
+                    {t(preview ? 'previewEmail' : 'email')}
+                  </span>
+                )}
+                {(preview
+                  ? target === 'cancel' || target === 'return'
+                  : target === 'cancel' && status === 'PAID') && (
                   <span className="mt-2 block font-bold text-warning">
-                    {t('moneyHeld')}
+                    {t(preview ? 'previewOrder' : 'moneyHeld')}
                   </span>
                 )}
               </DialogDescription>
