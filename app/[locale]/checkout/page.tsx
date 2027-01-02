@@ -29,14 +29,10 @@ import {
 import { formatPrice } from '@/lib/utils';
 import { displayDigits } from '@/lib/digits';
 import { contentLang } from '@/lib/persian-text';
-import { SHIPPING_PRICES, type ShippingMethod } from '@/lib/shipping';
+import { shippingPriceToman, type ShippingMethod } from '@/lib/shipping';
+import { bankTransfer, paymentMethods } from '@/lib/payments/methods';
 import { checkoutRequest, type DeliveryAddress } from '@/lib/checkout-review';
 import type { CartLine } from '@/lib/cart';
-
-const payments = {
-  cash_on_delivery: 'cashOnDelivery',
-  bank_transfer: 'bankTransfer',
-} as const;
 
 export default function CheckoutPage() {
   return <PurchasePage page="checkout" content={Checkout} />;
@@ -51,14 +47,15 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
   const common = useTranslations('common');
   const [step, setStep] = useState(1);
   const heading = useRef<HTMLHeadingElement>(null);
-  const paymentGroup = useRef<HTMLFieldSetElement>(null);
   const [address, setAddress] = useState<DeliveryAddress | null>(null);
   const [shipping, setShipping] = useState<ShippingMethod | null>(null);
   const [payment, setPayment] =
-    useState<keyof typeof payments>('cash_on_delivery');
+    useState<(typeof paymentMethods)[number]>(bankTransfer);
   const [revisedLines, setRevisedLines] = useState<CartLine[] | null>();
   const lines = revisedLines === undefined ? initialLines : revisedLines;
-  const [prices, setPrices] = useState(SHIPPING_PRICES);
+  const [prices, setPrices] = useState<Partial<Record<ShippingMethod, number>>>(
+    {}
+  );
   const [changes, setChanges] = useState<{
     titles: string[];
     address?: 'addressChanged' | 'addressGone';
@@ -78,7 +75,9 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
     (sum, item) => sum + item.product.priceToman * item.quantity,
     0
   );
-  const shippingPrice = shipping ? prices[shipping] : null;
+  const shippingPrice = shipping
+    ? (prices[shipping] ?? shippingPriceToman(shipping))
+    : null;
 
   useEffect(() => {
     if (changes) revisionNotice.current?.focus();
@@ -102,7 +101,7 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
       const response = await fetch(`/api/payments/create?locale=${locale}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify({ orderId, paymentMethod: payment.id }),
       });
       const result = await response.json();
       if (
@@ -359,7 +358,6 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
           {step === 3 && address && shipping && (
             <>
               <fieldset
-                ref={paymentGroup}
                 disabled={placing}
                 className="min-w-0 space-y-3"
                 aria-labelledby="payment-method"
@@ -367,21 +365,41 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
                 <h3 id="payment-method" className="mb-3 font-bold">
                   {t('paymentMethod')}
                 </h3>
-                {(['cash_on_delivery', 'bank_transfer'] as const).map(
-                  method => (
-                    <label className={choiceStyle} key={method}>
-                      <input
-                        type="radio"
-                        name="payment"
-                        value={method}
-                        className="mt-1 size-5 shrink-0 accent-primary"
-                        checked={payment === method}
-                        onChange={() => setPayment(method)}
-                      />
-                      {t(payments[method])}
-                    </label>
-                  )
-                )}
+                {paymentMethods.map(method => (
+                  <label
+                    className={
+                      method.available
+                        ? choiceStyle
+                        : 'flex min-h-control items-center gap-3 rounded-panel border p-4 text-muted-foreground'
+                    }
+                    key={method.id}
+                  >
+                    <input
+                      type="radio"
+                      name="payment"
+                      value={method.id}
+                      disabled={!method.available}
+                      aria-label={t(method.label)}
+                      aria-describedby={
+                        method.available ? 'transfer-hint' : undefined
+                      }
+                      className="mt-1 size-5 shrink-0 accent-primary"
+                      checked={payment.id === method.id}
+                      onChange={() => setPayment(method)}
+                    />
+                    <span>
+                      {t(method.label)}
+                      {method.available && (
+                        <span
+                          id="transfer-hint"
+                          className="mt-1 block text-caption text-muted-foreground"
+                        >
+                          {t('transferHint')}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
               </fieldset>
               <h3 className="font-bold">{t('orderReview')}</h3>
               <dl className="divide-y border-y">
@@ -398,28 +416,24 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
                   },
                   {
                     label: t('paymentMethod'),
-                    value: t(payments[payment]),
-                    target: 3,
+                    value: t(payment.label),
+                    target: null,
                   },
                 ].map(({ label, value, target }) => (
                   <div key={label} className="py-3">
                     <dt className="flex flex-wrap items-center justify-between gap-x-3 text-caption font-semibold text-muted-foreground">
                       {label}
-                      <Button
-                        variant="link"
-                        className="px-0 text-caption"
-                        disabled={placing}
-                        aria-label={t('change') + ' — ' + label}
-                        onClick={() => {
-                          if (target !== 3) goTo(target);
-                          else
-                            paymentGroup.current
-                              ?.querySelector<HTMLInputElement>('input:checked')
-                              ?.focus();
-                        }}
-                      >
-                        {t('change')}
-                      </Button>
+                      {target && (
+                        <Button
+                          variant="link"
+                          className="px-0 text-caption"
+                          disabled={placing}
+                          aria-label={t('change') + ' — ' + label}
+                          onClick={() => goTo(target)}
+                        >
+                          {t('change')}
+                        </Button>
+                      )}
                     </dt>
                     <dd>{value}</dd>
                   </div>

@@ -1,7 +1,8 @@
+import { bankTransfer } from '../methods';
 import type { PaymentAdapter } from '../adapter';
 
 export const OfflineAdapter: PaymentAdapter = {
-  gateway: 'OFFLINE',
+  gateway: bankTransfer.gateway,
 
   async create(input) {
     const { orderId, callbackUrl } = input;

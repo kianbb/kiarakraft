@@ -1,3 +1,5 @@
+import { getTranslations } from 'next-intl/server';
+import { bankTransfer } from '@/lib/payments/methods';
 import Link from 'next/link';
 import {
   InfoPage,
@@ -11,6 +13,7 @@ export const generateMetadata = pageMetadata('help');
 
 export default async function HelpPage(props: PageProps) {
   const { locale, t } = await pageText(props, 'help');
+  const checkout = await getTranslations({ locale, namespace: 'checkout' });
   function link(path: string) {
     return function renderLink(children: React.ReactNode) {
       return (
@@ -21,6 +24,7 @@ export default async function HelpPage(props: PageProps) {
     };
   }
   const links = {
+    method: checkout(bankTransfer.label),
     cart: link('cart'),
     checkout: link('checkout'),
     orders: link('account/orders'),

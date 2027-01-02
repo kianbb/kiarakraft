@@ -568,6 +568,27 @@ async function run() {
       { orderStatus: 'SHIPPED', paymentStatus: 'PAID' },
     ]);
 
+    const accountValues = [
+      env.TRANSFER_ACCOUNT_HOLDER,
+      env.TRANSFER_BANK,
+      env.TRANSFER_CARD_NUMBER,
+      env.TRANSFER_IBAN,
+    ];
+    function checkAccount(response, show = false) {
+      for (const value of accountValues) {
+        assert.ok(value);
+        assert.equal(
+          response.text.includes(value),
+          show,
+          'Unexpected transfer account visibility'
+        );
+      }
+      if (show) {
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('cache-control'), /private/);
+        assert.match(response.headers.get('cache-control'), /no-store/);
+      }
+    }
     const receiptTitles = { fa: 'جزئیات سفارش', en: 'Order Details' };
     for (const locale of ['fa', 'en']) {
       const buyerOrderPage = `/${locale}/account/orders/${orderFixture.id}`;
@@ -594,6 +615,12 @@ async function run() {
         assert.ok(!deniedReceipt.text.includes(secret));
 
       const orderHtml = await buyer(buyerOrderPage);
+      checkAccount(orderHtml);
+      checkAccount(
+        await buyer(`/${locale}/order/placed?orderId=${orderFixture.id}`, {
+          redirect: 'manual',
+        })
+      );
       const orderMarkup = assertReceiptMarkup(
         orderHtml,
         locale,
@@ -615,6 +642,8 @@ async function run() {
       assert.equal(product.json().id, fixture.product);
       assert.equal(product.json().seller.id, fixture.shop);
       assertPrivateJSON(product.json());
+      const deliveryPage = await anonymous(`/${locale}/legal/shipping`);
+      checkAccount(deliveryPage);
       for (const route of [
         `/${locale}/product/synthetic-ceramic-bowl`,
         `/${locale}/shop/synthetic-studio`,
@@ -631,6 +660,34 @@ async function run() {
           html.text.includes('synthetic-ceramic-bowl') ||
             html.text.includes(fixture.product)
         );
+        checkAccount(html);
+        if (route.includes('/product/')) {
+          const rates =
+            locale === 'fa'
+              ? [
+                  '۵۰٬۰۰۰ تومان',
+                  '۵ تا ۷ روز کاری',
+                  '۱۲۰٬۰۰۰ تومان',
+                  '۲ تا ۳ روز کاری',
+                  'دریافت از فروشگاه',
+                  'رایگان',
+                ]
+              : [
+                  '50,000 TMN',
+                  '5 to 7 working days',
+                  '120,000 TMN',
+                  '2 to 3 working days',
+                  'Store Pickup',
+                  'Free',
+                ];
+          for (const value of rates) {
+            for (const page of [html, deliveryPage])
+              assert.ok(
+                sanitizeHtml(page.text, { allowedTags: [] }).includes(value),
+                value
+              );
+          }
+        }
         const expectedContent = route.includes('/product/')
           ? product.json().title
           : 'Synthetic Studio';
@@ -663,6 +720,13 @@ async function run() {
         // rather than generic words such as "password", detect actual leakage.
       }
     }
+    const paymentStatus = async status => {
+      const changed = await client.query(
+        'UPDATE "Payment" SET status=$1 WHERE id=$2 AND "orderId"=$3',
+        [status, orderFixture.paymentId, orderFixture.id]
+      );
+      assert.equal(changed.rowCount, 1);
+    };
     for (const status of ['PENDING', 'CANCELED']) {
       const changed = await client.query(
         'UPDATE "Order" SET status=$1 WHERE id=$2 AND "userId"=$3',
@@ -673,6 +737,32 @@ async function run() {
       assert.equal(order.status, status);
       assert.equal(order.address, null);
       await checkSellerDelivery(false);
+      await paymentStatus('PENDING');
+      for (const locale of ['fa', 'en']) {
+        for (const path of [
+          `/${locale}/account/orders/${orderFixture.id}`,
+          `/${locale}/order/placed?orderId=${orderFixture.id}`,
+        ]) {
+          for (const headers of [{}, { RSC: '1' }]) {
+            const options = { headers, redirect: 'manual' };
+            const target = headers.RSC
+              ? path + (path.includes('?') ? '&' : '?') + '_rsc='
+              : path;
+            const own = await buyer(target, options);
+            if (status === 'PENDING') {
+              assert.equal(own.status, 200);
+              assert.match(
+                own.headers.get('content-type'),
+                headers.RSC ? /text\/x-component/ : /text\/html/
+              );
+            }
+            checkAccount(own, status === 'PENDING');
+            checkAccount(await seller(target, options));
+            checkAccount(await anonymous(target, options));
+          }
+        }
+      }
+      await paymentStatus('PAID');
     }
     // The same owned fixture now represents a delivered order with no
     // recorded delivery event. The receipt should show localized support.

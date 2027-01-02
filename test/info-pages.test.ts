@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { NextIntlClientProvider } from 'next-intl';
+import { ShippingMethodSelector } from '../components/checkout/ShippingMethodSelector';
+import { ShippingOptions } from '../components/checkout/ShippingOptions';
+import * as methods from '../lib/payments/methods';
 import { createTranslator } from 'next-intl';
 import Link from 'next/link';
 import * as runtime from 'react/jsx-runtime';
@@ -22,22 +27,23 @@ import { isValidFormEmail } from '../lib/valid-email';
 import * as jsonInput from '../lib/json-input';
 import type { PageProps } from '../components/InfoPage';
 
-// JSON.stringify of each original namespace at ad70c82.
+// JSON.stringify snapshots from ad70c82, with terms and shipping updated
+// for the approved bank transfer and domestic delivery changes.
 // The localized terms labels used to be hard-coded in JSX, outside these snapshots.
 const baseline = {
   fa: {
-    terms: '06a70e5e9c22afefa1b350ee6cfda575baf62bd7c796547ee8de953c6462745a',
+    terms: 'c7d7f3e7df1e5227a4faf9377860867a9b3e13e010ce9c86401e07eb26cc3c63',
     privacy: '1c024f8e8f04d624c190204a69b2ca9755ac4e45af116306d3fc5464a3821006',
     refunds: '3723e068191bf6987f3d53e2f3849c43c01af586461a82fbfbc5b0be2b9828fb',
     shipping:
-      '84972c2098e2c763cb2b1ff57814650d026586be06c345a8df790700e08c1d88',
+      'd0c1899affdf369c3c701a0968fdc1b49fc2e2036830ac02d00bfe047ce68ae5',
   },
   en: {
-    terms: '85d708ad4aaba883c44fb16969686383728d6aef95996e0e8cc6c0f178a6ce1f',
+    terms: '7725673042d8849bf52ba23885545290038b585aa1e4b9acbad60eeca276a95c',
     privacy: 'c9354fe57319f4cee12c64c0d9fe3a48477ff422423f0fb1c10964dbb2caf2d0',
     refunds: '1425be017e3206100bfea327e84116053ae9401263389185c94915b88cbc97a7',
     shipping:
-      'c32e8202b1d14fb27d4dffaaaee8f806735857d27a6dd2d3dd0a63f0d0a81c91',
+      '590342258a0be63b8a8ba2c73c7f017b85c08822134bb8a32d729fcafd708918',
   },
 };
 
@@ -49,6 +55,72 @@ function values(input: unknown): string[] {
 
 for (const locale of ['fa', 'en'] as const) {
   const messages = { fa, en }[locale];
+  test(`${locale} delivery numbers come from the rate table`, async () => {
+    // Maker preparation, returns and payment processing have distinct timelines.
+    const exceptions = new Set([
+      'shipping.readyMadeDays',
+      'shipping.customOrdersDays',
+      'shipping.bulkOrdersDays',
+      'refunds.reviewPeriod',
+      'refunds.decisionPeriod',
+      'refunds.processingPeriod',
+      'refunds.waitDescription',
+      'terms.paymentTerms.processing.content',
+      'privacy.contact.responseTimeValue',
+    ]);
+    function scan(node: unknown, path: string) {
+      if (typeof node === 'object' && node) {
+        for (const [key, value] of Object.entries(node))
+          scan(value, path ? path + '.' + key : key);
+      } else if (typeof node === 'string' && !exceptions.has(path)) {
+        assert.doesNotMatch(
+          node,
+          /\p{Nd}\s*(?:[-– ]?(?:business|working)\s*)?(?:days?\b|روز|TMN|toman|تومان)|(?:next|same)[- ]day|همان روز|روز بعد/iu,
+          path
+        );
+        if (/(?:shipping|delivery|pickup|express|standard)/i.test(path)) {
+          assert.doesNotMatch(node, /\p{Nd}[,٬،]?\p{Nd}{3}/u, path);
+        }
+      }
+    }
+    scan(messages, '');
+    const checkout = renderToStaticMarkup(
+      createElement(NextIntlClientProvider, {
+        locale,
+        messages,
+        timeZone: 'UTC',
+        children: createElement(ShippingMethodSelector, {
+          prices: {},
+          selectedMethod: null,
+          onMethodSelect: () => {},
+        }),
+      })
+    );
+    const delivery = await render('legal/shipping');
+    const rates =
+      locale === 'fa'
+        ? [
+            '۵۰٬۰۰۰ تومان',
+            '۵ تا ۷ روز کاری',
+            '۱۲۰٬۰۰۰ تومان',
+            '۲ تا ۳ روز کاری',
+          ]
+        : [
+            '50,000 TMN',
+            '5 to 7 working days',
+            '120,000 TMN',
+            '2 to 3 working days',
+          ];
+    for (const text of [
+      ...rates,
+      messages.checkout.pickup,
+      messages.checkout.free,
+    ]) {
+      assert.ok(checkout.includes(text), text);
+      assert.ok(delivery.includes(text), text);
+    }
+  });
+
   const modules = {
     'react/jsx-runtime': runtime,
     'next/link': Link,
@@ -72,6 +144,8 @@ for (const locale of ['fa', 'en'] as const) {
     }>(`app/[locale]/${path}/page.tsx`, {
       ...modules,
       '@/components/InfoPage': layout,
+      '@/lib/payments/methods': methods,
+      '@/components/checkout/ShippingOptions': { ShippingOptions },
     });
     const html = renderToStaticMarkup(
       await page.default({ params: Promise.resolve({ locale }) })
@@ -82,6 +156,7 @@ for (const locale of ['fa', 'en'] as const) {
 
   test(`${locale} help links stay in the current language`, async () => {
     const html = await render('help');
+    assert.ok(html.includes(messages.checkout.bankTransfer));
     assert.equal(html.match(/<h3\b/g)?.length, 10);
     for (const path of [
       'cart',
@@ -138,7 +213,13 @@ for (const locale of ['fa', 'en'] as const) {
         shipping: [
           'shipping@kiarakraft.com',
           'track@kiarakraft.com',
-          locale === 'fa' ? 'توجه:' : 'Note:',
+          messages.checkout.standardShipping,
+          messages.checkout.expressShipping,
+          messages.checkout.pickup,
+          messages.checkout.free,
+          messages.checkout.pickupDesc,
+          locale === 'fa' ? '۵ تا ۷ روز کاری' : '5 to 7 working days',
+          locale === 'fa' ? '۲ تا ۳ روز کاری' : '2 to 3 working days',
           locale === 'fa' ? '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹' : '+98 912 345 6789',
         ],
       }[topic];
@@ -155,37 +236,25 @@ for (const locale of ['fa', 'en'] as const) {
         assert.equal(html.match(/datetime="2025-08-18"/gi)?.length, 2);
       }
       if (topic === 'shipping') {
-        const prices =
-          locale === 'fa'
-            ? [
-                '۵۰٬۰۰۰',
-                '۳۰٬۰۰۰',
-                '۲۰٬۰۰۰',
-                '۱۵۰٬۰۰۰',
-                '۲۵۰٬۰۰۰',
-                '۳۰۰٬۰۰۰',
-                '۳۵۰٬۰۰۰',
-              ]
-            : [
-                '50,000',
-                '30,000',
-                '20,000',
-                '150,000',
-                '250,000',
-                '300,000',
-                '350,000',
-              ];
         assert.deepEqual(
-          Array.from(
-            text.matchAll(/[0-9۰-۹]+[,٬][0-9۰-۹]+ (?:Toman|تومان)/g),
-            m => m[0]
-          ).filter(value => !value.startsWith('500,000')),
-          prices.map(price => price + (locale === 'fa' ? ' تومان' : ' Toman'))
+          text.match(/[0-9۰-۹]+[,٬][0-9۰-۹]+ (?:Toman|TMN|تومان)/g),
+          locale === 'fa'
+            ? ['۵۰٬۰۰۰ تومان', '۱۲۰٬۰۰۰ تومان']
+            : ['50,000 TMN', '120,000 TMN']
+        );
+        assert.doesNotMatch(
+          text,
+          /SMS|پیامک|next-day|economy delivery|ارسال اقتصادی/i
         );
       }
       const nodes = text.split('\n').map(node => node.trim());
       for (const value of [...values(original), ...other]) {
-        const index = nodes.indexOf(value);
+        const index = nodes.indexOf(
+          value.replace(
+            '{method}',
+            messages.checkout.bankTransfer.toLocaleLowerCase(locale)
+          )
+        );
         assert.notEqual(index, -1, value);
         nodes.splice(index, 1);
       }

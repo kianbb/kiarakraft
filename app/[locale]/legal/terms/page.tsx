@@ -1,3 +1,4 @@
+import { bankTransfer } from '@/lib/payments/methods';
 import { getTranslations } from 'next-intl/server';
 import {
   Bullets,
@@ -13,13 +14,15 @@ export const generateMetadata = pageMetadata('terms');
 export default async function TermsPage(props: PageProps) {
   const { locale, t } = await pageText(props, 'terms');
   const labels = await getTranslations({ locale, namespace: 'info' });
+  const checkout = await getTranslations({ locale, namespace: 'checkout' });
+  const method = checkout(bankTransfer.label).toLocaleLowerCase(locale);
   const clauses = (group: string, keys: string[]) =>
     keys.map(key => (
       <div key={key}>
         <h3 className="text-intro font-semibold">
           {t(`${group}.${key}.title`)}
         </h3>
-        <p>{t(`${group}.${key}.content`)}</p>
+        <p>{t(`${group}.${key}.content`, { method })}</p>
       </div>
     ));
   const paragraph = (id: string) => ({

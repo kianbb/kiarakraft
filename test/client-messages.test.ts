@@ -221,6 +221,11 @@ test('each client translation group is supplied by an enclosing layout', () => {
         for (const group of providedGroups(layout)) provided.add(group);
     }
     for (const client of clients) {
+      assert.doesNotMatch(
+        client.text,
+        /process\.env\.TRANSFER_/,
+        client.fileName
+      );
       for (const group of requiredGroups(client)) {
         if (!provided.has(group))
           missing.push(

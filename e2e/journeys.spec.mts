@@ -715,7 +715,7 @@ for (const locale of locales) {
         ).toBeVisible();
         await expect(
           buyer.getByRole('radio', {
-            name: t.checkout.cashOnDelivery,
+            name: t.checkout.bankTransfer,
             exact: true,
           })
         ).toBeChecked();

@@ -2,9 +2,10 @@ import type { Prisma } from '@prisma/client';
 import { enqueue } from './enqueue';
 import type { Payload } from './registry';
 
+type Broadcast = Exclude<Payload<'NOTIFICATION'>, { event: 'order_transfer' }>;
 type NotificationEvent =
-  | Omit<Extract<Payload<'NOTIFICATION'>, { orderId: string }>, 'channel'>
-  | Omit<Extract<Payload<'NOTIFICATION'>, { reviewId: string }>, 'channel'>;
+  | Omit<Extract<Broadcast, { orderId: string }>, 'channel'>
+  | Omit<Extract<Broadcast, { reviewId: string }>, 'channel'>;
 
 export async function enqueueNotification(
   tx: Prisma.TransactionClient,

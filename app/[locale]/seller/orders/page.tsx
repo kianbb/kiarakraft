@@ -1,3 +1,4 @@
+import { isPickup } from '@/lib/shipping';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   shippingLabels,
@@ -32,7 +33,7 @@ function OrderCard({ order }: { order: Order }) {
   const number = new Intl.NumberFormat(locale);
   const checkout = useTranslations('checkout');
   const { address, method } = order;
-  const pickup = method === 'PICKUP';
+  const pickup = isPickup(method);
   return (
     <article className="space-y-4 rounded-panel border bg-card p-4 sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-2">

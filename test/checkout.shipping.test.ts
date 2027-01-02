@@ -265,6 +265,8 @@ async function run() {
     { ...selection, ...request },
     { ...request, itemIds: [line.id] },
     { ...request, paymentMethod: 'cash_on_delivery' },
+    { ...selection, paymentMethod: 'online' },
+    { ...request, paymentMethod: 'online' },
     { ...request, addressId: destination.id },
     { ...request, shippingMethod: 'PICKUP' },
     { reviewed: { ...reviewed, extra: true } },

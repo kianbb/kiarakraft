@@ -1,3 +1,4 @@
+import { isPickup } from '@/lib/shipping';
 import { scheduleJobs } from '@/lib/jobs/schedule';
 import { latinDigits } from './digits';
 import type {
@@ -175,7 +176,7 @@ export function shouldNotifyFulfillment(
   status: 'SHIPPED' | 'DELIVERED',
   method?: OrderShipping['method']
 ) {
-  return status !== 'SHIPPED' || method !== 'PICKUP';
+  return status !== 'SHIPPED' || !isPickup(method);
 }
 
 export async function updateOrderFulfillment(

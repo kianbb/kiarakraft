@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import * as orderPreflight from '../lib/orderPreflight';
 import * as paymentsPreflight from '../lib/paymentsPreflight';
+import * as methods from '../lib/payments/methods';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { orderIdSchema } from '../lib/validation';
 import { loadRoute } from './helpers/load-route';
@@ -62,6 +63,7 @@ async function main() {
         },
       },
       '@/lib/rateLimit': { withRateLimit },
+      '@/lib/payments/methods': methods,
       '@/lib/validation': { orderIdSchema },
     },
     { globals: { Response } }
@@ -128,6 +130,8 @@ async function main() {
   assert.equal(callbackReads, readsBeforeDenials);
 
   let configuredAdapter: typeof OfflineAdapter | null = OfflineAdapter;
+  let queued = 0;
+  let scheduled = 0;
   let checkoutReads = 0;
   let checkoutWrites = 0;
   let checkoutStatus = 'PENDING';
@@ -143,6 +147,19 @@ async function main() {
   const { POST } = loadRoute<{ POST: Handler }>(
     'app/api/payments/create/route.ts',
     {
+      '@/lib/jobs/enqueue': {
+        enqueue: async (type: string, payload: object) => {
+          assert.equal(type, 'NOTIFICATION');
+          assert.deepEqual(structuredClone(payload), {
+            event: 'order_transfer',
+            orderId,
+            locale: 'fa',
+            channel: 'email',
+          });
+          queued++;
+        },
+      },
+      '@/lib/jobs/schedule': { scheduleJobs: () => scheduled++ },
       '@/lib/json-input': jsonInput,
       '@/lib/fulfillment': fulfillment,
       '@/lib/listing-title': listingTitle,
@@ -208,6 +225,7 @@ async function main() {
       '@/lib/rateLimit': { withRateLimit },
       '@/lib/orderPreflight': orderPreflight,
       '@/lib/paymentsPreflight': paymentsPreflight,
+      '@/lib/payments/methods': methods,
       '@/lib/validation': {
         parseOrderId: (id: unknown) => {
           assert.equal(id, orderId);
@@ -230,12 +248,25 @@ async function main() {
       },
     }
   );
-  const checkoutRequest = () =>
+  const checkoutRequest = (paymentMethod?: unknown) =>
     new NextRequest('http://localhost/api/payments/create', {
       method: 'POST',
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId, paymentMethod }),
     });
-  const created = await POST(checkoutRequest());
+  for (const method of [
+    'online',
+    'cash_on_delivery',
+    'ZARINPAL',
+    '',
+    null,
+    {},
+    ['bank_transfer'],
+  ]) {
+    assert.equal((await POST(checkoutRequest(method))).status, 400);
+  }
+  assert.equal(checkoutReads, 0);
+  assert.equal(queued, 0);
+  const created = await POST(checkoutRequest('bank_transfer'));
   assert.equal(created.status, 200);
   assert.equal((await created.json()).redirectUrl, callbackPath + '&ok=1');
   configuredAdapter = null;
@@ -274,6 +305,8 @@ async function main() {
     assert.equal((await POST(checkoutRequest())).status, 409);
   }
   assert.equal(checkoutWrites, 1);
+  assert.equal(queued, 1);
+  assert.equal(scheduled, 1);
   console.log(
     '✓ Offline initiation and owned redirects pass while external payment paths stay closed'
   );

@@ -7,7 +7,7 @@ import { recordEvent } from '@/lib/events';
 import { withRateLimit, orderRateLimit } from '@/lib/rateLimit';
 import { withCSRF } from '@/lib/csrf';
 import { z } from 'zod';
-import { SHIPPING_METHODS, SHIPPING_PRICES } from '@/lib/shipping';
+import { SHIPPING_METHODS, shippingPriceToman } from '@/lib/shipping';
 import { cartItemSelect, cartLine, type CartLine } from '@/lib/cart';
 import {
   listingLocale,
@@ -84,6 +84,7 @@ const legacySchema = z.object({
     .refine(ids => new Set(ids).size === ids.length)
     .optional(),
   // Never downgrade an obsolete or malformed review to a full-cart order.
+  paymentMethod: z.never().optional(),
   reviewedLines: z.never().optional(),
   lines: z.never().optional(),
   address: z.never().optional(),
@@ -136,7 +137,7 @@ export const POST = withRateLimit(
       const reviewed =
         review && new Map(review.lines.map(line => [line.id, line]));
       const locale = listingLocale(request.url);
-      const shippingPrice = SHIPPING_PRICES[shippingMethod];
+      const shippingPrice = shippingPriceToman(shippingMethod);
 
       // Get cart items with proper typing
       const cart = await prisma.cart.findUnique({

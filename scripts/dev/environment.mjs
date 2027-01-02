@@ -139,6 +139,11 @@ export function safeEnvironment({
     ALLOWED_APP_BASE_HOSTS: `127.0.0.1:${appPort}`,
     ALLOWED_CSRF_HOSTS: `127.0.0.1:${appPort}`,
     PAYMENT_GATEWAY: 'OFFLINE',
+    // Synthetic issuer and bank codes. Never inherit an actual transfer account.
+    TRANSFER_ACCOUNT_HOLDER: 'نمونه / Sample account',
+    TRANSFER_BANK: 'بانک نمونه / Sample bank',
+    TRANSFER_CARD_NUMBER: '0000000000000018',
+    TRANSFER_IBAN: 'IR220000000000000000000001',
     NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
       selectedKind === 'test' ? 'kiarakraft-e2e' : '',
     EMAIL_PROVIDER:

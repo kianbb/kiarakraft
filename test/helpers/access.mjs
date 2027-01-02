@@ -453,6 +453,7 @@ export async function checkAccess({
     await checkPages(table.pages, context);
     await checkActions(table.actions, context);
     await checkWithdrawal(context);
+    await checkTransfer(context);
   });
   console.log(
     '✓ HTTP access matrix, stale sessions, response privacy and unchanged records'
@@ -1280,5 +1281,66 @@ async function checkWithdrawal({ f, client, send }) {
         )
       );
     }
+  }
+}
+
+// Exercise the committed payment, Next's post-response worker and isolated mail
+// adapter together. Only the order reference and locale belong in the queue.
+async function checkTransfer({ f, client, send }) {
+  const orderId = 'transfer' + f.key;
+  const key = 'order_transfer:' + orderId + ':email';
+  await client.query(
+    `INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","updatedAt")
+    VALUES ($1,$2,$3,'PENDING',150000,NOW())`,
+    [orderId, f.users.buyerA.id, f.address]
+  );
+  await client.query(
+    `INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman","snapshotTitle")
+     VALUES ($1,$1,$2,1,100000,'Synthetic bowl')`,
+    [orderId, f.otherProduct]
+  );
+  await client.query(
+    `INSERT INTO "OrderShipping" (id,"orderId",method,"priceToman",status,"updatedAt")
+     VALUES ($1,$1,'STANDARD',50000,'PROCESSING',NOW())`,
+    [orderId]
+  );
+  const pay = (paymentMethod, status) =>
+    send(
+      'buyerA',
+      'POST',
+      '/api/payments/create?locale=en',
+      status,
+      { orderId, paymentMethod },
+      {},
+      status === 200
+    );
+  try {
+    await pay('online', 400);
+    const created = await pay('bank_transfer', 200);
+    assert.deepEqual(Object.keys(created.json()), ['redirectUrl']);
+    for (let i = 0; i < 100; i++) {
+      const {
+        rows: [job],
+      } = await client.query(
+        'SELECT status, note, payload, "lastError" FROM "Job" WHERE "dedupeKey"=$1',
+        [key]
+      );
+      assert.ok(job);
+      assert.deepEqual(job.payload, {
+        event: 'order_transfer',
+        orderId,
+        channel: 'email',
+        locale: 'en',
+      });
+      assert.equal(job.lastError, null);
+      if (job.status === 'SUCCEEDED') {
+        assert.equal(job.note, null);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.fail('Transfer email job did not complete');
+  } finally {
+    await client.query('DELETE FROM "Job" WHERE "dedupeKey"=$1', [key]);
   }
 }

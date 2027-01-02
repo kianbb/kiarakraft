@@ -1,3 +1,4 @@
+import * as methods from '../lib/payments/methods';
 import { escapeHtml } from '../lib/input-sanitization';
 import { z } from 'zod';
 import * as telemetryPolicy from '../lib/telemetry-policy';
@@ -504,6 +505,7 @@ async function run() {
     ...stagingModes,
   ]) {
     const paymentAdapters = {
+      './methods': methods,
       './adapters/offline': { OfflineAdapter: 'synthetic-offline' },
     };
     for (const gateway of [undefined, 'OFFLINE']) {

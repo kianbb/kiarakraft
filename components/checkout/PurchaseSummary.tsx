@@ -1,3 +1,4 @@
+import { shippingCost } from '@/lib/shipping';
 import Image from 'next/image';
 import { ImageOff } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -11,11 +12,7 @@ export const purchaseGrid =
 export const summaryPanel =
   'min-w-0 space-y-5 rounded-panel bg-muted p-4 sm:p-6';
 
-export const shippingLabels = {
-  STANDARD: 'standardShipping',
-  EXPRESS: 'expressShipping',
-  PICKUP: 'pickup',
-} as const;
+export { shippingLabels } from '@/lib/shipping';
 
 export function Thumbnail({
   src,
@@ -70,9 +67,9 @@ export function Totals({
             ? cart('calculateAtCheckout')
             : shipping === null
               ? t('notChosen')
-              : shipping === 0 && !showShippingAmount
-                ? t('free')
-                : formatPrice(shipping, locale)}
+              : showShippingAmount
+                ? formatPrice(shipping, locale)
+                : shippingCost(shipping, locale, t)}
         </dd>
       </div>
       {shipping != null && (

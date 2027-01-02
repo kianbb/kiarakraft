@@ -15,7 +15,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import type { OperatorOrder } from '@/lib/operator-orders';
-import { SHIPPING_METHODS } from '@/lib/shipping';
+import { isPickup, SHIPPING_METHODS } from '@/lib/shipping';
 import { displayOrderNumber } from '@/lib/digits';
 import { formatPrice } from '@/lib/utils';
 
@@ -175,7 +175,7 @@ export function OrderActions({
   const canCancel =
     (status === 'PENDING' || status === 'PAID') &&
     (!shipping || shipping.status === 'PROCESSING');
-  const pickup = (shipping?.method ?? draft.method) === 'PICKUP';
+  const pickup = isPickup(shipping?.method ?? draft.method);
   const email =
     target === 'confirm' ||
     (order.payment?.status === 'PAID' &&

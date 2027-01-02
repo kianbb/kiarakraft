@@ -15,6 +15,12 @@ export const payloadSchemas = {
       channel,
     }),
     z.strictObject({
+      event: z.literal('order_transfer'),
+      orderId: id,
+      channel: z.literal('email'),
+      locale: z.enum(['fa', 'en']),
+    }),
+    z.strictObject({
       event: z.literal('review_approved'),
       reviewId: id,
       channel,
