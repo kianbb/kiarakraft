@@ -1,6 +1,7 @@
 import { checkLayout, checkWidths } from './layout.mjs';
 import {
   addToCart,
+  completeSignIn,
   expect,
   fillSeededCart,
   locales,
@@ -39,6 +40,63 @@ for (const locale of locales) {
     orders: orderText,
   } = messages[locale];
   const number = new Intl.NumberFormat(locale);
+
+  for (const route of ['cart', 'checkout']) {
+    test(`${locale} ${route} keeps the draft offline and returns after confirmed sign-out`, async ({
+      scenario,
+    }) => {
+      const page = await scenario.newPage();
+      await fillSeededCart(page, scenario, locale);
+      await page.route('**/api/addresses', request =>
+        request.fulfill({ json: [] })
+      );
+      await openPage(page, locale, '/' + route);
+      const field =
+        route === 'checkout'
+          ? page.getByLabel(t.addressLine1, { exact: true })
+          : page.getByRole('spinbutton', { name: product.quantity });
+      if (route === 'checkout') await field.fill(home.line1);
+      const value = route === 'checkout' ? home.line1 : number.format(1);
+      await expect(field).toHaveValue(value);
+
+      const session = '**/api/auth/session';
+      const recheck = () =>
+        page.evaluate(() => {
+          const channel = new BroadcastChannel('next-auth');
+          channel.postMessage({
+            event: 'session',
+            data: { trigger: 'signout' },
+          });
+          channel.close();
+        });
+      await page.route(session, request => request.abort('failed'));
+      await recheck();
+      const notice = page
+        .getByRole('alert')
+        .filter({ hasText: messages[locale].auth.connectionFailed });
+      await expect(notice).toBeVisible();
+      await expect(page).toHaveURL(`/${locale}/${route}`);
+      await expect(field).toBeHidden();
+      await page.unroute(session);
+      await notice.getByRole('button', { name: cart.retry }).click();
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue(value);
+
+      if (route === 'checkout') {
+        // A new session must never inherit the previous buyer's draft.
+        await page.route(session, request =>
+          request.fulfill({ json: { user: { id: 'second-buyer' } } })
+        );
+        await recheck();
+        await expect(field).toHaveValue('');
+        await page.unroute(session);
+      }
+      await page.context().clearCookies();
+      await recheck();
+      await completeSignIn(page, locale, `/${locale}/${route}`);
+      await expect(field).toHaveValue(route === 'checkout' ? '' : value);
+    });
+  }
 
   test(`${locale} failed cart edits roll back to the last confirmed quantity`, async ({
     scenario,

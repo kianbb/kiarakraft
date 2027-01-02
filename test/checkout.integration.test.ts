@@ -889,23 +889,17 @@ async function run() {
       '@/lib/product-image-publish': {},
       'next/cache': { revalidateTag() {} },
     };
-    const { deleteProductImage } = loadRoute<
-      typeof import('../lib/actions/upload')
-    >('lib/actions/upload.ts', sellerDependencies);
     const { DELETE: deleteViaApi } = loadRoute<
       typeof import('../app/api/seller/products/[id]/images/[imageId]/route')
     >(
       'app/api/seller/products/[id]/images/[imageId]/route.ts',
       sellerDependencies
     );
-    const deleteGalleryCover = async (imageId: string) => {
-      const response = await deleteViaApi(
+    const deleteGalleryCover = (id: string, imageId: string) =>
+      deleteViaApi(
         new NextRequest('http://127.0.0.1/api/synthetic', { method: 'DELETE' }),
-        { params: Promise.resolve({ id: withdrawn, imageId }) }
+        { params: Promise.resolve({ id, imageId }) }
       );
-      assert.equal(response.status, 200);
-      return response.json();
-    };
 
     for (const snapshot of [
       'wishlist',
@@ -978,10 +972,14 @@ async function run() {
           data: { url },
         });
       }
-      const result =
-        snapshot === 'wishlist'
-          ? await deleteProductImage(cover.id, withdrawn)
-          : await deleteGalleryCover(cover.id);
+      if (snapshot === 'wishlist') {
+        // Even two listings owned by this seller cannot exchange image IDs.
+        assert.equal((await deleteGalleryCover(sale, cover.id)).status, 404);
+        assert.deepEqual(deletedAssets, []);
+      }
+      const response = await deleteGalleryCover(withdrawn, cover.id);
+      assert.equal(response.status, 200);
+      const result = await response.json();
       assert.equal(result.success, true);
       const shouldDelete =
         snapshot === 'none' ||

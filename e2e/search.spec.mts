@@ -49,6 +49,70 @@ async function failSearchRead(navigate: () => Promise<void>) {
 
 for (const locale of locales) {
   const t = messages[locale];
+  test(`${locale} native dropdowns reserve equal outer insets for text and arrow`, async ({
+    page,
+    isMobile,
+  }) => {
+    await openPage(page, locale, '/explore');
+    const sort = page.locator('#explore-sort');
+    const menu = page.locator('button[aria-controls="site-mobile-menu"]');
+    const language = page.locator('[data-site-navbar]').getByRole('combobox');
+    for (const width of isMobile ? [360, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      // Enlarged browser text switches a desktop to the phone header.
+      for (const size of isMobile ? [16, 32] : [16]) {
+        await page.locator('html').evaluate((html, size) => {
+          html.style.fontSize = size + 'px';
+        }, size);
+        if (
+          (await menu.isVisible()) &&
+          (await menu.getAttribute('aria-expanded')) === 'false'
+        )
+          await menu.click();
+        await expect(language).toBeVisible();
+        expect(
+          await page
+            .locator('[data-site-navbar]')
+            .evaluate(nav => nav.scrollWidth <= nav.clientWidth)
+        ).toBe(true);
+        for (const select of [sort, language]) {
+          for (const disabled of [false, true]) {
+            await select.evaluate((field: HTMLSelectElement, disabled) => {
+              field.disabled = disabled;
+            }, disabled);
+            if (!disabled) await select.focus();
+            const style = await select.evaluate(field => {
+              const css = getComputedStyle(field);
+              return {
+                direction: css.direction,
+                appearance: css.appearance,
+                start: parseFloat(css.paddingInlineStart),
+                end: parseFloat(css.paddingInlineEnd),
+                arrow: parseFloat(css.backgroundSize),
+                position: css.backgroundPositionX,
+                overflow: css.textOverflow,
+                image: css.backgroundImage,
+                fits: field.clientWidth <= field.parentElement!.clientWidth,
+              };
+            });
+            expect(style.fits).toBe(true);
+            expect(style.direction).toBe(locale === 'fa' ? 'rtl' : 'ltr');
+            expect(style.appearance).toBe('none');
+            expect(style.image).not.toBe('none');
+            expect(style.start).toBeGreaterThan(0);
+            expect(style.end).toBeGreaterThan(style.start + style.arrow);
+            expect(style.overflow).toBe('ellipsis');
+            expect(style.position).toContain(style.start + 'px');
+            expect(/right|100%/.test(style.position)).toBe(locale === 'en');
+          }
+          await select.evaluate((field: HTMLSelectElement) => {
+            field.disabled = false;
+          });
+        }
+      }
+    }
+  });
+
   test(`${locale} Persian search, spelling fallback and literal input`, async ({
     page,
     isMobile,

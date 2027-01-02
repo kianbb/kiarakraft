@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { requestNavigation } from '@/components/useUnsavedChanges';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 
 function SearchQuerySync({
@@ -155,14 +156,16 @@ export default function Navbar() {
     params.delete('page');
     if (query) params.set('q', query);
     else params.delete('q');
-    if (searchInput.current && searchInput.current.value !== query) {
-      searchInput.current.value = query;
-    }
-    submittedQuery.current = query;
-    const search = params.toString();
-    router.push(search ? `${explore}?${search}` : explore);
-    closeMenu();
-    closeUserMenu();
+    requestNavigation(() => {
+      if (searchInput.current && searchInput.current.value !== query) {
+        searchInput.current.value = query;
+      }
+      submittedQuery.current = query;
+      const search = params.toString();
+      router.push(search ? `${explore}?${search}` : explore);
+      closeMenu();
+      closeUserMenu();
+    });
   };
 
   const authLinks = (
@@ -310,7 +313,11 @@ export default function Navbar() {
               onBlur={event => {
                 if (
                   event.relatedTarget &&
-                  !event.currentTarget.contains(event.relatedTarget)
+                  !event.currentTarget.contains(event.relatedTarget) &&
+                  !(
+                    event.relatedTarget instanceof Element &&
+                    event.relatedTarget.closest('[role="dialog"]')
+                  )
                 ) {
                   closeUserMenu();
                 }

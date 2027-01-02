@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { log } from '@/lib/log';
 import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
@@ -57,72 +57,60 @@ const handleForgotPassword = withCSRF(async function (
       );
     }
 
-    // Failures below retain the same response as a nonexistent account.
-    try {
-      // One lookup, even for missing or ambiguous legacy addresses. Two
-      // rows suffice to distinguish a sole match from an ambiguous one.
-      const [first, second] = await prisma.$queryRaw<
-        Array<{
-          id: string;
-          name: string | null;
-          email: string;
-          passwordChangedAt: Date | null;
-        }>
-      >`
-        SELECT id, name, email, "passwordChangedAt" FROM "User"
-        WHERE lower(email COLLATE "C") = ${normalizedEmail}
-        ORDER BY (email = ${email}) DESC, (email = ${normalizedEmail}) DESC
-        LIMIT 2
-      `;
-      const user =
-        !second || first.email === email || first.email === normalizedEmail
-          ? first
-          : null;
+    // Keep account-dependent work out of the response time.
+    after(async () => {
+      let failure = 'password_reset_lookup_failed';
+      try {
+        // One lookup, even for missing or ambiguous legacy addresses. Two
+        // rows suffice to distinguish a sole match from an ambiguous one.
+        const [first, second] = await prisma.$queryRaw<
+          Array<{
+            id: string;
+            name: string | null;
+            email: string;
+            passwordChangedAt: Date | null;
+          }>
+        >`
+            SELECT id, name, email, "passwordChangedAt" FROM "User"
+            WHERE lower(email COLLATE "C") = ${normalizedEmail}
+            ORDER BY (email = ${email}) DESC, (email = ${normalizedEmail}) DESC
+            LIMIT 2
+          `;
+        const user =
+          !second || first.email === email || first.email === normalizedEmail
+            ? first
+            : null;
 
-      // Always return success to prevent email enumeration attacks
-      // But only send email if user exists
-      if (user) {
-        try {
-          const token = await issuePasswordReset(
-            prisma,
-            user.id,
-            user.passwordChangedAt?.getTime() ?? 0,
-            requestStartedAt
-          );
+        if (!user) return;
+        failure = 'password_reset_issuance_failed';
+        const token = await issuePasswordReset(
+          prisma,
+          user.id,
+          user.passwordChangedAt?.getTime() ?? 0,
+          requestStartedAt
+        );
+        if (!token) return; // A password change overtook this request.
 
-          // A concurrent password change can supersede this request.
-          if (token) {
-            const resetUrl = getResetUrl(token, locale);
-
-            // Send password reset email
-            const emailResult = await sendEmail({
-              to: user.email,
-              subject:
-                locale === 'fa'
-                  ? 'بازیابی رمز عبور - کیارا کرفت'
-                  : 'Password Reset - Kiara Kraft',
-              react: PasswordResetEmail({
-                userName: user.name || user.email.split('@')[0],
-                resetUrl,
-                locale,
-              }),
-            });
-
-            if (!emailResult.success) {
-              log.error('password_reset_delivery_failed');
-              // Don't expose email sending failure to user for security
-            } else {
-              log.info('password_reset_email_submitted');
-            }
-          }
-        } catch {
-          log.error('password_reset_issuance_failed');
-          // Don't expose internal errors to user
-        }
+        failure = 'password_reset_delivery_failed';
+        const result = await sendEmail({
+          to: user.email,
+          subject:
+            locale === 'fa'
+              ? 'بازیابی رمز عبور - کیارا کرفت'
+              : 'Password Reset - Kiara Kraft',
+          react: PasswordResetEmail({
+            userName: user.name || user.email.split('@')[0],
+            resetUrl: getResetUrl(token, locale),
+            locale,
+          }),
+        });
+        if (result.success) log.info('password_reset_email_submitted');
+        else log.error(failure);
+      } catch {
+        // Provider and database exceptions can contain private values.
+        log.error(failure);
       }
-    } catch {
-      log.error('password_reset_lookup_failed');
-    }
+    });
 
     // Always return success message
     const successMessage =

@@ -3,7 +3,11 @@
 import { useState, useTransition } from 'react';
 import { Heart, Loader2 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
+import { useLocale, useTranslations } from 'next-intl';
+import { toast } from 'sonner';
+import { confirmSession } from '@/components/SameUser';
+import { cartLoginHref, loginHref } from '@/lib/cart-login';
 import { cn } from '@/lib/utils';
 import { toggleWishlistAction } from '@/lib/actions/wishlist';
 import { Button } from '@/components/ui/button';
@@ -11,6 +15,7 @@ import { Button } from '@/components/ui/button';
 
 interface WishlistButtonProps {
   productId: string;
+  productSlug?: string;
   initialIsInWishlist: boolean;
   variant?: 'default' | 'minimal' | 'large';
   // showTooltip removed - tooltip functionality disabled
@@ -20,6 +25,7 @@ interface WishlistButtonProps {
 
 export function WishlistButton({
   productId,
+  productSlug,
   initialIsInWishlist,
   variant = 'default',
   className,
@@ -27,24 +33,33 @@ export function WishlistButton({
 }: WishlistButtonProps) {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const pathname = usePathname();
+  const locale = useLocale();
+  const auth = useTranslations('auth');
   const [isPending, startTransition] = useTransition();
   const [optimisticIsInWishlist, setOptimisticIsInWishlist] =
     useState(initialIsInWishlist);
 
-  const handleToggle = async () => {
-    // Check authentication
-    if (status === 'loading') return;
-
-    if (!session) {
-      router.push('/auth/login');
-      return;
-    }
-
-    // Optimistic update
-    const newState = !optimisticIsInWishlist;
-    setOptimisticIsInWishlist(newState);
-
+  const handleToggle = () => {
+    if (status === 'loading' || isPending) return;
     startTransition(async () => {
+      if (!session?.user?.id) {
+        const id = await confirmSession();
+        if (id === undefined) {
+          toast.error(auth('connectionFailed'));
+          return;
+        }
+        if (id === null) {
+          router.push(
+            productSlug
+              ? cartLoginHref(locale, productSlug)
+              : loginHref(locale, pathname)
+          );
+          return;
+        }
+      }
+      const newState = !optimisticIsInWishlist;
+      setOptimisticIsInWishlist(newState);
       try {
         const result = await toggleWishlistAction(productId);
 

@@ -1,6 +1,7 @@
 import * as jsonInput from '../lib/json-input';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
@@ -169,7 +170,7 @@ function entryPoints(
     auth: 0,
     rateLimit: 0,
     persist: 0,
-    revalidate: 0,
+    revalidated: [] as string[],
     sent: [] as { publicId: string; type: string; bytes: Buffer }[],
     errors: [] as string[],
     warnings: [] as string[],
@@ -288,11 +289,6 @@ function entryPoints(
           Response.json(data, options),
       },
     },
-    'next/cache': {
-      revalidateTag() {
-        calls.revalidate++;
-      },
-    },
     '@/lib/deployment-policy': policy,
     '@/lib/jobs/schedule': { scheduleDueJobs() {} },
     '@/lib/auth': {
@@ -320,18 +316,27 @@ function entryPoints(
     '@/lib/product-image-input': imageInput,
     '@/lib/product-image-order': {},
     '@/lib/product-image-delete': {},
-    '@/lib/jobs/product-enqueue': {
-      withImageRevision: async (
-        db: { $transaction: (fn: unknown) => Promise<unknown> },
-        id: string,
-        seller: string,
-        write: unknown
-      ) => {
-        assert.equal(id, 'product-test');
-        assert.equal(seller, 'seller-test');
-        return db.$transaction(write);
+    '@/lib/jobs/product-enqueue': loadRoute('lib/jobs/product-enqueue.ts', {
+      '@/lib/deployment-policy': policy,
+      '@/lib/cache': loadRoute('lib/cache.ts', {
+        'next/cache': {
+          revalidateTag(tag: string) {
+            calls.revalidated.push(tag);
+          },
+          revalidatePath() {},
+        },
+      }),
+      '@/lib/events': { recordEvent() {} },
+      '@/lib/product-moderation': {
+        purchaseProductWhere: { eligibilityStatus: 'APPROVED' },
+        transitionListing: () => ({ eligibilityStatus: 'REVIEW' }),
       },
-    },
+      'node:crypto': { createHash },
+      './schedule': {},
+      './enqueue': {},
+      './policy': {},
+      './registry': {},
+    }),
     '@/lib/prisma': {
       prisma: {
         async $transaction(operation: (tx: unknown) => Promise<unknown>) {
@@ -351,12 +356,22 @@ function entryPoints(
             id: 'product-test',
             sellerId: options.owned === false ? 'other-seller' : 'seller-test',
           }),
-          findFirst: async ({ where }: { where: Record<string, string> }) => {
+          update: async ({ where }: { where: Record<string, string> }) => {
             assert.equal(where.sellerId, 'seller-test');
             assert.equal(where.id, 'product-test');
-            return options.owned === false ? null : { title: 'Sample' };
+            return {
+              id: where.id,
+              slug: 'bowl',
+              revision: 2,
+              eligibilityStatus: 'APPROVED',
+              seller: { userId: session.user.id },
+            };
           },
         },
+        productEnhancementSuggestion: {
+          deleteMany: async () => ({ count: 0 }),
+        },
+        job: { findMany: async () => [] },
         listingImage: {
           count: async () => options.photoCount ?? 0,
           findMany: async () =>
@@ -386,29 +401,17 @@ function entryPoints(
   const { PATCH } = loadRoute<{
     PATCH(request: Request, ctx: unknown): Promise<Response>;
   }>('app/api/seller/products/[id]/images/[imageId]/route.ts', dependencies);
-  const edit = loadRoute<{
-    updateProductImageAlt(
-      imageId: string,
-      productId: string,
-      alt: string
-    ): Promise<{ success: boolean; error?: string }>;
-    uploadProductImage(
-      data: FormData
-    ): Promise<{ success: boolean; error?: string; status?: number }>;
-  }>('lib/actions/upload.ts', dependencies);
-  const editBody = (file: File | string) => {
-    const data = multipart('file', [file]);
-    data.append('productId', 'product-test');
-    return data;
-  };
   return {
     calls,
     stored,
     create: create.POST,
     batch: (request: Request) => batch.POST(request, context),
-    edit: edit.uploadProductImage,
-    updateAlt: (alt: string) =>
-      edit.updateProductImageAlt('image-test', 'product-test', alt),
+    edit: (file: File) => {
+      const data = multipart('files', [file]);
+      data.append('expectedUserId', session.user.id);
+      data.append('uploadId', randomUUID());
+      return batch.POST(request(data), context);
+    },
     patchAlt: (alt: string) =>
       PATCH(
         new Request(url, { method: 'PATCH', body: JSON.stringify({ alt }) }),
@@ -419,7 +422,6 @@ function entryPoints(
           }),
         }
       ),
-    editBody,
   };
 }
 
@@ -435,16 +437,17 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   for (const mode of [{ staging: true }, { preview: true }]) {
     const entry = entryPoints(mode);
     assert.equal((await entry.create(unreadable)).status, 403);
-    assert.equal((await entry.batch(unreadable)).status, 403);
+    const denied = await entry.batch(unreadable);
+    assert.equal(denied.status, 403);
     assert.equal(
-      (await entry.edit(null as unknown as FormData)).error,
+      (await denied.json()).error,
       'Image uploads are disabled in staging'
     );
     assert.deepEqual(entry.calls, {
       auth: 0,
       rateLimit: 0,
       persist: 0,
-      revalidate: 0,
+      revalidated: [],
       sent: [],
       errors: [],
       warnings: [],
@@ -461,16 +464,15 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
 
   const anonymous = entryPoints({ signedIn: false });
   assert.equal((await anonymous.create(unreadable)).status, 401);
-  assert.equal((await anonymous.batch(unreadable)).status, 401);
-  assert.equal(
-    (await anonymous.edit(null as unknown as FormData)).error,
-    'Unauthorized'
-  );
+  const denied = await anonymous.batch(unreadable);
+  assert.equal(denied.status, 401);
+  assert.equal((await denied.json()).error, 'Unauthorized');
   assert.equal(anonymous.calls.sent.length, 0);
 
   const foreign = entryPoints({ owned: false });
   assert.equal((await foreign.batch(unreadable)).status, 404);
-  assert.equal((await foreign.edit(foreign.editBody(jpeg))).success, false);
+  assert.equal((await foreign.edit(jpeg)).status, 404);
+  assert.equal((await foreign.patchAlt('New caption')).status, 404);
   assert.equal(foreign.calls.persist, 0);
   assert.equal(foreign.calls.sent.length, 0);
 
@@ -483,8 +485,9 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   }
   assert.equal(switched.calls.sent.length, 0);
   for (const alt of ['<script>bad()</script>', 'See https://example.invalid']) {
-    assert.equal((await switched.patchAlt(alt)).status, 400);
-    assert.equal((await switched.updateAlt(alt)).error, 'Invalid alt text');
+    const response = await switched.patchAlt(alt);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'Invalid alt text');
   }
   for (const photoCount of [7, 8, 10]) {
     const full = entryPoints({ photoCount });
@@ -492,8 +495,7 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
       (await full.batch(request(multipart('files', [jpeg, jpeg])))).status,
       409
     );
-    if (photoCount >= 8)
-      assert.equal((await full.edit(full.editBody(jpeg))).status, 409);
+    if (photoCount >= 8) assert.equal((await full.edit(jpeg)).status, 409);
     assert.equal(full.calls.persist, 0);
     assert.equal(full.stored.size, 0);
   }
@@ -520,8 +522,8 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
       .status,
     400
   );
-  const rejectedEdit = await entry.edit(entry.editBody(badJpeg));
-  assert.equal(rejectedEdit.success, false);
+  const rejectedEdit = await entry.edit(badJpeg);
+  assert.equal(rejectedEdit.ok, false);
   assert.equal(rejectedEdit.status, 415);
   assert.equal(entry.calls.persist, 0);
   assert.equal(entry.calls.sent.length, 0);
@@ -551,19 +553,26 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.ok(
     images.every((item: { url: string }) => item.url.includes('/upload/'))
   );
-  const edited = await entry.edit(entry.editBody(jpeg));
-  assert.ok(edited.success);
+  const edited = await entry.edit(jpeg);
+  assert.ok((await edited.json()).success);
   assert.equal(entry.calls.persist, 3);
-  assert.equal(entry.calls.revalidate, 2);
+  assert.deepEqual(entry.calls.revalidated, [
+    'products',
+    'product:product-test',
+    'products',
+    'product:product-test',
+  ]);
   assert.equal(entry.calls.sent.length, 8);
   const sellerOwner = createHash('sha256')
     .update('seller-user-test')
     .digest('hex')
     .slice(0, 16);
-  for (const { publicId } of entry.calls.sent) {
+  for (const [index, { publicId }] of entry.calls.sent.entries()) {
     assert.match(
       publicId,
-      new RegExp(`^kiarakraft/photos/${sellerOwner}/[0-9a-f-]{36}$`)
+      new RegExp(
+        `^kiarakraft/photos/${sellerOwner}/${index >= 6 ? '[0-9a-f-]{36}-' : ''}[0-9a-f-]{36}$`
+      )
     );
   }
   assert.equal(entry.stored.size, 8);
@@ -657,13 +666,10 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.equal(rolledBack.stored.size, 0);
 
   const failedEdit = entryPoints({ rollback: true });
-  assert.deepEqual(
-    { ...(await failedEdit.edit(failedEdit.editBody(jpeg))) },
-    {
-      success: false,
-      error: 'Upload failed',
-    }
-  );
+  const failure = await failedEdit.edit(jpeg);
+  assert.equal(failure.status, 500);
+  assert.deepEqual(await failure.json(), { error: 'Upload failed' });
+  assert.deepEqual(failedEdit.calls.revalidated, []);
   assert.equal(failedEdit.calls.deleted.length, 2);
   assert.equal(failedEdit.stored.size, 0);
 
@@ -957,6 +963,11 @@ async function checkAdjustments() {
 }
 
 async function main() {
+  // Keep the retired server actions out of the upload surface.
+  assert.equal(
+    existsSync(new URL('../lib/actions/upload.ts', import.meta.url)),
+    false
+  );
   const fixture = sharp({
     create: { width: 4, height: 4, channels: 3, background: '#1b4a34' },
   });

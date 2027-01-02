@@ -65,7 +65,13 @@ for (const locale of locales) {
       await seller.goto(editPath);
       await expect(technique).toHaveValue('x'.repeat(160));
       await buyer.goto('/' + locale + '/product/' + slug);
-      await expect(buyer.getByTestId('404-page')).toBeAttached();
+      await expect(
+        buyer.getByRole('heading', {
+          level: 1,
+          name: messages[locale].product.notFound,
+          exact: true,
+        })
+      ).toBeVisible();
 
       await signIn(
         operator,
@@ -454,7 +460,15 @@ for (const locale of locales) {
       await button(t.usePhoto).press('Enter');
       await expect(main.getByRole('alert')).toContainText(t.uploadFailed);
       await expect(adjust).toBeFocused();
-      await page.keyboard.press('Enter');
+      // This adjusted photo is still waiting for a retry, with no text edits.
+      const back = main.getByRole('link', { name: t.backToProducts });
+      await back.click();
+      await page
+        .getByRole('dialog', { name: t.leaveQuestion })
+        .getByRole('button', { name: t.stay })
+        .click();
+      await expect(back).toBeFocused();
+      await adjust.press('Enter');
       await expect(slider(t.brightness)).toHaveValue('120');
       await expect(slider(t.cropTop)).toHaveValue('600');
       await button(t.resetPhoto).press('Enter');

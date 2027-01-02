@@ -46,6 +46,7 @@ function fixture() {
   };
   let failWrite = false;
   let lookupFailure = false;
+  let accountLookups = 0;
   let tokenReads = 0;
   const client = (get: () => State) => ({
     async $queryRaw(strings: TemplateStringsArray, id: string) {
@@ -115,6 +116,7 @@ function fixture() {
   const database = {
     ...client(() => state),
     async $queryRaw(sql: TemplateStringsArray, lower: string) {
+      accountLookups++;
       if (lookupFailure) throw new Error('Synthetic lookup failure');
       assert.match(sql.join('?'), /lower\(email/);
       return state.user.email.toLowerCase() === lower
@@ -132,6 +134,7 @@ function fixture() {
     database,
     state: () => state,
     reads: () => tokenReads,
+    lookups: () => accountLookups,
     failWrite: (value: boolean) => {
       failWrite = value;
     },
@@ -156,9 +159,21 @@ async function run() {
     './prisma': { prisma: {} },
     './password-rules': rules,
   });
+  const deferred: Array<() => Promise<void>> = [];
+  const errors: unknown[][] = [];
   const dependencies = {
-    'next/server': { NextResponse },
-    '@/lib/log': { log: { error() {}, info() {} } },
+    'next/server': {
+      NextResponse,
+      after: (task: () => Promise<void>) => deferred.push(task),
+    },
+    '@/lib/log': {
+      log: {
+        error(...args: unknown[]) {
+          errors.push(args);
+        },
+        info() {},
+      },
+    },
     '@/lib/prisma': { prisma: store.database },
     '@/lib/csrf': { withCSRF: (handler: Handler) => handler },
     '@/lib/rateLimit': {
@@ -229,6 +244,11 @@ async function run() {
   const known = await forgotRequest('  RESET@EXAMPLE.INVALID  ');
   assert.equal(known.status, 200);
   const knownBody = await known.json();
+  assert.equal(store.lookups(), 0);
+  assert.equal(sent.length, 0);
+  assert.equal(store.state().tokens.length, 0);
+  assert.equal(deferred.length, 1);
+  await deferred.shift()!();
   const first = tokenFromMail();
   assert.match(first, /^v1\.0\.[A-Za-z0-9_-]{43}$/);
   assert.equal(
@@ -242,7 +262,14 @@ async function run() {
   assert.equal(sent[0].locale, 'en');
   store.state().user.email = 'reset@example.invalid';
   const unknown = await forgotRequest('missing@example.invalid');
-  assert.deepEqual(await unknown.json(), knownBody);
+  async function sameAnswer(response: Response) {
+    assert.equal(response.status, known.status);
+    assert.deepEqual([...response.headers], [...known.headers]);
+    assert.deepEqual(await response.json(), knownBody);
+    assert.equal(deferred.length, 1);
+    await deferred.shift()!();
+  }
+  await sameAnswer(unknown);
   const ambiguous = loadRoute<{ POST: Handler }>(
     'app/api/auth/forgot-password/route.ts',
     {
@@ -261,19 +288,17 @@ async function run() {
   const ambiguousResult = await ambiguous.POST(
     request('forgot-password', { email: 'reset@example.invalid', locale: 'en' })
   );
-  assert.deepEqual(await ambiguousResult.json(), knownBody);
+  await sameAnswer(ambiguousResult);
   assert.equal(sent.length, 1);
   store.failLookup(true);
-  assert.deepEqual(
-    await (await forgotRequest('reset@example.invalid')).json(),
-    knownBody
-  );
+  await sameAnswer(await forgotRequest('reset@example.invalid'));
   store.failLookup(false);
   deliveryFailed = true;
-  assert.deepEqual(
-    await (await forgotRequest('reset@example.invalid')).json(),
-    knownBody
-  );
+  await sameAnswer(await forgotRequest('reset@example.invalid'));
+  assert.deepEqual(errors, [
+    ['password_reset_lookup_failed'],
+    ['password_reset_delivery_failed'],
+  ]);
   deliveryFailed = false;
   const current = tokenFromMail();
   assert.notEqual(current, first);
@@ -415,6 +440,38 @@ async function run() {
       error instanceof resets.ResetInputError && error.status === 413
   );
 
+  assert.equal(deferred.length, 0, 'Invalid input must not schedule work');
+  const stalled = fixture();
+  const started = Promise.withResolvers<void>();
+  const slowMail = loadRoute<{ POST: Handler }>(
+    'app/api/auth/forgot-password/route.ts',
+    {
+      ...dependencies,
+      '@/lib/prisma': { prisma: stalled.database },
+      '@/lib/email': {
+        ...dependencies['@/lib/email'],
+        sendEmail: () => {
+          started.resolve();
+          return new Promise<never>(() => {});
+        },
+      },
+    }
+  );
+  const response = await Promise.race([
+    slowMail.POST(
+      request('forgot-password', {
+        email: 'reset@example.invalid',
+        locale: 'en',
+      })
+    ),
+    started.promise,
+  ]);
+  assert.ok(response, 'Delivery started before the response');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), knownBody);
+  void deferred.shift()!();
+  await started.promise;
+
   const changing = fixture();
   const overtaken = fixture();
   const sentBefore = sent.length;
@@ -442,6 +499,8 @@ async function run() {
     ).status,
     200
   );
+  await deferred.shift()!();
+  assert.equal(overtaken.state().tokens.length, 0);
   assert.equal(
     sent.length,
     sentBefore,

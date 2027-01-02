@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useUnsavedChanges } from '@/components/useUnsavedChanges';
+import { useRef, useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Notice, summaryPanel } from '@/components/checkout/PurchasePage';
 import { Button } from '@/components/ui/button';
@@ -56,15 +57,7 @@ export function ShopForm({
   const dirty = uploading || changed.length > 0;
   const path = `/${locale}/shop/${encodeURIComponent(stored.handle)}`;
 
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const leaveDialog = useUnsavedChanges(dirty);
 
   function change(field: ShopField, value: string) {
     setTouched(current => new Set(current).add(field));
@@ -360,6 +353,7 @@ export function ShopForm({
           {t(saving ? 'saving' : 'updateProfile')}
         </Button>
       </div>
+      {leaveDialog}
     </form>
   );
 }

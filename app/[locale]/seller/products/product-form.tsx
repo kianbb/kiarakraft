@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useUnsavedChanges } from '@/components/useUnsavedChanges';
+import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Notice } from '@/components/checkout/PurchasePage';
@@ -84,17 +85,7 @@ export function ProductForm({
   const dirty =
     fieldsChanged || (!id && photos.items.length > 0) || photos.pending;
 
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent) {
-      if (!saved.current) {
-        event.preventDefault();
-        event.returnValue = true;
-      }
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const leaveDialog = useUnsavedChanges(dirty, saved);
 
   const shortFactError = t('factError', { max: limits.fact });
   const invalid = {
@@ -436,6 +427,7 @@ export function ProductForm({
           {t(saving ? 'saving' : id ? 'updateProduct' : 'createProduct')}
         </Button>
       </div>
+      {leaveDialog}
     </form>
   );
 }

@@ -341,7 +341,13 @@ for (const locale of locales) {
       'Find the unpublished listing and its gallery in the moderation queue',
       async () => {
         await buyer.goto(`/${locale}${productPath}`);
-        await expect(buyer.getByTestId('404-page')).toBeAttached();
+        await expect(
+          buyer.getByRole('heading', {
+            level: 1,
+            name: messages[locale].product.notFound,
+            exact: true,
+          })
+        ).toBeVisible();
 
         await openPage(operator, locale, queueRoute);
         const pager = operator.getByRole('navigation', {
@@ -392,7 +398,13 @@ for (const locale of locales) {
             .filter({ hasText: t.admin.moderationChanged })
         ).toBeVisible();
         await buyer.goto(`/${locale}${productPath}`);
-        await expect(buyer.getByTestId('404-page')).toBeAttached();
+        await expect(
+          buyer.getByRole('heading', {
+            level: 1,
+            name: messages[locale].product.notFound,
+            exact: true,
+          })
+        ).toBeVisible();
 
         const reason = 'Please clarify the synthetic listing description.';
         await openPage(operator, locale, queue);
@@ -530,7 +542,13 @@ for (const locale of locales) {
           `PATCH ${sellerApi}/images should accept the gallery order`
         ).toBe(200);
         await buyer.goto(`/${locale}${productPath}`);
-        await expect(buyer.getByTestId('404-page')).toBeAttached();
+        await expect(
+          buyer.getByRole('heading', {
+            level: 1,
+            name: messages[locale].product.notFound,
+            exact: true,
+          })
+        ).toBeVisible();
         await openPage(buyer, locale, `/shop/${shop.handle}`);
         await expect(
           buyer.locator(`a[href="/${locale}${productPath}"]`)

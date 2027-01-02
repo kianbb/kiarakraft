@@ -122,6 +122,32 @@ html:has([data-site-navbar]) {
   }
 }
 
+/* Reserve the arrow and a gap outside the native select's text box. */
+select {
+  --inset: 0.5rem;
+  appearance: none;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--inset) calc(var(--inset) + 1.5em);
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 5l7 7 7-7' fill='none' stroke='%2317211f' stroke-width='2'/%3E%3C/svg%3E");
+  background-size: 1em 1em;
+  background-repeat: no-repeat;
+  background-position: right var(--inset) center;
+}
+
+select:dir(rtl) {
+  background-position: left var(--inset) center;
+}
+
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: var(--inset);
+  }
+}
+
 /* RTL support */
 [dir='rtl'] {
   text-align: right;

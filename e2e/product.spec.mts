@@ -1,6 +1,8 @@
+import { checkLayout } from './layout.mjs';
 import type { Page } from '@playwright/test';
 import {
   addToCart,
+  completeSignIn,
   expect,
   locales,
   messages,
@@ -33,6 +35,58 @@ async function expectProductToFit(page: Page, isMobile: boolean) {
 for (const locale of locales) {
   const t = messages[locale].product;
   const number = new Intl.NumberFormat(locale);
+
+  test(`${locale} missing product has a localized 404 and a way home`, async ({
+    page,
+    isMobile,
+  }) => {
+    const response = await page.goto(
+      `/${locale}/product/missing-synthetic-product`
+    );
+    expect(response?.status()).toBe(404);
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await expect(
+      page.locator('meta[name="robots"][content*="noindex"]').first()
+    ).toBeAttached();
+    const main = page.getByRole('main');
+    const shop = messages[locale].shop;
+    await expect(
+      main.getByRole('heading', { level: 1, name: t.notFound, exact: true })
+    ).toBeVisible();
+    await expect(main.getByText(t.notFoundDescription)).toBeVisible();
+    await expect(main.getByRole('link', { name: shop.browse })).toHaveAttribute(
+      'href',
+      `/${locale}/explore`
+    );
+    await expect(
+      main.getByRole('link', { name: shop.notFound.home })
+    ).toHaveAttribute('href', `/${locale}`);
+    await checkLayout(page, isMobile);
+  });
+
+  test(`${locale} saving a product confirms sign-out and returns after login`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    const path = `/product/${seededBowl}`;
+    await page.route('**/api/auth/session', route => route.abort('failed'));
+    await openPage(page, locale, path);
+    const save = page
+      .getByRole('main')
+      .getByRole('button', { name: t.addToWishlist, exact: true })
+      .first();
+    await save.click();
+    await expect(
+      page
+        .locator('[data-sonner-toast]')
+        .filter({ hasText: messages[locale].auth.connectionFailed })
+    ).toBeVisible();
+    await expect(page).toHaveURL(`/${locale}${path}`);
+    await page.unroute('**/api/auth/session');
+    await save.click();
+    await completeSignIn(page, locale, `/${locale}${path}`);
+    await expect(save).toBeEnabled();
+  });
 
   test(`${locale} sold-out product gallery and details`, async ({
     scenario,
