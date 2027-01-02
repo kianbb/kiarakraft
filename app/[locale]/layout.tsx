@@ -120,8 +120,10 @@ export default async function LocaleLayout({
   const { locale } = await params;
   const staging = isStagingDeployment();
   setRequestLocale(locale);
-  // Ensure messages are loaded for the current locale explicitly
-  const messages = await getMessages({ locale });
+  const { common, navigation, auth, product, info, shop } = await getMessages({
+    locale,
+  });
+  const seller = await getTranslations({ locale, namespace: 'seller' });
   const t = await getTranslations({ locale, namespace: 'home' });
   const tCommon = await getTranslations({ locale, namespace: 'common' });
 
@@ -222,7 +224,10 @@ export default async function LocaleLayout({
         ) : null}
       </head>
       <body className={fontClass}>
-        <Providers messages={messages} locale={locale}>
+        <Providers
+          messages={{ common, navigation, auth, product, info, shop }}
+          locale={locale}
+        >
           <ServiceWorkerRegistration />
           {!staging && (
             <>
@@ -236,7 +241,7 @@ export default async function LocaleLayout({
             <a href="#main-content" className="skip-link">
               {tCommon('skipToContent')}
             </a>
-            <Navbar />
+            <Navbar shopDetails={seller('shopDetails')} />
             <main id="main-content" className="flex-1">
               {children}
             </main>

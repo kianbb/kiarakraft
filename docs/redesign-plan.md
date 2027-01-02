@@ -214,7 +214,7 @@ Sixth regular review, after three more merged PRs (#392 to #394).
 
 What works: each of the three was ready after one or two fix rounds. Running new tests against the old code is now one command, and so is running only the tests that matter. What does not:
 
-- The plan set targets for page weight and load time in November, and nobody measured them. Public pages send about 250 KB of JavaScript against a target of 150. One shared import added the dialog library to every page, and no check noticed.
+- The plan set targets for page weight and load time on 29 December, and nobody measured them since. Public pages send about 250 KB of JavaScript against a target of 150. One shared import added the dialog library to every page, and no check noticed.
 - GitHub's security scan found two faults in test files after the full local run had passed. The fix cost a second browser run there.
 - That browser run took 18 minutes instead of 9. Every step was slower, including the build, so the cause was the machine.
 

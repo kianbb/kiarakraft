@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Notice } from '@/components/checkout/PurchasePage';
+import { Notice } from '@/components/Notice';
 import { Input } from '@/components/ui/input';
 import {
   EXPLORE_SORTS,

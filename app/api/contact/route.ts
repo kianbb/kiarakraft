@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { readJsonObject } from '@/lib/json-input';
 import { withRateLimit, createRateLimiter } from '@/lib/rateLimit';
 import { sendEmail } from '@/lib/email';
-import { emailSchema } from '@/lib/validation';
+import { isValidFormEmail } from '@/lib/valid-email';
 import { escapeHtml } from '@/lib/input-sanitization';
 
 const contactRateLimit = createRateLimiter({
@@ -35,7 +35,7 @@ const submit = withRateLimit(contactRateLimit, async (req: NextRequest) => {
   const fields = [];
   if (!name.trim() || name.length > 100 || /[\r\n]/.test(name))
     fields.push('name');
-  if (!emailSchema.safeParse(email).success) fields.push('email');
+  if (!isValidFormEmail(email)) fields.push('email');
   if (!message.trim() || message.length < 10 || message.length > 2000)
     fields.push('message');
   if (fields.length) {

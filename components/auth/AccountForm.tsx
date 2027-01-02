@@ -7,10 +7,10 @@ import {
   type UseFormReturn,
   type UseFormRegisterReturn,
 } from 'react-hook-form';
-import { emailSchema } from '@/lib/validation';
+import { isValidFormEmail } from '@/lib/valid-email';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Notice } from '@/components/checkout/PurchasePage';
+import { Notice } from '@/components/Notice';
 import { useHydrated } from '@/lib/use-hydrated';
 import { failedPasswordRules, passwordRules } from '@/lib/password-rules';
 
@@ -170,8 +170,7 @@ export function EmailField({ form }: { form: Form }) {
       autoComplete="email"
       field={form.register('email', {
         setValueAs: (value: string) => value.trim(),
-        validate: value =>
-          emailSchema.safeParse(value).success || t('invalidEmail'),
+        validate: value => isValidFormEmail(value) || t('invalidEmail'),
       })}
       error={errors.email?.message}
     />

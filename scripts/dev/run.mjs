@@ -71,6 +71,8 @@ async function main() {
     case 'test':
       for (const file of [
         'chooseLocale',
+        'client-messages',
+        'valid-email',
         'info-pages',
         'class-merge',
         'content-lang',

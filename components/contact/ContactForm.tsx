@@ -4,9 +4,9 @@ import { useRef, useState, type SubmitEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslations } from 'next-intl';
 import { Field } from '@/components/auth/AccountForm';
-import { Notice } from '@/components/checkout/PurchasePage';
+import { Notice } from '@/components/Notice';
 import { Button } from '@/components/ui/button';
-import { emailSchema } from '@/lib/validation';
+import { isValidFormEmail } from '@/lib/valid-email';
 import { useHydrated } from '@/lib/use-hydrated';
 
 type Message = { name: string; email: string; message: string };
@@ -99,8 +99,7 @@ export default function ContactForm() {
           type="email"
           autoComplete="email"
           field={register('email', {
-            validate: value =>
-              emailSchema.safeParse(value).success || invalid.email,
+            validate: value => isValidFormEmail(value) || invalid.email,
           })}
           error={errors.email?.message}
         />

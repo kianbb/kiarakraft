@@ -1,3 +1,8 @@
+import { getMessages } from 'next-intl/server';
+import {
+  SectionMessages,
+  type SectionLayoutProps,
+} from '@/components/providers/SectionMessages';
 import { requireOperator } from '@/lib/operator';
 import { SameUser } from '@/components/SameUser';
 import { WorkMenu } from './WorkMenu';
@@ -5,17 +10,40 @@ import { WorkMenu } from './WorkMenu';
 export default async function AdminLayout({
   children,
   params,
-}: {
-  children: React.ReactNode;
-  params: Promise<{ locale: string }>;
-}) {
-  const operator = await requireOperator((await params).locale);
+}: SectionLayoutProps) {
+  const { locale } = await params;
+  const operator = await requireOperator(locale);
+  const {
+    admin,
+    operatorOrders,
+    seller,
+    orders,
+    reviews,
+    categories,
+    productFacts,
+    checkout,
+    cart,
+  } = await getMessages({ locale });
   return (
     <SameUser userId={operator.id}>
-      <div data-admin-content>
-        <WorkMenu />
-        {children}
-      </div>
+      <SectionMessages
+        messages={{
+          admin,
+          operatorOrders,
+          seller,
+          orders,
+          reviews,
+          categories,
+          productFacts,
+          checkout,
+          cart,
+        }}
+      >
+        <div data-admin-content>
+          <WorkMenu />
+          {children}
+        </div>
+      </SectionMessages>
     </SameUser>
   );
 }
