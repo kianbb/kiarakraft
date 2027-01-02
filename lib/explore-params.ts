@@ -1,4 +1,5 @@
 import type { SearchFilters } from './search';
+import { hasSearchText } from './search-text';
 import { latinDigits } from './digits';
 import { parseQuantity } from './quantity';
 
@@ -49,9 +50,10 @@ export function parseExploreParams(raw: ExploreSearchParams): ExploreParams {
   const inverted =
     minPrice !== null && maxPrice !== null && minPrice > maxPrice;
   const category = first(raw.category);
+  const query = typeof raw.q === 'string' ? raw.q : first(raw.q);
 
   return {
-    q: first(raw.q) || undefined,
+    q: hasSearchText(query) ? query : undefined,
     category: category && category !== 'all' ? category : undefined,
     minPrice: inverted ? undefined : (minPrice ?? undefined),
     maxPrice: inverted ? undefined : (maxPrice ?? undefined),

@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, type FocusEvent, type FormEvent } from 'react';
+import { useEffect, useState, type FocusEvent, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/checkout/PurchasePage';
 import { Input } from '@/components/ui/input';
 import {
   EXPLORE_SORTS,
@@ -13,6 +14,23 @@ import {
   type ExploreParams,
   type ExploreSort,
 } from '@/lib/explore-params';
+
+export function SearchError() {
+  const t = useTranslations('explore');
+  const cart = useTranslations('cart');
+  return (
+    <Notice>
+      <p>{t('loadFailed')}</p>
+      <Button
+        className="max-w-full"
+        variant="outline"
+        onClick={() => window.location.reload()}
+      >
+        {cart('retry')}
+      </Button>
+    </Notice>
+  );
+}
 
 const sortLabels = {
   relevance: 'relevance',
@@ -30,6 +48,15 @@ export function ExploreFilters({
   locale: string;
 }) {
   const router = useRouter();
+  // Remount with the applied server values. The browser URL can change
+  // before those arrive, and distinct history entries can parse identically.
+  const address = exploreHref(locale, filters, { page: filters.page });
+  const [historyEntry, setHistoryEntry] = useState(0);
+  useEffect(() => {
+    const reset = () => setHistoryEntry(entry => entry + 1);
+    window.addEventListener('popstate', reset);
+    return () => window.removeEventListener('popstate', reset);
+  }, []);
   const t = useTranslations('explore.filters');
   const [open, setOpen] = useState(false);
   const sort = filters.sort ?? (filters.q ? 'relevance' : 'newest');
@@ -89,7 +116,7 @@ export function ExploreFilters({
         className={`${open ? 'block' : 'hidden'} w-full min-w-0 lg:block lg:w-auto lg:flex-1`}
       >
         <PriceFilters
-          key={exploreHref(locale, filters, { page: filters.page })}
+          key={`${historyEntry}:${address}`}
           filters={filters}
           locale={locale}
         />
@@ -164,7 +191,7 @@ function PriceFilters({
   }
 
   return (
-    <form action={`/${locale}/explore`} onSubmit={apply}>
+    <form action={`/${locale}/explore`} onSubmit={apply} autoComplete="off">
       {filters.q && <input type="hidden" name="q" value={filters.q} />}
       {filters.category && (
         <input type="hidden" name="category" value={filters.category} />

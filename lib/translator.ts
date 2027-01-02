@@ -8,6 +8,7 @@ type Provider = 'azure' | 'openai' | 'mock';
 
 const PROVIDER = (process.env.TRANSLATOR_PROVIDER || 'azure') as Provider;
 export const savedTranslationsOnly = PROVIDER === 'openai';
+export const canTranslateOnRead = PROVIDER === 'azure';
 const DAILY_CHAR_LIMIT = parseInt(
   process.env.TRANSLATOR_DAILY_CHAR_LIMIT || '1000000'
 ); // 1M/day default
@@ -42,7 +43,7 @@ export async function translateText(
   { from, to }: TranslateOptions
 ): Promise<string> {
   // Storefront calls must never start an LLM request or use the job's quota.
-  if (!text || from === to || PROVIDER !== 'azure') return text;
+  if (!text || from === to || !canTranslateOnRead) return text;
 
   const key = cacheKey(text, from, to);
   const cached = cache.get(key);

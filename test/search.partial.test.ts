@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import * as publicProduct from '@/lib/public-product';
 import { searchProducts } from '@/lib/search';
+import fa from '../locales/fa.json';
+import en from '../locales/en.json';
 import { loadRoute } from './helpers/load-route';
 
 // Track created resources for cleanup
@@ -162,6 +164,12 @@ async function run() {
       {
         '@/lib/prisma': { prisma: concurrentRead },
         '@/lib/public-product': publicProduct,
+        '@/lib/product-fields': await import('../lib/product-fields'),
+        '@/lib/search-text': await import('../lib/search-text'),
+        '@/lib/persian-text': await import('../lib/persian-text'),
+        '@/lib/translator': await import('../lib/translator'),
+        '@/locales/fa.json': fa,
+        '@/locales/en.json': en,
         '@prisma/client': { Prisma },
       }
     ).searchProducts;

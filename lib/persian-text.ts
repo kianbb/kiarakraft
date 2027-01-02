@@ -23,6 +23,13 @@ export function factLang(value: string, locale: string) {
   );
 }
 
+function titleFromSlug(slug: string) {
+  return slug
+    .split('-')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
 // English pages show the Latin shop handle when the maker's name is Persian.
 export function makerName(
   seller: { displayName: string; handle: string | null },
@@ -32,9 +39,20 @@ export function makerName(
   return locale === 'en' &&
     seller.handle &&
     /[\u0600-\u06FF]/.test(seller.displayName)
-    ? seller.handle
-        .split('-')
-        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(' ')
+    ? titleFromSlug(seller.handle)
     : publicName;
+}
+
+// The product page and search must suppress untranslated English fields
+// independently. Saved English may include Persian craft names.
+export function untranslatedEnglish(value: string, useSaved: boolean) {
+  return useSaved ? mainlyPersian(value) : /[\u0600-\u06FF]/.test(value);
+}
+
+export function englishProductTitle(
+  slug: string,
+  title: string,
+  useSaved: boolean
+) {
+  return untranslatedEnglish(title, useSaved) ? titleFromSlug(slug) : title;
 }

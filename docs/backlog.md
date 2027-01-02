@@ -54,10 +54,9 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 - Use the existing job queue for one photo cleanup job that handles originals from uploads never attached to a listing, private copies left behind when deletion failed after the listing row was removed, and uploads that finish at the provider after the request times out.
 
-## Browse and search (from the audit of PR #376)
+## Browse and search
 
-- If the database fails, the browse page says "no products found". Show an error with a retry instead.
-- Going Back between two addresses that mean the same price filter keeps a price that was typed but not applied.
+- Search reads the filtered catalog on every request and matches words in the app. Measured on 2 January 2027 on a laptop: with 1,000 products, comparing takes about 0.1 s for the first search and 4 ms afterwards, because prepared texts are kept in memory. With 5,000 products they no longer fit and a search takes about 0.5 s. Move matching into the database before the catalog passes 1,000 products, or earlier if data transfer on the free plan becomes noticeable.
 
 ## Rate limits (from the cart limits audit)
 

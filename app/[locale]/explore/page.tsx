@@ -2,7 +2,7 @@ import { cache } from 'react';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { X } from 'lucide-react';
-import { searchProducts } from '@/lib/search-cached';
+import { searchProducts } from '@/lib/search';
 import {
   exploreHref,
   parseExploreParams,
@@ -12,7 +12,10 @@ import {
 import { prisma } from '@/lib/prisma';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import { ProductCard } from '@/components/products/ProductCard';
-import { ExploreFilters } from '@/components/explore/ExploreFilters';
+import {
+  ExploreFilters,
+  SearchError,
+} from '@/components/explore/ExploreFilters';
 import { ExplorePagination } from '@/components/explore/ExplorePagination';
 
 export const revalidate = 0;
@@ -31,7 +34,11 @@ const CATEGORIES = [
   'painting',
 ] as const;
 const PRODUCTS_PER_PAGE = 12;
-const noResults = { products: [], pagination: { page: 1, total: 0, pages: 0 } };
+const noResults = {
+  similar: false,
+  products: [],
+  pagination: { page: 1, total: 0, pages: 0 },
+};
 
 const getCategory = cache(async (slug: string) => {
   try {
@@ -39,9 +46,9 @@ const getCategory = cache(async (slug: string) => {
       where: { slug },
       select: { id: true, name: true },
     });
-  } catch (error) {
-    console.error('Error resolving Explore category:', error);
-    return null;
+  } catch {
+    console.error('Could not read the Explore category');
+    return undefined;
   }
 });
 
@@ -68,7 +75,7 @@ async function getSearchResults(
 ) {
   if (filters.category && !categoryId) return noResults;
   try {
-    const { products, pagination } = await searchProducts({
+    const { products, pagination, similar } = await searchProducts({
       query: filters.q,
       categoryId,
       minPrice: filters.minPrice,
@@ -79,7 +86,6 @@ async function getSearchResults(
       page: filters.page,
       locale,
       clampPage: true,
-      includeFacets: false,
     });
     const ratings = await getApprovedProductRatings(
       prisma.review,
@@ -88,6 +94,7 @@ async function getSearchResults(
 
     return {
       pagination,
+      similar,
       products: products.map(product => ({
         id: product.id,
         title: product.title,
@@ -108,9 +115,9 @@ async function getSearchResults(
         rating: ratings.get(product.id),
       })),
     };
-  } catch (error) {
-    console.error('Error in search:', error);
-    return noResults;
+  } catch {
+    console.error('Could not load Explore results');
+    return null;
   }
 }
 
@@ -168,17 +175,27 @@ export async function generateMetadata(props: PageProps) {
 export default async function ExplorePage(props: PageProps) {
   const { locale, filters, t, tCategories, category, categoryName } =
     await getExploreContext(props);
-  const { products, pagination } = await getSearchResults(
-    locale,
-    filters,
-    category?.id
-  );
+  const result =
+    category === undefined
+      ? null
+      : await getSearchResults(locale, filters, category?.id);
   const { q, minPrice, maxPrice, verified } = filters;
   const heading = q
     ? t('searchResultsFor', { query: q })
     : filters.category
       ? categoryName
       : t('title');
+  if (!result) {
+    return (
+      <div className="mx-auto max-w-page space-y-4 px-gutter py-8">
+        <h1 className="text-display font-extrabold whitespace-pre-wrap wrap-anywhere">
+          {heading}
+        </h1>
+        <SearchError />
+      </div>
+    );
+  }
+  const { products, pagination, similar } = result;
   const categories = [
     { slug: undefined, name: t('filters.allCategories') },
     ...CATEGORIES.map(slug => ({ slug, name: tCategories(slug) })),
@@ -213,8 +230,15 @@ export default async function ExplorePage(props: PageProps) {
 
   return (
     <div className="mx-auto max-w-page px-gutter pt-8 pb-12 lg:pt-12 lg:pb-16">
-      <h1 className="text-display font-extrabold wrap-anywhere">{heading}</h1>
+      <h1 className="text-display font-extrabold whitespace-pre-wrap wrap-anywhere">
+        {heading}
+      </h1>
       <p className="mt-1 text-reading text-muted-foreground" role="status">
+        {similar && (
+          <span className="block font-semibold text-foreground wrap-anywhere">
+            {t('similarResults')}
+          </span>
+        )}
         {t('resultsCount', { count: pagination.total })}
       </p>
 
@@ -254,7 +278,9 @@ export default async function ExplorePage(props: PageProps) {
                 aria-label={t('removeFilter', { filter: label })}
                 className="inline-flex min-h-control max-w-full items-center gap-2 rounded-full border border-input bg-card px-3 py-1 text-caption hover:bg-accent"
               >
-                <bdi className="min-w-0 wrap-anywhere">{label}</bdi>
+                <bdi className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+                  {label}
+                </bdi>
                 <X className="size-4 shrink-0" aria-hidden="true" />
               </Link>
             </li>

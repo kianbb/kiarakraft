@@ -190,13 +190,15 @@ async function verifyV3Features() {
     try {
       const fs = await import('fs');
       const cacheExists = fs.existsSync('./lib/cache.ts');
-      const cachedSearchExists = fs.existsSync('./lib/search-cached.ts');
+      const searchExists =
+        fs.existsSync('./lib/search.ts') &&
+        fs.existsSync('./lib/search-text.ts');
 
-      if (cacheExists && cachedSearchExists) {
+      if (cacheExists && searchExists) {
         addResult(
           'V3-S9 Performance',
           'PASS',
-          'Cache infrastructure and optimizations in place'
+          'Cache and catalog search modules present'
         );
       } else {
         addResult(
