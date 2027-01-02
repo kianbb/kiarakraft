@@ -14,6 +14,8 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 ## Background jobs (from Codex review of PR #347)
 
+- Phase 3C listing drafts replace the disabled `PRODUCT_ENHANCEMENT` job. Retire its handler, job type and `ProductEnhancementSuggestion` table after reviewing hosted jobs and retained suggestions.
+- Record field outcomes for drafts replaced by a newer draft before the maker saves. Source: Phase 3C listing draft review.
 - Production job tick: the GitHub Actions `jobs-tick` workflow needs approved machine access through Vercel deployment protection, and should require a 2xx response. Schedule with the production deployment.
 - Review approval notifications: approve, reject and re-approve before the worker runs sends two approval notices. Add an approval version to the payload or cancel superseded jobs.
 - Translation allowance: a listing longer than a whole day's character allowance is deferred every day. Treat it as a terminal outcome or split it.

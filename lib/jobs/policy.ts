@@ -1,7 +1,7 @@
 export const JOB_TIMEOUT_MS = 120_000;
 export const JOB_LEASE_SECONDS = 180;
 export const MAX_BATCH_SIZE = 25;
-// Phase 3C must add seller acceptance and rejection before enabling suggestions.
+// Superseded by maker-requested listing drafts. Keep hosted job types readable.
 export const PRODUCT_ENHANCEMENT_ENABLED = false;
 
 export function retryDelaySeconds(attempt: number) {

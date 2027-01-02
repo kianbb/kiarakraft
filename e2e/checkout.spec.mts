@@ -132,14 +132,15 @@ for (const locale of locales) {
 
     const url = `**/api/cart?locale=${locale}`;
     const release = Promise.withResolvers<void>();
-    await page.route(
-      url,
-      async route => {
-        await release.promise;
-        await route.fulfill({ json: [stale] });
-      },
-      { times: 1 }
-    );
+    // Keep this rule in place. Removing it (`times: 1`) while the next read
+    // starts can make Playwright handle that read twice.
+    let held = false;
+    await page.route(url, async route => {
+      if (held) return route.fallback();
+      held = true;
+      await release.promise;
+      await route.fulfill({ json: [stale] });
+    });
     try {
       await Promise.all([
         page.waitForRequest(url),

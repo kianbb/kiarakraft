@@ -112,6 +112,22 @@ export async function GET() {
             where: { userId: session.user.id },
             select: {
               ...sellerSelfProfileSelect,
+              listingDrafts: {
+                select: {
+                  id: true,
+                  productId: true,
+                  name: true,
+                  description: true,
+                  photos: true,
+                  content: true,
+                  model: true,
+                  promptVersion: true,
+                  createdAt: true,
+                  savedAt: true,
+                  outcomes: true,
+                },
+                orderBy: { createdAt: 'asc' },
+              },
               products: {
                 select: {
                   id: true,
