@@ -1,44 +1,51 @@
 'use server';
 
-import { notFound, redirect } from 'next/navigation';
-import { auth } from '@/lib/auth';
+import { currentOperator } from '@/lib/operator';
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { AuditAction, createAuditLog } from '@/lib/audit-log';
 import { revalidateProductPublication } from '@/lib/cache';
 import {
   decideProductReview,
-  moderationPageNumber,
   reviewDecisionSchema,
 } from '@/lib/product-moderation';
 import { prisma } from '@/lib/prisma';
 
-export async function reviewProduct(locale: string, formData: FormData) {
-  const session = await auth();
-  if (session?.user?.role !== 'ADMIN' || (locale !== 'fa' && locale !== 'en'))
-    notFound();
-
-  const page = moderationPageNumber(formData.get('page'));
-  const queue = `/${locale}/admin/moderation?page=${page}`;
+export async function reviewProduct(
+  locale: string,
+  submission: FormData | Request
+) {
+  const operator = await currentOperator();
+  if (!operator || (locale !== 'fa' && locale !== 'en')) return 'denied';
+  // The HTTP adapter defers reading the form until authorization succeeds.
+  const formData =
+    'formData' in submission
+      ? await submission.formData().catch(() => null)
+      : submission;
+  if (!formData) return 'invalid';
   const input = reviewDecisionSchema.safeParse({
     id: formData.get('productId'),
     revision: formData.get('revision'),
     decision: formData.get('decision'),
     reason: formData.get('reason') ?? '',
   });
-  if (!input.success) redirect(queue + '&notice=invalid');
+  if (!input.success) return 'invalid';
 
   const product = await decideProductReview(prisma, input.data, {
-    actorId: session.user.id,
+    actorId: operator.id,
     locale,
+  }).catch(error => {
+    if (isConcurrentChange(error, { conditionalWrite: true })) return undefined;
+    throw error;
   });
-  if (!product) redirect(queue + '&notice=changed');
+  if (!product) return 'changed';
 
   const rejected = input.data.decision === 'reject';
   await createAuditLog({
     action: rejected
       ? AuditAction.ADMIN_PRODUCT_REJECT
       : AuditAction.ADMIN_PRODUCT_APPROVE,
-    userId: session.user.id,
-    userRole: session.user.role,
+    userId: operator.id,
+    userRole: operator.role,
     targetId: product.id,
     targetType: 'product',
     metadata: {
@@ -48,5 +55,5 @@ export async function reviewProduct(locale: string, formData: FormData) {
     success: true,
   });
   await revalidateProductPublication(product);
-  redirect(rejected ? queue + '&notice=rejected' : queue);
+  return rejected ? 'rejected' : 'approved';
 }

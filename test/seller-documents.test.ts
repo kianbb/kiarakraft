@@ -594,7 +594,10 @@ async function main() {
         'app/api/admin/sellers/[id]/documents/[documentId]/route.ts',
         {
           'next/server': { NextResponse: { json } },
-          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+          '@/lib/operator': {
+            currentOperator: async () =>
+              role === 'ADMIN' ? { role: 'ADMIN' } : null,
+          },
           '@/lib/auth': {
             auth: async () =>
               role ? { user: { email: 'synthetic@example.invalid' } } : null,
@@ -796,7 +799,7 @@ async function main() {
       'app/api/admin/sellers/[id]/documents/route.ts',
       {
         'next/server': { NextResponse: { json } },
-        '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+        '@/lib/operator': { currentOperator: async () => ({ role: 'ADMIN' }) },
         '@/lib/auth': {
           auth: async () => ({ user: { email: 'synthetic@example.invalid' } }),
         },
@@ -850,7 +853,10 @@ async function main() {
         'app/api/admin/sellers/[id]/documents/route.ts',
         {
           'next/server': { NextResponse: { json } },
-          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+          '@/lib/operator': {
+            currentOperator: async () =>
+              role === 'ADMIN' ? { role: 'ADMIN' } : null,
+          },
           '@/lib/auth': {
             auth: async () =>
               role
@@ -1052,6 +1058,7 @@ async function main() {
       docsFolder: 'private-preserved-folder',
       nationalIdHash: 'private-identity-fingerprint',
       verificationNotes: 'private-review-notes',
+      refusedAt: 'private-refusal-time',
       verifiedBy: 'reviewer@example.invalid',
     };
     const projectProfile = (select: Record<string, boolean>) => {
@@ -1087,7 +1094,10 @@ async function main() {
       ]);
       return {
         ...profileUser,
-        sellerProfile: projectProfile(sellerProfile.select),
+        sellerProfile: {
+          ...projectProfile(sellerProfile.select),
+          updatedAt: new Date(storedProfile.updatedAt),
+        },
       };
     };
     let writes = 0;
@@ -1111,6 +1121,12 @@ async function main() {
         },
         '@/lib/prisma': {
           prisma: {
+            $transaction(fn: (tx: unknown) => unknown) {
+              return fn(this);
+            },
+            async $queryRaw() {
+              return [];
+            },
             user: {
               findUnique: readProfile,
               update: (
@@ -1176,7 +1192,10 @@ async function main() {
     assert.equal(profileUser.name, fullName);
     assert.deepEqual(await accountChange.json(), {
       ...profileUser,
-      sellerProfile,
+      sellerProfile: {
+        ...sellerProfile,
+        updatedAt: new Date(storedProfile.updatedAt).toISOString(),
+      },
     });
     const displayName = 'Synthetic Public Maker';
     const publicChange = await updateProfile({ displayName });
@@ -1184,7 +1203,11 @@ async function main() {
     assert.equal(profileUser.name, fullName);
     const updated = {
       ...profileUser,
-      sellerProfile: { ...sellerProfile, displayName },
+      sellerProfile: {
+        ...sellerProfile,
+        displayName,
+        updatedAt: new Date(storedProfile.updatedAt).toISOString(),
+      },
     };
     assert.deepEqual(await publicChange.json(), updated);
     assert.deepEqual(await (await profileRoute.GET()).json(), updated);
@@ -1195,6 +1218,7 @@ async function main() {
     await updateProfile({
       verified: false,
       verificationNotes: 'Changed',
+      refusedAt: 'Changed',
       nationalIdHash: 'Changed',
       role: 'ADMIN',
       email: 'other@example.invalid',

@@ -1,12 +1,21 @@
 import { requireOperator } from '@/lib/operator';
+import { SameUser } from '@/components/SameUser';
+import { WorkMenu } from './WorkMenu';
 
 export default async function AdminLayout({
   children,
   params,
 }: {
-  params: Promise<{ locale: string }>;
   children: React.ReactNode;
+  params: Promise<{ locale: string }>;
 }) {
-  await requireOperator((await params).locale);
-  return <div data-admin-content>{children}</div>;
+  const operator = await requireOperator((await params).locale);
+  return (
+    <SameUser userId={operator.id}>
+      <div data-admin-content>
+        <WorkMenu />
+        {children}
+      </div>
+    </SameUser>
+  );
 }

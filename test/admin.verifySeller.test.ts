@@ -12,7 +12,8 @@ type Handler = (request: NextRequest) => Promise<Response>;
 type Notification = { to: string; subject: string; react: ReactElement };
 type UpdateData = {
   verified: boolean;
-  verificationNotes: string;
+  verificationNotes: string | null;
+  refusedAt: Date | null;
   verifiedAt: Date | null;
   verifiedBy: string | null;
 };
@@ -21,6 +22,7 @@ const admin = 'admin-verify@example.invalid';
 const seller = 'seller-verify@example.invalid';
 const shopName = 'Synthetic private shop name';
 const notes = '  Synthetic sensitive verification note  ';
+const message = "Please replace <b>the photo</b> of today's work.";
 const adminId = 'synthetic-admin';
 const sellerId = 'synthetic-seller';
 
@@ -39,9 +41,15 @@ async function checkVerification(
     {
       '@/lib/json-input': jsonInput,
       'next/server': { NextResponse },
-      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+      '@/lib/fulfillment': { isConcurrentChange: () => false },
       '@/lib/log': { log: { info: capture } },
-      '@/lib/auth': { auth: async () => ({ user: { email: admin } }) },
+      '@/lib/operator': {
+        currentOperator: async () => ({
+          id: adminId,
+          email: admin,
+          role: 'ADMIN',
+        }),
+      },
       '@/lib/events': events,
       '@/lib/product-moderation': moderation,
       '@/lib/prisma': {
@@ -53,23 +61,17 @@ async function checkVerification(
             createMany: async ({ data }: { data: unknown }) =>
               eventBatches.push(data),
           },
-          user: {
-            findUnique: async () => ({
-              id: adminId,
-              email: admin,
-              role: 'ADMIN',
-            }),
-          },
           sellerProfile: {
-            findUnique: async () => ({
-              shopName,
-              user: { email: seller, name: 'Synthetic seller' },
-            }),
             update: async (query: { data: UpdateData }) => {
               if (failure === 'update')
                 throw new Error(`Synthetic database exception: ${admin}`);
               update = query.data;
-              return { id: sellerId, shopName, ...query.data };
+              return {
+                id: sellerId,
+                shopName,
+                ...query.data,
+                user: { email: seller, name: 'Synthetic seller' },
+              };
             },
           },
           product: {
@@ -135,7 +137,14 @@ async function checkVerification(
   const response = await route.POST(
     new NextRequest('http://127.0.0.1/api/admin/sellers/verify', {
       method: 'POST',
-      body: JSON.stringify({ sellerId, action, notes }),
+      body: JSON.stringify({
+        sellerId,
+        action,
+        notes,
+        message: action === 'reject' ? message : undefined,
+        expectedUpdatedAt: new Date().toISOString(),
+        expectedUserUpdatedAt: new Date().toISOString(),
+      }),
     })
   );
   const body = await response.json();
@@ -154,7 +163,7 @@ async function checkVerification(
   assert.equal(response.status, 200);
   assert.deepEqual(body, {
     success: true,
-    message: `Seller ${action}ed successfully`,
+    emailSent: failure !== 'email',
     seller: {
       id: sellerId,
       shopName,
@@ -163,7 +172,9 @@ async function checkVerification(
     },
   });
   assert.equal(update.verified, approved);
-  assert.equal(update.verificationNotes, notes.trim());
+  assert.equal(update.refusedAt === null, approved);
+  if (!approved) assert.ok(update.refusedAt?.getTime());
+  assert.equal(update.verificationNotes, approved ? null : message);
   assert.equal(update.verifiedBy, approved ? admin : null);
   assert.equal(productsActivated, approved);
   assert.deepEqual(
@@ -201,8 +212,8 @@ async function checkVerification(
   assert.equal(
     notification.subject,
     approved
-      ? 'تایید فروشندگی شما در کیارا کرافت'
-      : 'نتیجه بررسی فروشندگی در کیارا کرافت'
+      ? 'تایید فروشندگی شما در کیارا کرفت'
+      : 'نتیجه بررسی فروشندگی در کیارا کرفت'
   );
   const email = renderToStaticMarkup(notification.react);
   assert.ok(email.includes(approved ? 'تأیید فروشنده' : 'رد تأیید فروشنده'));
@@ -216,8 +227,14 @@ async function checkVerification(
   const dashboardUrl = new URL(dashboardLink[1]);
   assert.equal(dashboardUrl.href, 'https://www.kiarakraft.com/fa/seller');
   assert.ok(!email.includes(notes.trim()));
-  assert.ok(!email.includes('Admin notes:'));
-  assert.ok(!email.includes('یادداشت مدیر:'));
+  assert.equal(email.includes('Admin notes:'), !approved);
+  assert.equal(email.includes('یادداشت مدیر:'), !approved);
+  if (!approved)
+    assert.ok(
+      email.includes(
+        'Please replace &lt;b&gt;the photo&lt;/b&gt; of today&#x27;s work.'
+      )
+    );
   assert.equal(
     JSON.stringify(entries),
     JSON.stringify([
@@ -232,7 +249,46 @@ async function checkVerification(
   );
 }
 
+async function checkIndependentCounts() {
+  const aggregate = async () => ({
+    _count: 2,
+    _min: { createdAt: new Date(Date.now() - 90_000) },
+  });
+  const { waitingWork } = loadRoute<typeof import('../lib/operator-work')>(
+    'lib/operator-work.ts',
+    {
+      './prisma': {
+        prisma: {
+          order: { aggregate },
+          returnRequest: { aggregate },
+          product: { aggregate },
+          sellerProfile: {
+            aggregate: async () => {
+              throw Error('synthetic read failure');
+            },
+          },
+          review: {
+            aggregate: async () => ({ _count: 0, _min: { createdAt: null } }),
+          },
+        },
+      },
+      './digits': {},
+      './operator-orders': { tabWhere: () => ({}) },
+      './listing-title': {},
+      './product-moderation': moderation,
+    }
+  );
+  const lines = await waitingWork();
+  assert.deepEqual(
+    Array.from(lines, line => line.count),
+    [2, 2, 2, 2, undefined, 0]
+  );
+  assert.equal(lines[0].minutes, 1);
+  assert.equal(lines[5].minutes, null);
+}
+
 async function run() {
+  await checkIndependentCounts();
   await checkVerification('verify');
   await checkVerification('reject', 'email');
   await checkVerification('verify', 'update');

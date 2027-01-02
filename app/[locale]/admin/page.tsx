@@ -1,160 +1,61 @@
-import { requireOperator } from '@/lib/operator';
-import { countsByTab } from '@/lib/operator-orders';
-import { prisma } from '@/lib/db';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import {
-  Users,
-  Star,
-  RotateCcw,
-  ShoppingBag,
-  PackageCheck,
-} from 'lucide-react';
+import { purchasePage } from '@/components/checkout/PurchaseSummary';
+import { requireOperator } from '@/lib/operator';
+import { waitingWork } from '@/lib/operator-work';
 
-export default async function AdminDashboard({
+export default async function Dashboard({
   params,
 }: {
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  const operator = await requireOperator(locale);
-  const format = new Intl.NumberFormat(locale);
-  const t = await getTranslations('admin');
-
-  // Fetch real stats
-  const [pendingSellers, counts, openReturns] = await Promise.all([
-    prisma.sellerProfile.count({
-      where: {
-        verified: false,
-      },
-    }),
-    prisma.$transaction(tx => countsByTab(tx), {
-      isolationLevel: 'RepeatableRead',
-    }),
-    prisma.returnRequest.count({
-      where: {
-        status: {
-          in: ['REQUESTED', 'APPROVED'],
-        },
-      },
-    }),
+  await requireOperator(locale);
+  const [work, t] = await Promise.all([
+    waitingWork(),
+    getTranslations('admin'),
   ]);
-
-  const adminSections = [
-    {
-      title: t('sellerVerification'),
-      description: t('sellerVerificationDesc'),
-      href: `/${locale}/admin/sellers`,
-      icon: Users,
-      color: 'bg-blue-500',
-    },
-    {
-      title: t('ordersManagement'),
-      description: t('ordersManagementDesc'),
-      href: `/${locale}/admin/orders`,
-      icon: ShoppingBag,
-      color: 'bg-green-500',
-    },
-    {
-      title: t('productModeration'),
-      description: t('productModerationDesc'),
-      href: `/${locale}/admin/moderation`,
-      icon: PackageCheck,
-      color: 'bg-teal-700',
-    },
-    {
-      title: t('reviewsTitle'),
-      description: t('reviewsDesc'),
-      href: `/${locale}/admin/reviews`,
-      icon: Star,
-      color: 'bg-yellow-500',
-    },
-    {
-      title: t('returnsTitle'),
-      description: t('returnsDesc'),
-      href: `/${locale}/admin/returns`,
-      icon: RotateCcw,
-      color: 'bg-red-500',
-    },
-  ];
-
+  const number = new Intl.NumberFormat(locale);
+  const relative = new Intl.RelativeTimeFormat(locale);
+  function age(minutes: number) {
+    if (!minutes) return t('justNow');
+    if (minutes < 60) return relative.format(-minutes, 'minute');
+    if (minutes < 1440)
+      return relative.format(-Math.floor(minutes / 60), 'hour');
+    return relative.format(-Math.floor(minutes / 1440), 'day');
+  }
   return (
-    <div className="min-h-screen bg-background">
-      <div className="container mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground">
-            {t('dashboard')}
-          </h1>
-          <p className="text-muted-foreground mt-2">
-            {t('welcomeBack')}, {operator.name || operator.email}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {adminSections.map(section => {
-            const Icon = section.icon;
-            return (
-              <Link
-                key={section.href}
-                href={section.href}
-                className="block group"
+    <div className={purchasePage}>
+      <h1 className="mb-6 text-section font-extrabold">{t('dashboard')}</h1>
+      <ol role="list" className="divide-y rounded-panel border bg-card">
+        {work.map(({ label, path, count, minutes }) => (
+          <li key={label}>
+            <Link
+              prefetch={false}
+              href={`/${locale}/admin/${path}`}
+              className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-panel p-4 hover:bg-muted sm:p-6 ${count === 0 ? 'text-muted-foreground' : ''}`}
+            >
+              <span
+                className={`min-w-0 grow basis-48 underline underline-offset-4 ${count ? 'font-bold text-primary' : ''}`}
               >
-                <div className="bg-card border border-border rounded-lg p-6 hover:shadow-lg transition-shadow">
-                  <div className="flex items-start space-x-4 rtl:space-x-reverse">
-                    <div
-                      className={`${section.color} rounded-lg p-3 text-white`}
-                    >
-                      <Icon className="h-6 w-6" />
-                    </div>
-                    <div className="flex-1">
-                      <h3 className="font-semibold text-lg text-card-foreground group-hover:text-primary transition-colors">
-                        {section.title}
-                      </h3>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        {section.description}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-
-        <div className="mt-12 bg-card border border-border rounded-lg p-6">
-          <h2 className="text-xl font-semibold mb-4">{t('quickStats')}</h2>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="text-center">
-              <p className="text-3xl font-bold text-primary">
-                {pendingSellers}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {t('pendingSellers')}
-              </p>
-            </div>
-            <div className="text-center">
-              <p className="text-3xl font-bold text-primary">
-                {format.format(counts.PAID)}
-              </p>
-              <p className="text-sm text-muted-foreground">{t('toSend')}</p>
-            </div>
-            <div className="text-center">
-              <p className="text-3xl font-bold text-primary">
-                {format.format(counts.PENDING)}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {t('pendingPayments')}
-              </p>
-            </div>
-            <div className="text-center">
-              <p className="text-3xl font-bold text-primary">{openReturns}</p>
-              <p className="text-sm text-muted-foreground">
-                {t('openReturns')}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+                {t(label)}
+              </span>
+              {count === undefined ? (
+                <span className="text-warning">{t('countFailed')}</span>
+              ) : (
+                <>
+                  {minutes !== null && (
+                    <span className="text-caption text-muted-foreground">
+                      {t('oldest', { age: age(minutes) })}
+                    </span>
+                  )}
+                  <strong className="text-intro">{number.format(count)}</strong>
+                </>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

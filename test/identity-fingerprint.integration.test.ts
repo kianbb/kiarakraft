@@ -23,6 +23,7 @@ async function main() {
             shopName: 'Before',
             displayName: 'Before',
             verified: true,
+            verificationNotes: 'Earlier note',
           },
         },
       },
@@ -124,6 +125,7 @@ async function main() {
     assert.equal(stored.shopName, winner);
     assert.equal(stored.displayName, winner);
     assert.equal(stored.verified, false);
+    assert.equal(stored.verificationNotes, 'Earlier note');
     assert.equal(
       identity.identityFingerprintFormat(stored.nationalIdHash!),
       'hmac-sha256-v1'
@@ -150,6 +152,23 @@ async function main() {
         before
       );
     }
+    // A refused shop with no recorded identity may still complete onboarding.
+    await prisma.sellerProfile.update({
+      where: { id: profileId },
+      data: {
+        nationalIdHash: null,
+        verified: false,
+        refusedAt: new Date(),
+        verificationNotes: 'Earlier refusal',
+      },
+    });
+    assert.equal((await submit('Resubmitted shop')).status, 200);
+    const reopened = await prisma.sellerProfile.findUniqueOrThrow({
+      where: { id: profileId },
+    });
+    assert.equal(reopened.verified, false);
+    assert.equal(reopened.refusedAt, null);
+    assert.equal(reopened.verificationNotes, 'Earlier refusal');
     console.log(
       '✓ Actual onboarding route preserves recorded identity/profile state and PostgreSQL first-write contention'
     );

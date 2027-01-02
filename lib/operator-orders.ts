@@ -44,7 +44,7 @@ const returned: Prisma.OrderWhereInput = {
     },
   ],
 };
-function tabWhere(tab: Tab): Prisma.OrderWhereInput {
+export function tabWhere(tab: Tab): Prisma.OrderWhereInput {
   if (tab === 'ALL') return {};
   if (tab === 'RETURNED') return returned;
   return { status: { in: statuses[tab] }, NOT: returned };

@@ -53,6 +53,7 @@ const fixture = {
     nationalIdHash: privateValue,
     docsFolder: privateValue,
     verificationNotes: privateValue,
+    refusedAt: privateValue,
     verifiedBy: privateValue,
   },
   category: null,

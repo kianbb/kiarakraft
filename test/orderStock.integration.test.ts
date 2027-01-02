@@ -179,8 +179,10 @@ async function checkReturnTransitions(
     {
       'next/server': { NextResponse },
       zod: { z },
-      '@/lib/jobs/schedule': { scheduleDueJobs() {} },
-      '@/lib/auth': { auth: async () => ({ user: { id: userId, role } }) },
+      '@/lib/operator': {
+        currentOperator: async () =>
+          role === 'ADMIN' ? { id: userId, role } : null,
+      },
       '@/lib/csrf': { withCSRF: (handler: ReturnHandler) => handler },
       '@/lib/json-input': jsonInput,
       '@/lib/fulfillment': fulfillment,
@@ -229,6 +231,7 @@ async function checkReturnTransitions(
       orderBy: { type: 'asc' },
       select: { type: true, status: true, data: true },
     });
+  let expectedUpdatedAt = fixture.updatedAt.toISOString();
   const patch = (
     status: string,
     expectedStatus = 'REQUESTED',
@@ -240,6 +243,7 @@ async function checkReturnTransitions(
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           status,
+          expectedUpdatedAt,
           ...(expectedStatus ? { expectedStatus } : {}),
         }),
       }),
@@ -259,6 +263,17 @@ async function checkReturnTransitions(
   assert.equal(await getStatus(), 'REQUESTED');
   assert.deepEqual(await getNotifications(), []);
 
+  const edited = await prisma.returnRequest.update({
+    where: { id: fixture.id },
+    data: {
+      reason: 'Changed reason',
+      updatedAt: new Date(fixture.updatedAt.getTime() + 1),
+    },
+  });
+  assert.equal((await patch('APPROVED')).status, 409);
+  assert.equal(await getStatus(), 'REQUESTED');
+  assert.deepEqual(await getNotifications(), []);
+  expectedUpdatedAt = edited.updatedAt.toISOString();
   failNotification = true;
   assert.equal((await patch('APPROVED')).status, 500);
   failNotification = false;
@@ -293,6 +308,9 @@ async function checkReturnTransitions(
   assert.equal(await getStatus(), 'APPROVED');
   assert.equal((await getNotifications()).length, 1);
 
+  expectedUpdatedAt = (
+    await prisma.returnRequest.findUniqueOrThrow({ where: { id: fixture.id } })
+  ).updatedAt.toISOString();
   assert.equal((await patch('RECEIVED', 'APPROVED')).status, 200);
   assert.equal(await getStatus(), 'RECEIVED');
   const notifications = await getNotifications();

@@ -49,6 +49,13 @@ async function reviewLockOrder() {
       PATCH: (request: Request, ctx: object) => Promise<Response>;
     }>('app/api/admin/reviews/[id]/status/route.ts', {
       '@/lib/json-input': jsonInput,
+      '@/lib/operator': { currentOperator: async () => ({ id: 'admin' }) },
+      '@/lib/cache': { revalidateProduct() {}, revalidateReviews() {} },
+      '@/lib/fulfillment': {
+        isConcurrentChange(error: unknown) {
+          throw error;
+        },
+      },
       'next/server': { NextResponse },
       '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
       '@/lib/auth': {
@@ -73,7 +80,11 @@ async function reviewLockOrder() {
     const response = await route.PATCH(
       new Request('http://localhost', {
         method: 'PATCH',
-        body: JSON.stringify({ status: 'APPROVED' }),
+        body: JSON.stringify({
+          status: 'APPROVED',
+          expectedStatus: 'PENDING',
+          expectedUpdatedAt: new Date().toISOString(),
+        }),
       }),
       { params: { id: 'review' } }
     );

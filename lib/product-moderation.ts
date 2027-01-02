@@ -140,7 +140,7 @@ export function transitionListing(current: Listing, event: ListingEvent) {
   );
 }
 
-export const MODERATION_PAGE_SIZE = 12;
+export const MODERATION_PAGE_SIZE = 20;
 
 const reviewPageSchema = z
   .string()
@@ -167,6 +167,9 @@ export function reviewPageQuery(page: number) {
     select: {
       id: true,
       revision: true,
+      priceToman: true,
+      stock: true,
+      seller: { select: { displayName: true } },
       eligibilityReasons: true,
       title: true,
       description: true,
