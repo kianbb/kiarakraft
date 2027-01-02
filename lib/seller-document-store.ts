@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma';
 import {
@@ -7,6 +8,21 @@ import {
   SellerDocumentError,
   isReadyDocument,
 } from './seller-documents';
+
+// Reservations change the list too. Only a completed upload reopens a
+// refusal. Advance even if two writes fall in the same millisecond.
+async function touchProfile(
+  tx: Prisma.TransactionClient,
+  sellerId: string,
+  ready = false
+) {
+  await tx.$executeRaw`
+    UPDATE "SellerProfile"
+    SET "updatedAt" = GREATEST("updatedAt" + interval '1 millisecond', clock_timestamp() AT TIME ZONE 'UTC'),
+        "refusedAt" = CASE WHEN ${ready} THEN NULL ELSE "refusedAt" END
+    WHERE id = ${sellerId}
+  `;
+}
 
 export async function reserveDocument(
   sellerId: string,
@@ -40,6 +56,7 @@ export async function reserveDocument(
       // Failed/pending reservations remain counted until deliberate reconciliation.
       if (rows.length >= DOCUMENT_MAX_COUNT)
         throw new SellerDocumentError('DOCUMENT_LIMIT', 409);
+      await touchProfile(tx, sellerId);
       return tx.sellerDocument.create({
         data: {
           id,
@@ -59,20 +76,26 @@ export async function reserveDocument(
 }
 
 export async function finalizeDocument(id: string, sellerId: string) {
-  const result = await prisma.sellerDocument.updateMany({
-    where: { id, sellerId, status: 'PENDING', deliveryType: 'authenticated' },
-    data: { status: 'READY' },
+  await prisma.$transaction(async tx => {
+    const result = await tx.sellerDocument.updateMany({
+      where: { id, sellerId, status: 'PENDING', deliveryType: 'authenticated' },
+      data: { status: 'READY' },
+    });
+    if (result.count !== 1)
+      throw new SellerDocumentError('DOCUMENT_UNAVAILABLE', 503);
+    await touchProfile(tx, sellerId, true);
   });
-  if (result.count !== 1)
-    throw new SellerDocumentError('DOCUMENT_UNAVAILABLE', 503);
 }
 
 export async function failDocument(id: string, sellerId: string) {
   // Keep the private reference for reconciliation; never delete provider assets
   // based on an ambiguous timeout or database failure.
-  await prisma.sellerDocument.updateMany({
-    where: { id, sellerId, status: 'PENDING' },
-    data: { status: 'FAILED' },
+  await prisma.$transaction(async tx => {
+    const result = await tx.sellerDocument.updateMany({
+      where: { id, sellerId, status: 'PENDING' },
+      data: { status: 'FAILED' },
+    });
+    if (result.count) await touchProfile(tx, sellerId);
   });
 }
 

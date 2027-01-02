@@ -1,4 +1,4 @@
-import { scheduleDueJobs } from '@/lib/jobs/schedule';
+import { currentOperator } from '@/lib/operator';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
@@ -24,15 +24,10 @@ export const GET = withRateLimit(
     { params }: { params: Promise<{ id: string }> }
   ) {
     try {
-      const session = await auth();
-      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
-      if (!session?.user?.email)
+      const admin = await currentOperator();
+      if (!admin && !(await auth())?.user?.email)
         return privateJson({ error: 'Unauthorized' }, { status: 401 });
-      const admin = await prisma.user.findUnique({
-        where: { email: session.user.email },
-        select: { role: true },
-      });
-      if (admin?.role !== 'ADMIN')
+      if (!admin)
         return privateJson({ error: 'Admin required' }, { status: 403 });
       const { id } = await params;
       if (!DOCUMENT_ID.test(id))

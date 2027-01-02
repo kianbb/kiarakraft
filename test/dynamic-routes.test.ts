@@ -544,6 +544,7 @@ async function run() {
     docsFolder: 'private-seller-document-folder',
     nationalIdHash: 'private-identity-fingerprint',
     verificationNotes: 'private-review-notes',
+    refusedAt: 'private-refusal-time',
     verifiedBy: operator,
   };
   let sellerProfileLookups = 0;

@@ -102,7 +102,7 @@ export const POST = withRateLimit(
           address,
           nationalIdHash,
           verified: false,
-          verificationNotes: `Onboarding completed on ${new Date().toISOString()}. Documents uploaded: ${uploadedDocs?.length || 0}`,
+          refusedAt: null,
         },
       });
       if (result.count !== 1)

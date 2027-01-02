@@ -43,6 +43,7 @@ const privateKeys = [
   'password',
   'passwordChangedAt',
   'verificationNotes',
+  'refusedAt',
   'verifiedBy',
   'nationalIdHash',
   'docsFolder',

@@ -1,7 +1,7 @@
 import { readJsonObject } from '@/lib/json-input';
-import { scheduleDueJobs } from '@/lib/jobs/schedule';
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { currentOperator } from '@/lib/operator';
 import { prisma } from '@/lib/prisma';
 import { recordEvents } from '@/lib/events';
 import { canPurchase } from '@/lib/product-moderation';
@@ -15,135 +15,125 @@ export const POST = withRateLimit(
   adminRateLimit,
   withCSRF(async function (request: NextRequest) {
     try {
-      const session = await auth();
-      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
-
-      if (!session?.user?.email) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-      }
-
-      const adminUser = await prisma.user.findUnique({
-        where: { email: session.user.email },
-      });
-
-      if (!adminUser || adminUser.role !== 'ADMIN') {
-        return NextResponse.json(
-          { error: 'Access denied - Admin required' },
-          { status: 403 }
-        );
-      }
-
+      const adminUser = await currentOperator();
+      if (!adminUser)
+        return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
       const json = await readJsonObject(request);
       if (!json.ok) return json.response;
-      const body = json.data;
-      const { sellerId, action, notes } = body;
-
-      // Validate input
-      if (!sellerId || typeof sellerId !== 'string') {
-        return NextResponse.json(
-          { error: 'Invalid seller ID' },
-          { status: 400 }
-        );
+      // Only the explicitly addressed message may be emailed. Old internal
+      // verification notes (including onboarding metadata) stay private.
+      const {
+        sellerId,
+        action,
+        message = '',
+        expectedUpdatedAt,
+        expectedUserUpdatedAt,
+      } = json.data;
+      if (
+        typeof sellerId !== 'string' ||
+        !sellerId ||
+        (action !== 'verify' && action !== 'reject') ||
+        typeof message !== 'string' ||
+        message.length > 1000 ||
+        (action === 'reject' && [...message.trim()].length < 5) ||
+        typeof expectedUpdatedAt !== 'string' ||
+        !Number.isFinite(Date.parse(expectedUpdatedAt)) ||
+        typeof expectedUserUpdatedAt !== 'string' ||
+        !Number.isFinite(Date.parse(expectedUserUpdatedAt))
+      ) {
+        return NextResponse.json({ error: 'INVALID' }, { status: 400 });
       }
-
-      if (action !== 'verify' && action !== 'reject') {
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-      }
-
-      if (!notes || typeof notes !== 'string' || notes.trim().length < 5) {
-        return NextResponse.json(
-          {
-            error: 'Notes are required (minimum 5 characters)',
-          },
-          { status: 400 }
-        );
-      }
-
-      // Find seller profile
-      const sellerProfile = await prisma.sellerProfile.findUnique({
-        where: { id: sellerId },
-        include: {
-          user: {
-            select: { email: true, name: true },
-          },
-        },
-      });
-
-      if (!sellerProfile) {
-        return NextResponse.json(
-          { error: 'Seller not found' },
-          { status: 404 }
-        );
-      }
-
-      // Update verification status
+      const notes = message.trim() || null;
       const updateData = {
+        updatedAt: new Date(
+          Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1)
+        ),
         verified: action === 'verify',
-        verificationNotes: notes.trim(),
+        verificationNotes: notes,
+        refusedAt: action === 'reject' ? new Date() : null,
         verifiedAt: action === 'verify' ? new Date() : null,
         // Only attribute verification to the admin when action is 'verify'
         verifiedBy: action === 'verify' ? adminUser.email : null,
       };
 
-      const updatedProfile = await prisma.$transaction(async tx => {
-        const profile = await tx.sellerProfile.update({
-          where: { id: sellerId },
-          data: updateData,
-        });
-        if (action === 'verify') {
-          const activated = await tx.product.updateManyAndReturn({
-            where: { sellerId, active: false },
-            data: { active: true },
+      const updatedProfile = await prisma.$transaction(
+        async tx => {
+          const profile = await tx.sellerProfile.update({
+            where: {
+              id: sellerId,
+              verified: false,
+              ...(action === 'reject' && { refusedAt: null }),
+              updatedAt: new Date(expectedUpdatedAt),
+              user: { updatedAt: new Date(expectedUserUpdatedAt) },
+            },
             select: {
               id: true,
-              active: true,
-              isTest: true,
-              eligibilityStatus: true,
+              shopName: true,
+              verified: true,
+              verifiedAt: true,
+              user: { select: { name: true, email: true } },
             },
+            data: updateData,
           });
-          await recordEvents(
-            tx,
-            activated.filter(canPurchase).map(product => ({
-              type: 'LISTING_PUBLISHED',
-              actorRole: 'ADMIN',
-              actorId: adminUser.id,
-              productId: product.id,
-              sellerId,
-            }))
-          );
-        }
-        return profile;
-      });
+          if (action === 'verify') {
+            const activated = await tx.product.updateManyAndReturn({
+              where: { sellerId, active: false },
+              data: { active: true },
+              select: {
+                id: true,
+                active: true,
+                isTest: true,
+                eligibilityStatus: true,
+              },
+            });
+            await recordEvents(
+              tx,
+              activated.filter(canPurchase).map(product => ({
+                type: 'LISTING_PUBLISHED',
+                actorRole: 'ADMIN',
+                actorId: adminUser.id,
+                productId: product.id,
+                sellerId,
+              }))
+            );
+          }
+          return profile;
+        },
+        { isolationLevel: 'RepeatableRead' }
+      );
 
       log.info('seller_verification_updated', {
         outcome: action === 'verify' ? 'approved' : 'rejected',
       });
 
-      // Notify seller via email (best-effort)
+      let emailSent = false;
       try {
         const emailLocale: 'fa' | 'en' = 'fa';
-        await sendEmail({
-          to: sellerProfile.user.email,
+        const sent = await sendEmail({
+          to: updatedProfile.user.email,
           subject:
             action === 'verify'
-              ? 'تایید فروشندگی شما در کیارا کرافت'
-              : 'نتیجه بررسی فروشندگی در کیارا کرافت',
+              ? 'تایید فروشندگی شما در کیارا کرفت'
+              : 'نتیجه بررسی فروشندگی در کیارا کرفت',
           react: SellerVerificationEmail({
             sellerName:
-              sellerProfile.user.name || sellerProfile.user.email.split('@')[0],
+              updatedProfile.user.name ||
+              updatedProfile.user.email.split('@')[0],
             shopName: updatedProfile.shopName,
-            action: action as 'verify' | 'reject',
+            action,
+            notes: notes ?? undefined,
             locale: emailLocale,
             dashboardUrl: 'https://www.kiarakraft.com/fa/seller',
           }),
         });
+        emailSent = sent.success;
       } catch {
         console.error('Seller verification notification failed');
       }
 
       return NextResponse.json({
         success: true,
-        message: `Seller ${action}ed successfully`,
+        emailSent,
         seller: {
           id: updatedProfile.id,
           shopName: updatedProfile.shopName,
@@ -151,7 +141,9 @@ export const POST = withRateLimit(
           verifiedAt: updatedProfile.verifiedAt,
         },
       });
-    } catch {
+    } catch (error) {
+      if (isConcurrentChange(error, { conditionalWrite: true }))
+        return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
       console.error('Seller verification update failed');
       return NextResponse.json(
         { error: 'Failed to update seller verification' },

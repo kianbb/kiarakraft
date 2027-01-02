@@ -51,6 +51,7 @@ model SellerProfile {
   verificationNotes String?
   verified          Boolean          @default(false)
   verifiedAt        DateTime?
+  refusedAt         DateTime?
   verifiedBy        String?
   products          Product[]
   listingDrafts     ListingDraft[]
