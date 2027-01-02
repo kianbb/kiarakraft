@@ -1,9 +1,12 @@
+import { publicContact } from '@/lib/public-contact';
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { useTranslations, useLocale, useFormatter } from 'next-intl';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Mail, Phone, MapPin } from 'lucide-react';
+import { Mail, Phone } from 'lucide-react';
 
 export default function Footer() {
+  const { email, phone } = publicContact();
   const locale = useLocale();
   const t = useTranslations('footer');
   const navigation = useTranslations('navigation');
@@ -27,6 +30,9 @@ export default function Footer() {
         { name: t('privacy'), href: `/${locale}/legal/privacy` },
         { name: t('refunds'), href: `/${locale}/legal/refunds` },
         { name: t('shipping'), href: `/${locale}/legal/shipping` },
+        ...(isStagingDeployment()
+          ? [{ name: t('credits'), href: `/${locale}/legal/photo-credits` }]
+          : []),
       ],
     },
     {
@@ -77,24 +83,27 @@ export default function Footer() {
             </Link>
             <p className="mb-4 max-w-xs">{t('brandDescription')}</p>
 
-            <ul className="space-y-2 text-caption">
-              <li className="flex items-start gap-2">
-                <Mail className="mt-1 size-4 shrink-0" aria-hidden="true" />
-                <bdi className="[overflow-wrap:anywhere]">
-                  info@
-                  <wbr />
-                  kiarakraft.com
-                </bdi>
-              </li>
-              <li className="flex items-start gap-2">
-                <Phone className="mt-1 size-4 shrink-0" aria-hidden="true" />
-                <bdi dir="ltr">{t('phone')}</bdi>
-              </li>
-              <li className="flex items-start gap-2">
-                <MapPin className="mt-1 size-4 shrink-0" aria-hidden="true" />
-                <span>{t('address')}</span>
-              </li>
-            </ul>
+            {(email || phone) && (
+              <ul className="space-y-2 text-caption">
+                {email && (
+                  <li className="flex items-start gap-2">
+                    <Mail className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                    <bdi className="wrap-anywhere">{email}</bdi>
+                  </li>
+                )}
+                {phone && (
+                  <li className="flex items-start gap-2">
+                    <Phone
+                      className="mt-1 size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <bdi dir="ltr" className="wrap-anywhere">
+                      {phone}
+                    </bdi>
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
 
           {footerLinks.map(section => (

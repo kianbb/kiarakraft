@@ -1,4 +1,6 @@
 import * as jsonInput from '../lib/json-input';
+import * as policy from '../lib/deployment-policy';
+import * as invites from '../lib/invites';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -180,6 +182,8 @@ async function run() {
       authRateLimit: {},
       withRateLimit: (_: unknown, handler: Handler) => handler,
     },
+    '@/lib/deployment-policy': policy,
+    '@/lib/invites': invites,
     '@/lib/password-reset': resets,
     '@/lib/auth-security': security,
     zod: { z },
@@ -240,6 +244,19 @@ async function run() {
       })
     );
 
+  const disabled = loadRoute<{ POST: Handler }>(
+    'app/api/auth/forgot-password/route.ts',
+    {
+      ...dependencies,
+      '@/lib/deployment-policy': { isStagingDeployment: () => true },
+    }
+  );
+  const inactive = await disabled.POST(
+    request('forgot-password', { email: 'reset@example.invalid' })
+  );
+  assert.equal(inactive.status, 503);
+  assert.equal(deferred.length, 0);
+  assert.equal(store.lookups(), 0);
   store.state().user.email = 'Reset@Example.invalid';
   const known = await forgotRequest('  RESET@EXAMPLE.INVALID  ');
   assert.equal(known.status, 200);

@@ -1,4 +1,5 @@
 import 'server-only';
+import { isStagingDeployment } from '../deployment-policy';
 import { latinDigits } from '../digits';
 
 function validCard(card: string) {
@@ -20,6 +21,7 @@ function validIban(iban: string) {
 }
 
 export function transferAccount() {
+  if (isStagingDeployment()) return null;
   const holder = process.env.TRANSFER_ACCOUNT_HOLDER?.trim();
   const bank = process.env.TRANSFER_BANK?.trim();
   const rawCard = process.env.TRANSFER_CARD_NUMBER?.trim();

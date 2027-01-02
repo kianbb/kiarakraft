@@ -1,3 +1,4 @@
+import { publicContact } from '../public-contact';
 import * as React from 'react';
 
 interface Props {
@@ -17,6 +18,7 @@ export default function SellerVerificationEmail({
   locale = 'fa',
   dashboardUrl = 'https://www.kiarakraft.com/fa/seller',
 }: Props) {
+  const { email, phone } = publicContact();
   const isFa = locale === 'fa';
   const titleFa = action === 'verify' ? 'تأیید فروشنده' : 'رد تأیید فروشنده';
   const titleEn =
@@ -69,7 +71,19 @@ export default function SellerVerificationEmail({
       </p>
       <hr />
       <p style={{ fontSize: 12, color: '#666' }}>
-        Kiara Kraft • Support: noreply@kiarakraft.com
+        Kiara Kraft
+        {email && (
+          <>
+            {' '}
+            • <bdi>{email}</bdi>
+          </>
+        )}
+        {phone && (
+          <>
+            {' '}
+            • <bdi dir="ltr">{phone}</bdi>
+          </>
+        )}
       </p>
     </div>
   );

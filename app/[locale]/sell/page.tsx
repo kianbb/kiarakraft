@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { getTranslations } from 'next-intl/server';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -26,6 +27,7 @@ export default async function SellPage({
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: 'sell' });
 
+  const staging = isStagingDeployment();
   const user = (await auth())?.user;
   const seller = user?.role === 'SELLER';
   const numbers = new Intl.NumberFormat(locale);
@@ -47,13 +49,15 @@ export default async function SellPage({
               >
                 {numbers.format(i + 1)}
               </span>
-              <p className="min-w-0 self-center">{t(step)}</p>
+              <p className="min-w-0 self-center">
+                {t(staging && step === 'listing' ? 'previewListing' : step)}
+              </p>
             </li>
           ))}
         </ol>
         <section className="space-y-2">
           <h2 className="text-section font-bold">{t('prepare')}</h2>
-          <p>{t('ready')}</p>
+          <p>{t(staging ? 'previewReady' : 'ready')}</p>
         </section>
         {user && !seller && (
           <p className="rounded-panel bg-warning-surface p-4 text-warning">

@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
@@ -81,9 +82,14 @@ export default async function renderOrderResult({
           <h1 className="text-section font-extrabold">
             {pending ? t('success') : t('paymentFailed')}
           </h1>
-          <p className="text-muted-foreground">
-            {pending ? t('paymentPendingManual') : t(message)}
-          </p>
+          {(!pending || !isStagingDeployment()) && (
+            <p className="text-muted-foreground">
+              {pending ? t('paymentPendingManual') : t(message)}
+            </p>
+          )}
+          {!pending && isStagingDeployment() && (
+            <p className="font-semibold text-warning">{t('previewPayment')}</p>
+          )}
         </div>
 
         {order && (

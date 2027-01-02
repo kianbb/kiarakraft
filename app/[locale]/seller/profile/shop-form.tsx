@@ -276,10 +276,14 @@ export function ShopForm({
           <h2 className="text-intro font-bold">{t('publicDetails')}</h2>
           <p className="text-muted-foreground">{t('buyersSee')}</p>
         </header>
-        <div className={pair}>
-          {picture('avatarUrl')}
-          {picture('bannerUrl')}
-        </div>
+        {process.env.NEXT_PUBLIC_KK_STAGING === 'true' ? (
+          <p className="rounded-panel bg-muted p-4">{t('previewPhotos')}</p>
+        ) : (
+          <div className={pair}>
+            {picture('avatarUrl')}
+            {picture('bannerUrl')}
+          </div>
+        )}
         <div className={pair}>
           {field('shopName')}
           {field('displayName')}

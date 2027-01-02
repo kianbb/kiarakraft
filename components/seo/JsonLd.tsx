@@ -1,3 +1,5 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
+import { contactPoint } from '@/lib/public-contact';
 import Script from 'next/script';
 import { createSafeJsonLd, validateJsonLdSafety } from '@/lib/seo-sanitizer';
 
@@ -9,6 +11,7 @@ interface JsonLdProps {
  * Generic JSON-LD component for structured data with XSS protection
  */
 export function JsonLd({ data }: JsonLdProps) {
+  if (isStagingDeployment()) return null;
   // Safely sanitize and stringify the data
   const safeJsonLd = createSafeJsonLd(data);
 
@@ -49,16 +52,7 @@ export function OrganizationJsonLd({ locale }: { locale: string }) {
       locale === 'fa'
         ? 'بازارچه آنلاین محصولات دست‌ساز ایرانی - کیارا کرفت'
         : 'Iranian handmade marketplace - Connecting artisans with buyers',
-    address: {
-      '@type': 'PostalAddress',
-      addressCountry: 'IR',
-      addressLocality: locale === 'fa' ? 'تهران' : 'Tehran',
-    },
-    contactPoint: {
-      '@type': 'ContactPoint',
-      contactType: 'customer service',
-      email: 'support@kiarakraft.com',
-    },
+    contactPoint: contactPoint(),
   };
 
   return <JsonLd data={data} />;

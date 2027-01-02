@@ -62,6 +62,7 @@ export function ProductForm({
   initial: Values;
   images: Photo[];
 }) {
+  const staging = process.env.NEXT_PUBLIC_KK_STAGING === 'true';
   const t = useTranslations('seller');
   const details = useTranslations('productFacts');
   const locale = useLocale();
@@ -135,7 +136,7 @@ export function ProductForm({
     const keepCommaTags = commaTags.filter(
       (_, index) => !removed.includes(index)
     );
-    if (!photos.items.length || photos.waiting.length)
+    if ((!staging && !photos.items.length) || photos.waiting.length)
       next.images = invalid.images;
     if (!values.title.trim() || values.title.length > limits.title)
       next.title = invalid.title;
@@ -310,16 +311,20 @@ export function ProductForm({
       onSubmit={submit}
       className="grid grid-cols-1 gap-6"
     >
-      <ProductPhotos
-        id={id}
-        userId={userId}
-        photos={photos}
-        saving={saving}
-        error={errors.images}
-        clearError={() =>
-          setErrors(current => ({ ...current, images: undefined }))
-        }
-      />
+      {staging ? (
+        <p className="rounded-panel bg-muted p-4">{t('previewPhotos')}</p>
+      ) : (
+        <ProductPhotos
+          id={id}
+          userId={userId}
+          photos={photos}
+          saving={saving}
+          error={errors.images}
+          clearError={() =>
+            setErrors(current => ({ ...current, images: undefined }))
+          }
+        />
+      )}
       {field('title', t('nameHelp'))}
       {field(
         'description',

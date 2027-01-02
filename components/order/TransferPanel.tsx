@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { pendingTransfer, type TransferOrder } from '@/lib/payments/methods';
 import { transferAccount } from '@/lib/payments/transfer';
 import { formatPrice } from '@/lib/utils';
@@ -13,6 +14,12 @@ export function TransferPanel({
   locale: string;
   t: (key: string) => string;
 }) {
+  if (isStagingDeployment())
+    return (
+      <p className="rounded-panel bg-warning-surface p-4 font-semibold text-warning">
+        {t('previewPayment')}
+      </p>
+    );
   if (!pendingTransfer(order)) return null;
   const account = transferAccount();
   return (

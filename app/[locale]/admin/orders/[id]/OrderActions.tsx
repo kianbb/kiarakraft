@@ -446,7 +446,15 @@ export function OrderActions({
                 {target === 'send' && pickup && (
                   <span className="mt-2 block">{seller('confirmPickup')}</span>
                 )}
-                {email && <span className="mt-2 block">{t('email')}</span>}
+                {email && (
+                  <span className="mt-2 block">
+                    {t(
+                      process.env.NEXT_PUBLIC_KK_STAGING === 'true'
+                        ? 'previewEmail'
+                        : 'email'
+                    )}
+                  </span>
+                )}
                 {target === 'cancel' && status === 'PAID' && (
                   <span className="mt-2 block font-bold text-warning">
                     {t('moneyHeld')}

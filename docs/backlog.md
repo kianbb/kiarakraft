@@ -2,6 +2,8 @@
 
 Findings that did not block a merge under the review stopping rule (see `docs/redesign-plan.md`, section 4), and visual issues seen in audit screenshots. Each line names its source. Claude schedules these as ordinary tasks.
 
+- Consider aggregate preview visit counts. The Event table has no page views and ProductViewDaily covers products only. Source is the [invite preview brief](briefs/invite-preview.md).
+
 ## Moderation
 
 - Flag listing images that cannot be previewed and require a reviewable image before approval. The seller API accepts HTTPS image URLs the production optimizer may omit. Source: serious-only Codex review of PR #348 (P2).

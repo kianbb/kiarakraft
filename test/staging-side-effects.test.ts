@@ -403,7 +403,7 @@ function renderedResourceUrls(elements: Element[]): URL[] {
   });
 }
 
-async function rendering(env: Env) {
+async function rendering(env: Env, locale = 'fa') {
   const jsx = (type: unknown, props: Record<string, unknown>) => ({
     type,
     props,
@@ -417,6 +417,7 @@ async function rendering(env: Env) {
     },
     '@/components/providers/Providers': { Providers: 'Providers' },
     '@/components/layout/Navbar': { __esModule: true, default: 'Navbar' },
+    '@/lib/public-contact': { contactPoint: () => undefined },
     '@/components/layout/Footer': { __esModule: true, default: 'Footer' },
     '@/components/seo/StructuredData': { StructuredData: 'StructuredData' },
     '@/components/ServiceWorkerRegistration': {
@@ -442,7 +443,7 @@ async function rendering(env: Env) {
   }>('app/[locale]/layout.tsx', env, dependencies);
   const props = {
     children: 'Synthetic content',
-    params: Promise.resolve({ locale: 'fa' }),
+    params: Promise.resolve({ locale }),
   };
   const tree = await layout.default(props);
   const metadata = await layout.generateMetadata(props);
@@ -457,7 +458,10 @@ async function rendering(env: Env) {
       env: { NEXT_PUBLIC_KK_STAGING: string; NEXT_PUBLIC_SENTRY_DSN: string };
       images: { remotePatterns: unknown[] };
       headers: () => Promise<
-        Array<{ headers: Array<{ key: string; value: string }> }>
+        Array<{
+          source: string;
+          headers: Array<{ key: string; value: string }>;
+        }>
       >;
     };
   }>('next.config.mjs', env, {
@@ -471,17 +475,23 @@ async function rendering(env: Env) {
   }).default;
   const headers = await config.headers();
   return {
+    banner: elements.findIndex(
+      element => element.type === 'p' && element.props.children === 'preview'
+    ),
+    navbar: elements.findIndex(element => element.type === 'Navbar'),
     elementTypes: new Set(elements.map(element => element.type)),
     resourceUrls: renderedResourceUrls(elements),
     metadata,
     robots,
     config,
-    noindex: headers.some(entry =>
-      entry.headers.some(
-        header =>
-          header.key === 'X-Robots-Tag' &&
-          header.value === 'noindex, nofollow, noarchive'
-      )
+    noindex: headers.some(
+      entry =>
+        entry.source === '/:path*' &&
+        entry.headers.some(
+          header =>
+            header.key === 'X-Robots-Tag' &&
+            header.value === 'noindex, nofollow, noarchive'
+        )
     ),
   };
 }
@@ -618,6 +628,29 @@ async function run() {
       page.resourceUrls.every(url => url.origin === renderingOrigin),
       'Staging renders no external resource URLs or connection hints'
     );
+    const english = await rendering(env, 'en');
+    for (const layout of [page, english]) {
+      assert.ok(layout.banner >= 0 && layout.banner < layout.navbar);
+      assert.equal(layout.metadata.robots.index, false);
+      assert.ok(layout.noindex);
+    }
+    const index = load<{ default: () => unknown[] }>('app/sitemap.ts', env, {});
+    assert.equal(index.default().length, 0);
+    for (const part of ['products', 'shops', 'static']) {
+      const segment = load<{ GET: () => Promise<Response> }>(
+        `app/sitemap/${part}.xml/route.ts`,
+        env,
+        {
+          'next/server': { NextResponse: Response },
+          '@/lib/public-product': {},
+          '@/lib/db': {},
+        }
+      );
+      const response = await segment.GET();
+      assert.equal(response.status, 404);
+      assert.equal(await response.text(), '');
+    }
+    assert.equal(page.elementTypes.has('StructuredData'), false);
     assert.equal(page.metadata.robots.index, false);
     assert.equal(page.metadata.robots.follow, false);
     assert.equal(await page.robots.text(), 'User-agent: *\nDisallow: /');
@@ -794,6 +827,8 @@ async function run() {
     ),
     new Set(['https://plausible.io', 'https://res.cloudinary.com'])
   );
+  assert.equal(normalPage.banner, -1);
+  assert.ok(normalPage.elementTypes.has('StructuredData'));
   assert.equal(normalPage.metadata.robots.index, true);
   assert.equal(
     await normalPage.robots.text(),

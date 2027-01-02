@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { createSafeJsonLd } from '@/lib/seo-sanitizer';
 
 interface StructuredDataProps {
@@ -5,6 +6,7 @@ interface StructuredDataProps {
 }
 
 export function StructuredData({ data }: StructuredDataProps) {
+  if (isStagingDeployment()) return null;
   // Safely sanitize and stringify the data to prevent XSS
   const safeJsonLd = createSafeJsonLd(data);
 

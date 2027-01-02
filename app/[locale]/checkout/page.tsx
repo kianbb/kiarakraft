@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -8,15 +8,12 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
-  AddressDetails,
-  AddressSelector,
-} from '@/components/checkout/AddressSelector';
-import {
   ShippingMethodSelector,
   choiceStyle,
   shippingLabels,
 } from '@/components/checkout/ShippingMethodSelector';
 import {
+  AddressSkeleton,
   CheckoutSteps,
   stepTitles,
   Notice,
@@ -33,6 +30,16 @@ import { shippingPriceToman, type ShippingMethod } from '@/lib/shipping';
 import { bankTransfer, paymentMethods } from '@/lib/payments/methods';
 import { checkoutRequest, type DeliveryAddress } from '@/lib/checkout-review';
 import type { CartLine } from '@/lib/cart';
+
+// Visitors see the purchase shell first. Load the editor and its dialog
+// only for a signed-in buyer with items to check out.
+const addresses = () => import('@/components/checkout/AddressSelector');
+const AddressSelector = lazy(async () => ({
+  default: (await addresses()).AddressSelector,
+}));
+const AddressDetails = lazy(async () => ({
+  default: (await addresses()).AddressDetails,
+}));
 
 export default function CheckoutPage() {
   return <PurchasePage page="checkout" content={Checkout} />;
@@ -341,9 +348,11 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
           </h2>
           {step === 1 && changeNotice}
           {step === 1 && (
-            <AddressSelector selected={address} onSelect={setAddress}>
-              {navigation}
-            </AddressSelector>
+            <Suspense fallback={<AddressSkeleton />}>
+              <AddressSelector selected={address} onSelect={setAddress}>
+                {navigation}
+              </AddressSelector>
+            </Suspense>
           )}
           {step === 2 && (
             <>
@@ -394,7 +403,11 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
                           id="transfer-hint"
                           className="mt-1 block text-caption text-muted-foreground"
                         >
-                          {t('transferHint')}
+                          {t(
+                            process.env.NEXT_PUBLIC_KK_STAGING === 'true'
+                              ? 'previewPayment'
+                              : 'transferHint'
+                          )}
                         </span>
                       )}
                     </span>
@@ -406,7 +419,11 @@ function Checkout({ initialLines }: { initialLines: CartLine[] }) {
                 {[
                   {
                     label: t('shippingAddress'),
-                    value: <AddressDetails address={address} />,
+                    value: (
+                      <Suspense fallback={<AddressSkeleton />}>
+                        <AddressDetails address={address} />
+                      </Suspense>
+                    ),
                     target: 1,
                   },
                   {

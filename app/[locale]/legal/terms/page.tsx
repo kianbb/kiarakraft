@@ -4,6 +4,8 @@ import {
   Bullets,
   Definitions,
   InfoPage,
+  LegalContact,
+  legalDates,
   pageMetadata,
   pageText,
   type PageProps,
@@ -36,6 +38,7 @@ export default async function TermsPage(props: PageProps) {
       intro={
         <>
           <p>{t('description')}</p>
+          {legalDates(locale, labels('lastUpdated'), '2027-01-02')}
           <p>{t('pilotScope')}</p>
         </>
       }
@@ -99,13 +102,12 @@ export default async function TermsPage(props: PageProps) {
           body: (
             <>
               <p>{t('contact.intro')}</p>
-              <Definitions
-                items={[
-                  [
-                    t('contact.email'),
-                    <bdi key="email">legal@kiarakraft.com</bdi>,
-                  ],
-                  [t('contact.address'), t('contact.addressValue')],
+              <LegalContact
+                locale={locale}
+                link={labels('contact')}
+                emailLabel={t('contact.email')}
+                phoneLabel={t('contact.phone')}
+                details={[
                   [t('contact.responseTime'), t('contact.responseTimeValue')],
                 ]}
               />

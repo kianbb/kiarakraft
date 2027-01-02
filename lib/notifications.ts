@@ -19,7 +19,7 @@ import {
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY;
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
 const VAPID_SUBJECT =
-  process.env.VAPID_SUBJECT || 'mailto:hello@kiarakraft.com';
+  process.env.VAPID_SUBJECT || 'https://kiarakraft.com/fa/contact';
 
 // Initialize web push if VAPID keys are available
 if (!isStagingDeployment() && VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {

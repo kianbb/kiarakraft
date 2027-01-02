@@ -1,4 +1,6 @@
 import { getTranslations } from 'next-intl/server';
+import { isStagingDeployment } from '@/lib/deployment-policy';
+import { AccountPage } from '@/components/auth/AccountForm';
 import RecoveryForm from '@/components/auth/RecoveryForm';
 
 export async function generateMetadata({
@@ -13,6 +15,14 @@ export async function generateMetadata({
   return { title: t('forgotPassword') };
 }
 
-export default function ForgotPasswordPage() {
+export default async function ForgotPasswordPage() {
+  if (isStagingDeployment()) {
+    const t = await getTranslations('auth');
+    return (
+      <AccountPage title={t('forgotPassword')}>
+        <p>{t('previewRecovery')}</p>
+      </AccountPage>
+    );
+  }
   return <RecoveryForm />;
 }

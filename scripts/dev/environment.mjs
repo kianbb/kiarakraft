@@ -148,6 +148,9 @@ export function safeEnvironment({
       selectedKind === 'test' ? 'kiarakraft-e2e' : '',
     EMAIL_PROVIDER:
       nodeEnv === 'test' || kind === 'test' ? 'test' : 'development',
+    CONTACT_RECIPIENT: selectedKind === 'test' ? 'support@example.invalid' : '',
+    CONTACT_PHONE: '',
+    KK_INVITE_CODES: '',
     RESEND_API_KEY: '',
     EMAIL_FROM: '',
     IDENTITY_HASH_KEY: '',

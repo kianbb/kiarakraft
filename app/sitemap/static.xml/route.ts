@@ -1,6 +1,8 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { NextResponse } from 'next/server';
 
 export async function GET() {
+  if (isStagingDeployment()) return new NextResponse(null, { status: 404 });
   const baseUrl = 'https://www.kiarakraft.com';
   const now = new Date().toISOString();
 

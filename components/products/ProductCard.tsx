@@ -1,5 +1,6 @@
 'use client';
 
+import { SampleMark } from '@/components/products/SampleMark';
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -166,6 +167,7 @@ export const ProductCard = React.memo(function ProductCard({
       </div>
 
       <div className="flex flex-1 flex-col gap-1 p-3 sm:p-4">
+        <SampleMark />
         <div className="flex items-baseline gap-1.5 text-caption text-muted-foreground">
           {seller.handle ? (
             <Link

@@ -1,3 +1,4 @@
+import { isStagingDeployment } from '../lib/deployment-policy';
 import assert from 'node:assert/strict';
 import Link from 'next/link';
 import { CopyButton } from '../components/order/CopyButton';
@@ -33,12 +34,14 @@ const sample = {
   TRANSFER_IBAN: 'IR220000000000000000000001',
 };
 const env: Record<string, string> = {};
+const policy = { isStagingDeployment: () => isStagingDeployment(env) };
 const warnings: unknown[][] = [];
 const settings = loadRoute<typeof import('../lib/payments/transfer')>(
   'lib/payments/transfer.ts',
   {
     'server-only': {},
     '../digits': digits,
+    '../deployment-policy': policy,
   },
   {
     env,
@@ -138,6 +141,7 @@ async function main() {
       'react/jsx-runtime': jsxRuntime,
       '@/lib/payments/methods': methods,
       '@/lib/payments/transfer': settings,
+      '@/lib/deployment-policy': policy,
       './CopyButton': { CopyButton },
       '@/lib/utils': { formatPrice },
       './TransferGuard': {
@@ -146,6 +150,7 @@ async function main() {
       },
     });
     const dependencies = {
+      '@/lib/deployment-policy': policy,
       '@/components/SameUser': {
         SameUser: ({ children }: { children: React.ReactNode }) => children,
       },
@@ -382,6 +387,23 @@ async function main() {
       }
     }
     configure(sample);
+    env.KK_DEPLOYMENT_MODE = 'staging';
+    assert.equal(transferAccount(), null);
+    for (const markup of [
+      await render(),
+      await renderDetail(),
+      await render('verification_failed'),
+    ]) {
+      assert.ok(markup.includes(messages.order.previewPayment));
+      for (const value of [
+        ...Object.values(sample),
+        messages.order.transferHeading,
+        messages.order.waitForAccount,
+        messages.order.paymentPendingManual,
+      ])
+        assert.ok(!markup.includes(value));
+    }
+    delete env.KK_DEPLOYMENT_MODE;
     for (const invalid of ['', 'not-an-origin', 'javascript:alert(1)']) {
       env.PUBLIC_APP_BASE = invalid;
       await assert.rejects(email(), registry.JobProviderFailure);

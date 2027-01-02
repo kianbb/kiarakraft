@@ -4,7 +4,7 @@ import {
   InfoPage,
   pageMetadata,
   pageText,
-  supportPhone,
+  LegalContact,
   type PageProps,
 } from '@/components/InfoPage';
 
@@ -82,10 +82,12 @@ export default async function RefundsPage(props: PageProps) {
           body: (
             <>
               <p>{t('needHelpDescription')}</p>
-              <Definitions
-                items={[
-                  [t('email'), <bdi key="email">refunds@kiarakraft.com</bdi>],
-                  [t('phone'), supportPhone(locale)],
+              <LegalContact
+                locale={locale}
+                link={labels('contact')}
+                emailLabel={t('email')}
+                phoneLabel={t('phone')}
+                details={[
                   [t('hours'), t('hoursValue')],
                   [t('responseTime'), t('responseTimeValue')],
                 ]}

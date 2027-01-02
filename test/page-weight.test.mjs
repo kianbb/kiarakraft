@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import fa from '../locales/fa.json' with { type: 'json' };
-import { checkPageWeight } from './helpers/page-weight.mjs';
+import { checkPageWeight, publicHeadings } from './helpers/page-weight.mjs';
 
 function response(text, type = 'text/html') {
   return { status: 200, headers: new Headers({ 'content-type': type }), text };
@@ -15,6 +15,7 @@ test('page weight adds only new Flight module chunks to the tag bytes', async t 
   const lines = [];
   t.mock.method(console, 'log', line => lines.push(line));
   const headings = {
+    ...publicHeadings(),
     '/fa': fa.home.hero.heading,
     '/fa/explore': fa.explore.title,
     '/fa/product/synthetic-ceramic-bowl': 'کاسه سفالی نمونه',
@@ -42,7 +43,7 @@ test('page weight adds only new Flight module chunks to the tag bytes', async t 
   const split = data.indexOf('direct.js');
   await checkPageWeight(async path => {
     if (path in headings)
-      return response(`<html lang="fa">
+      return response(`<html lang="${path.slice(1, 3)}">
       <h1>${headings[path]}</h1>
       <script src="/_next/static/chunks/shared.js"></script>
       <script noModule src="/legacy.js"></script>

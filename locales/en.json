@@ -75,7 +75,8 @@
         "description": "Beautiful handmade silver necklace with natural Neyshabour turquoise stone"
       },
       "shopName": "Atelier Kiara"
-    }
+    },
+    "preview": "Site under construction. Sample products only. No real orders or payments."
   },
   "products": {
     "title": "Products",
@@ -193,7 +194,8 @@
     "addressLocked": "An order uses this address. Add a new address to change the delivery details.",
     "onlineSoon": "Online payment, coming soon",
     "transferHint": "You’ll receive the account details after placing your order.",
-    "workingDays": "{min, number} to {max, number} working days"
+    "workingDays": "{min, number} to {max, number} working days",
+    "previewPayment": "This is a test order. Do not send money. Email receipts are off in the preview."
   },
   "order": {
     "success": "Order placed",
@@ -221,7 +223,8 @@
     "copyIban": "Copy IBAN",
     "copied": "Number copied.",
     "copyFailed": "Couldn’t copy the number. Select it and copy it manually.",
-    "waitForAccount": "The Kiara Kraft team will send you the account details. Please do not transfer any money until you receive them."
+    "waitForAccount": "The Kiara Kraft team will send you the account details. Please do not transfer any money until you receive them.",
+    "previewPayment": "This is a test order. Do not send money. Email receipts are off in the preview."
   },
   "orders": {
     "myOrders": "My Orders",
@@ -382,7 +385,8 @@
     "returnTerms": "For paid orders, you can request a return within {days, number} days of recorded delivery.",
     "relatedProducts": "More like this",
     "demoProductNotice": "This is a demo product. Please visit our explore page to see real products!",
-    "viewCart": "View cart"
+    "viewCart": "View cart",
+    "sample": "Sample"
   },
   "auth": {
     "login": "Sign in",
@@ -449,7 +453,12 @@
     "requestNewResetLink": "Request a new link",
     "validatingToken": "Checking your reset link…",
     "checkFailed": "We couldn’t check the link. Check your connection and reopen the link in your email.",
-    "cartLogin": "Sign in or create an account to add products to your cart."
+    "cartLogin": "Sign in or create an account to add products to your cart.",
+    "inviteCode": "Invite code",
+    "inviteHelp": "Ask the person who invited you for a code.",
+    "invalidInvite": "Check your invite code and try again.",
+    "registrationClosed": "Registration is closed for now.",
+    "previewRecovery": "Password recovery is unavailable in the preview."
   },
   "productFacts": {
     "heading": "Product details",
@@ -773,7 +782,8 @@
     "productMaybeCreated": "We couldn’t confirm that the product was created. Your entries are still here. Check your product list in another tab before trying again.",
     "deliveryMethod": "Delivery method",
     "confirmPickup": "The buyer will collect this order. Is it ready? The buyer will see it as shipped.",
-    "refusedVerificationDescription": "Once you’ve filled in your shop details, contact your Kiara Kraft coordinator for approval."
+    "refusedVerificationDescription": "Once you’ve filled in your shop details, contact your Kiara Kraft coordinator for approval.",
+    "previewPhotos": "Photo uploads are off in the preview. You can save your changes without a photo."
   },
   "shop": {
     "verified": "Verified maker",
@@ -801,8 +811,6 @@
     "painting": "Painting"
   },
   "footer": {
-    "address": "Tehran, Iran",
-    "phone": "+98 21 1234 5678",
     "about": "About Kiara Kraft",
     "contact": "Contact Us",
     "help": "Help",
@@ -815,7 +823,8 @@
     "legal": "Legal",
     "madeWith": "Made with ❤️ for Iranian artisans",
     "supportMessage": "Support Iranian artists and craftspeople by shopping at Kiara Kraft",
-    "allRightsReserved": "All rights reserved"
+    "allRightsReserved": "All rights reserved",
+    "credits": "Photo credits"
   },
   "operatorOrders": {
     "title": "Orders",
@@ -882,7 +891,8 @@
     "recordFirst": "Record the existing shipment before marking this order as delivered.",
     "stockUnavailable": "The money arrived, but an item is unavailable or there isn’t enough stock. Nothing was recorded. Make your own note of the transfer. You can cancel the order and return the money to the buyer outside the site.",
     "repair": "The shipment history is unreadable. Contact support to repair the record.",
-    "noHistory": "Shipment history is unavailable."
+    "noHistory": "Shipment history is unavailable.",
+    "previewEmail": "Email is off in the preview."
   },
   "admin": {
     "menu": "Operator navigation",
@@ -989,7 +999,8 @@
     "draftAway": "This version is no longer available for a decision. Your note is below.",
     "reuse": "Use note for this version",
     "discard": "Discard note",
-    "approvalHelp": "The maker will receive this message by email. It’s optional."
+    "approvalHelp": "The maker will receive this message by email. It’s optional.",
+    "previewEmail": "Email is off in the preview."
   },
   "reviews": {
     "leaveReview": "Leave a Review",
@@ -1119,10 +1130,8 @@
     "shippingSupport": "Shipping Support",
     "supportDescription": "Questions about shipping or need to track your order?",
     "generalInquiries": "General Inquiries",
-    "orderTracking": "Order Tracking",
     "hours": "Hours",
     "responseTime": "Response Time",
-    "emergency": "Emergency",
     "supportHours": "Sunday-Thursday, 9 AM - 6 PM",
     "supportResponseTime": "Within 6 hours",
     "phoneSupport": "Phone support"
@@ -1153,10 +1162,12 @@
     "sending": "Sending…",
     "successMessage": "Your message was sent.",
     "errorMessage": "We couldn’t send your message. Please try again later.",
-    "emailDirectly": "Or email us directly at",
     "invalidName": "Enter your name on one line using up to 100 characters.",
     "invalidMessage": "Enter a message between 10 and 2,000 characters.",
-    "noAnswer": "We didn’t hear back from the server. Your message may have arrived. Check your connection."
+    "noAnswer": "We didn’t hear back from the server. Your message may have arrived. Check your connection.",
+    "phone": "Phone",
+    "supportOpens": "Support opens with the first real orders. If you’re testing by invitation, reply to the person who invited you.",
+    "previewForm": "The contact form is off in this preview."
   },
   "help": {
     "title": "Help",
@@ -1206,7 +1217,13 @@
         "answer": "Open a listing in <products>your products</products>. Check “Adjust photos before uploading” before choosing the file, then select “Adjust photo”. Rotate the photo, adjust brightness or crop it to a square. Compare it with the original and choose “Use this photo”."
       }
     },
-    "support": "Still have a question? <contact>Send us a message.</contact>"
+    "support": "Still have a question? See the <contact>contact page</contact>.",
+    "preview": {
+      "transfer": "This is a test order. Do not send money. Email receipts are off in the preview.",
+      "password": "Password recovery is unavailable in the preview.",
+      "photos": "Photo uploads are off in the preview. You can save your changes without a photo.",
+      "openShop": "Use your invite code to register as a maker and name your shop. Sign in to follow the approval steps."
+    }
   },
   "terms": {
     "title": "Terms of Service",
@@ -1287,10 +1304,9 @@
       "title": "Contact Information",
       "intro": "For questions about these Terms of Service, please contact us:",
       "email": "Email",
-      "address": "Address",
       "responseTime": "Response Time",
       "responseTimeValue": "Within 48 hours during business days",
-      "addressValue": "Tehran, Islamic Republic of Iran"
+      "phone": "Phone"
     }
   },
   "privacy": {
@@ -1380,10 +1396,8 @@
       "intro": "For questions about this Privacy Policy or your personal information:",
       "email": "Email",
       "phone": "Phone",
-      "address": "Address",
       "responseTime": "Response Time",
-      "responseTimeValue": "Within 30 days",
-      "addressValue": "Tehran, Islamic Republic of Iran"
+      "responseTimeValue": "Within 30 days"
     }
   },
   "wishlist": {
@@ -1411,7 +1425,9 @@
     "ready": "Have an email address, a shop name and a public name ready. For your first listing, take clear photos and note the materials, size and price.",
     "separateAccount": "For now, you need a separate account with a different email to open a shop. Signing in to it will switch accounts.",
     "getStarted": "Open a shop",
-    "dashboard": "Go to your dashboard"
+    "dashboard": "Go to your dashboard",
+    "previewListing": "Enter a description and price. Photo uploads are off in the preview.",
+    "previewReady": "Have your invite code, email address, shop name and public name ready."
   },
   "components": {
     "title": "Design system components",
@@ -1456,6 +1472,16 @@
     "missingHint": "Check the address or browse the collection.",
     "failed": "We couldn’t load this page",
     "failedHint": "Try again. If the problem continues, start from the home page.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "contact": "Contact Us",
+    "lastUpdated": "Last Updated"
+  },
+  "credits": {
+    "title": "Photo credits",
+    "description": "The pieces shown belong to their makers, collections or owners. They are not for sale here.",
+    "author": "Photographer",
+    "source": "Source",
+    "cropped": "Cropped for this preview.",
+    "licence": "Licence"
   }
 }

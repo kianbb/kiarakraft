@@ -15,6 +15,7 @@ import { useHydrated } from '@/lib/use-hydrated';
 import { failedPasswordRules, passwordRules } from '@/lib/password-rules';
 
 export type AccountValues = {
+  inviteCode?: string;
   name: string;
   email: string;
   password: string;
@@ -138,8 +139,12 @@ export function Field({
         <Input
           {...props}
           type={type}
-          autoCapitalize={type === 'email' ? 'none' : undefined}
-          spellCheck={type === 'email' ? false : undefined}
+          autoCapitalize={
+            type === 'email' || id === 'inviteCode' ? 'none' : undefined
+          }
+          spellCheck={
+            type === 'email' || id === 'inviteCode' ? false : undefined
+          }
           dir={
             type === 'email' || autoComplete?.endsWith('password')
               ? 'ltr'

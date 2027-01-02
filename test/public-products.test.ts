@@ -191,6 +191,7 @@ async function checkSavedTranslations() {
     '@/components/products/ProductGallery': {},
     '@/components/products/ProductFacts': {},
     '@/components/products/ProductCard': {},
+    '@/components/products/SampleMark': {},
     '@/components/products/ProductRating': {},
     '@/components/products/RatingStars': {},
     '@/components/products/AddToCartButton': {},

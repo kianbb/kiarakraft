@@ -1,8 +1,10 @@
+import { isStagingDeployment } from '@/lib/deployment-policy';
 import { NextResponse } from 'next/server';
 import { publicProductWhere } from '@/lib/public-product';
 import { db } from '@/lib/db';
 
 export async function GET() {
+  if (isStagingDeployment()) return new NextResponse(null, { status: 404 });
   try {
     // Get all verified sellers with products
     const sellers = await db.sellerProfile.findMany({
