@@ -142,6 +142,7 @@
     "startShopping": "Start Shopping",
     "orderFailed": "Failed to place order",
     "cartLoadFailed": "The cart could not be loaded. Return to your cart before placing an order.",
+    "cartUpdatedElsewhere": "Your cart changed. This checkout still shows your original selection.",
     "cartChanged": "These items changed. No order was placed.",
     "reviewChanges": "Review the items, address, delivery fee and total. Confirm the revised order to continue.",
     "acknowledgeRevision": "I’ve reviewed the items, address, delivery fee and total.",

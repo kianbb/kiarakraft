@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { Heart, Loader2 } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useRouter, usePathname } from 'next/navigation';
@@ -40,24 +40,36 @@ export function WishlistButton({
   const [optimisticIsInWishlist, setOptimisticIsInWishlist] =
     useState(initialIsInWishlist);
 
-  const handleToggle = () => {
-    if (status === 'loading' || isPending) return;
-    startTransition(async () => {
-      if (!session?.user?.id) {
-        const id = await confirmSession();
-        if (id === undefined) {
-          toast.error(auth('connectionFailed'));
-          return;
-        }
-        if (id === null) {
-          router.push(
-            productSlug
-              ? cartLoginHref(locale, productSlug)
-              : loginHref(locale, pathname)
-          );
-          return;
-        }
+  const [checking, setChecking] = useState(false);
+  const pendingCheck = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingCheck.current?.abort(), [pathname, productId]);
+
+  const handleToggle = async () => {
+    if (status === 'loading' || isPending || checking) return;
+    if (!session?.user?.id) {
+      const controller = new AbortController();
+      pendingCheck.current = controller;
+      setChecking(true);
+      const from = window.location.href;
+      const id = await confirmSession(controller.signal);
+      if (pendingCheck.current !== controller) return;
+      pendingCheck.current = null;
+      setChecking(false);
+      if (controller.signal.aborted || window.location.href !== from) return;
+      if (id === undefined) {
+        toast.error(auth('connectionFailed'));
+        return;
       }
+      if (id === null) {
+        router.push(
+          productSlug
+            ? cartLoginHref(locale, productSlug)
+            : loginHref(locale, pathname)
+        );
+        return;
+      }
+    }
+    startTransition(async () => {
       const newState = !optimisticIsInWishlist;
       setOptimisticIsInWishlist(newState);
       try {
@@ -79,7 +91,7 @@ export function WishlistButton({
     });
   };
 
-  const isLoading = isPending || status === 'loading';
+  const isLoading = checking || isPending || status === 'loading';
   const isInWishlist = optimisticIsInWishlist;
 
   // Different sizes based on variant

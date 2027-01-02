@@ -132,6 +132,103 @@ for (const locale of locales) {
     });
   }
 
+  test(`${locale} a cancelled navigation does not disable later warnings`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await signIn(page, locale, 'seller', `/${locale}/seller/products/new`);
+    const title = page.getByLabel(t.productTitle, { exact: true });
+    await title.fill(scenario.title);
+    const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+    // A navigation request that leaves the form mounted.
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent('site:before-navigation', {
+          cancelable: true,
+          detail: () => {},
+        })
+      )
+    );
+    await dialog.getByRole('button', { name: t.leave, exact: true }).click();
+    await title.fill(scenario.title + ' edited');
+    expect(
+      await page.evaluate(
+        () =>
+          !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+      )
+    ).toBe(true);
+    await page.getByRole('link', { name: t.backToProducts }).click();
+    await expect(dialog).toBeVisible();
+  });
+
+  test(`${locale} leave uses the original seller destination after a header session failure`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    await signIn(page, locale, 'seller', `/${locale}/seller/profile`);
+    await page.getByLabel(t.bio, { exact: true }).fill(scenario.title);
+    const nav = page.locator('[data-site-navbar]');
+    if (isMobile)
+      await nav.locator('button[aria-controls="site-mobile-menu"]').click();
+    const destination = `/${locale}/seller`;
+    await nav
+      .getByRole('link', {
+        name: messages[locale].navigation.dashboard,
+        exact: true,
+      })
+      .click();
+    const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+    await expect(dialog).toBeVisible();
+    await page.route('**/api/auth/session', route => route.abort('failed'));
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange'))
+    );
+    await expect(
+      nav.locator(`a[href="/${locale}/sell"]`).first()
+    ).toBeAttached();
+    await dialog.getByRole('button', { name: t.leave, exact: true }).click();
+    await expect(page).toHaveURL(destination);
+    if (isMobile) await expect(nav.locator('#site-mobile-menu')).toBeHidden();
+  });
+
+  test(`${locale} a successful shop save closes an outstanding leave question`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await signIn(page, locale, 'seller', `/${locale}/seller/profile`);
+    const main = page.getByRole('main');
+    const profile = await (
+      await page.request.get('/api/seller/profile')
+    ).json();
+    const release = Promise.withResolvers<void>();
+    await page.route('**/api/seller/profile', async route => {
+      await release.promise;
+      await route.fulfill({
+        json: {
+          ...profile,
+          sellerProfile: { ...profile.sellerProfile, bio: scenario.title },
+        },
+      });
+    });
+    await main.getByLabel(t.bio, { exact: true }).fill(scenario.title);
+    const back = main.getByRole('link', { name: t.backToDashboard });
+    const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+    try {
+      await main.getByRole('button', { name: t.updateProfile }).click();
+      await expect(main.getByRole('button', { name: t.saving })).toBeDisabled();
+      await back.click();
+      await expect(dialog).toBeVisible();
+    } finally {
+      release.resolve();
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(back).toBeFocused();
+    await expect(main.getByText(t.profileUpdated)).toBeVisible();
+    await main.getByLabel(t.bio, { exact: true }).fill('Another change');
+    await expect(dialog).toHaveCount(0);
+  });
+
   test(`${locale} shop details, address conflict and photo retry`, async ({
     scenario,
     isMobile,

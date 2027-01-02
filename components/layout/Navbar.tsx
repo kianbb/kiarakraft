@@ -115,6 +115,13 @@ export default function Navbar() {
   const seller = useTranslations('seller');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  // A confirmed leave goes through the router without replaying the click.
+  const [menuPath, setMenuPath] = useState(pathname);
+  if (menuPath !== pathname) {
+    setMenuPath(pathname);
+    setIsMenuOpen(false);
+    setIsUserMenuOpen(false);
+  }
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const userMenuTrigger = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);

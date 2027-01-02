@@ -88,6 +88,51 @@ for (const locale of locales) {
     await expect(save).toBeEnabled();
   });
 
+  test(`${locale} a late wishlist session response cannot redirect the next page`, async ({
+    page,
+  }) => {
+    await openPage(page, locale, `/product/${seededBowl}`);
+    const save = page
+      .getByRole('main')
+      .getByRole('button', { name: t.addToWishlist, exact: true })
+      .first();
+    await expect(save).toBeEnabled();
+    // Deliver even if aborted, to cover completion racing with unmount.
+    const delayed = await page.evaluateHandle(() => {
+      const original = window.fetch;
+      const answer = Promise.withResolvers<Response>();
+      window.fetch = (input, init) => {
+        if (input !== '/api/auth/session') return original(input, init);
+        window.fetch = original;
+        return answer.promise;
+      };
+      return () => answer.resolve(Response.json(null));
+    });
+    await save.click();
+    await expect(save).toBeDisabled();
+    const home = `/${locale}`;
+    await page
+      .locator('[data-site-navbar]')
+      .getByRole('link', {
+        name: messages[locale].navigation.brand,
+        exact: true,
+      })
+      .click();
+    await expect(page).toHaveURL(home);
+    await delayed.evaluate(release => release());
+    // Give the pending continuation and router a chance to run.
+    await page.evaluate(
+      () =>
+        new Promise<void>(done =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))
+        )
+    );
+    await expect(page).toHaveURL(home);
+    await expect(
+      page.getByRole('heading', { name: messages[locale].home.hero.heading })
+    ).toBeVisible();
+  });
+
   test(`${locale} sold-out product gallery and details`, async ({
     scenario,
     isMobile,

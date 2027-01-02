@@ -22,6 +22,79 @@ async function waitForRefresh(page: Page) {
 for (const locale of locales) {
   const { returns, reviews, orders, afterPurchase, wishlist, cart } =
     messages[locale];
+  for (const switchAccount of [false, true]) {
+    test(`${locale} orders ${switchAccount ? 'render the next account after a failed session read' : 'detect silent expiry on revisiting after recovery'}`, async ({
+      scenario,
+    }) => {
+      await scenario.addBowlListing(5);
+      await scenario.addPurchase();
+      const page = await scenario.newPage();
+      const path = `/${locale}/account/orders`;
+      await signIn(page, locale, 'buyer', path);
+      const order = page.locator(`a[href="${path}/${scenario.search}"]`);
+      const menu = page.locator('#site-user-menu');
+      await expect(order).toBeVisible();
+      await expect(menu).toBeAttached();
+      const session = '**/api/auth/session';
+      let reads = 0;
+      await page.route(session, route => {
+        reads++;
+        return route.fallback();
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      let failures = 0;
+      await page.route(session, route => {
+        failures++;
+        return route.abort('failed');
+      });
+      const revisit = () =>
+        page.evaluate(() =>
+          document.dispatchEvent(new Event('visibilitychange'))
+        );
+      await revisit();
+      await expect.poll(() => failures).toBeGreaterThanOrEqual(2);
+      expect(reads).toBe(0);
+      await expect(menu).toHaveCount(0);
+      await expect(order).toBeVisible();
+      if (switchAccount) {
+        // Keep this tab offline through the sign-in broadcasts. Only our
+        // confirmation read will see the new account before router.refresh.
+        const other = await page.context().newPage();
+        await signIn(other, locale, 'seller', `/${locale}/seller`);
+        await other.close();
+        await page.bringToFront();
+      }
+      await page.unroute(session);
+      if (switchAccount) {
+        // The new server tree must render even if the provider is still
+        // offline. Allow only the independent confirmation request.
+        await page.route(session, route =>
+          route.request().headers()['content-type']
+            ? route.abort('failed')
+            : route.fallback()
+        );
+      }
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      if (switchAccount) {
+        await expect(
+          page.getByRole('heading', { name: orders.noOrders })
+        ).toBeVisible();
+        await expect(order).toHaveCount(0);
+        await expect(page).toHaveURL(path);
+      } else {
+        await expect(menu).toBeAttached();
+        await expect(order).toBeVisible();
+        await page.context().clearCookies();
+        await revisit();
+        await expect(page).toHaveURL(
+          url => url.pathname === `/${locale}/auth/login`
+        );
+        await expect(order).toHaveCount(0);
+        await expect(menu).toHaveCount(0);
+      }
+    });
+  }
+
   const literal = `It's "blue" / <b>handmade</b> & glazed`;
   test(`${locale} return receipt after a lost answer and keyboard review`, async ({
     scenario,

@@ -2,6 +2,7 @@
 
 import { useUnsavedChanges } from '@/components/useUnsavedChanges';
 import { useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Notice, summaryPanel } from '@/components/checkout/PurchasePage';
 import { Button } from '@/components/ui/button';
@@ -57,7 +58,8 @@ export function ShopForm({
   const dirty = uploading || changed.length > 0;
   const path = `/${locale}/shop/${encodeURIComponent(stored.handle)}`;
 
-  const leaveDialog = useUnsavedChanges(dirty);
+  const router = useRouter();
+  const leaveDialog = useUnsavedChanges(dirty, router.push);
 
   function change(field: ShopField, value: string) {
     setTouched(current => new Set(current).add(field));

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
+import { getSession, useSession } from 'next-auth/react';
 
 // next-auth reports a failed request as unauthenticated too. Only a
 // successful, explicit null confirms sign-out. Undefined means unknown.
@@ -24,48 +24,83 @@ export async function confirmSession(
   }
 }
 
+// update() restores the provider's value but not next-auth's visibility
+// polling. Track only those session objects, including across client routes.
+const restored = new WeakSet<object>();
+
 export function useConfirmedUser(expected?: string) {
   const { data, status, update } = useSession();
   const current = data?.user?.id;
-  const [check, setCheck] = useState<'pending' | 'failed' | 'changed'>(
-    'pending'
-  );
-  if (current && check !== 'pending') setCheck('pending');
+  const retry = useRef<() => void>(undefined);
+  const [result, setResult] = useState<{
+    session: typeof data;
+    expected?: string;
+    state: 'failed' | 'changed';
+  }>();
+  // Clearing an expired provider must not unhide the old account while
+  // its replacement server page is still in flight.
+  const check =
+    result &&
+    result.expected === expected &&
+    (result.session === data || (!data && result.state === 'changed'))
+      ? result.state
+      : 'pending';
 
   useEffect(() => {
-    if (status !== 'unauthenticated' || check === 'changed') return;
+    if (status === 'loading' || check === 'changed') return;
+
     let controller: AbortController | undefined;
     async function verify() {
+      if (data && !restored.has(data)) return;
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
       const id = await confirmSession(signal);
       if (signal.aborted) return;
-      if (id === null || (id && expected && id !== expected)) {
-        setCheck('changed');
+      if (id === null) {
+        setResult({ session: data, expected, state: 'changed' });
+        // update() ignores a null session. Broadcast a fresh read so the
+        // shared header and other tabs drop the expired identity too.
+        if (current) void getSession();
         return;
       }
-      // If restoring the provider also fails, wait for a retry instead
-      // of looping between loading and unauthenticated.
-      setCheck('failed');
-      if (id) void update();
+      if (id && expected && id !== expected) {
+        setResult({ session: data, expected, state: 'changed' });
+        if (!current) return;
+      } else if (id && id === current) {
+        setResult(undefined);
+      } else {
+        // Keep a retry available if restoring the provider also fails.
+        setResult({ session: data, expected, state: 'failed' });
+      }
+      if (id && id !== current) {
+        const session = await update();
+        if (session) restored.add(session);
+      }
     }
-    if (check === 'pending') void verify();
+    function revisit() {
+      if (document.visibilityState === 'visible') void verify();
+    }
+    retry.current = verify;
+    if (!current && check === 'pending') void verify();
     window.addEventListener('online', verify);
-    window.addEventListener('focus', verify);
+    window.addEventListener('focus', revisit);
+    document.addEventListener('visibilitychange', revisit);
     return () => {
+      retry.current = undefined;
       controller?.abort();
       window.removeEventListener('online', verify);
-      window.removeEventListener('focus', verify);
+      window.removeEventListener('focus', revisit);
+      document.removeEventListener('visibilitychange', revisit);
     };
-  }, [status, update, expected, check]);
+  }, [data, current, status, update, expected, check]);
 
   return {
-    current,
+    current: check === 'pending' ? current : undefined,
     changed:
       check === 'changed' || !!(current && expected && current !== expected),
-    failed: status === 'unauthenticated' && check === 'failed',
-    retry: () => setCheck('pending'),
+    failed: status !== 'loading' && check === 'failed',
+    retry: () => retry.current?.(),
   };
 }
 

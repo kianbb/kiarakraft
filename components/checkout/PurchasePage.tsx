@@ -3,6 +3,7 @@
 import {
   Activity,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ComponentType,
@@ -12,6 +13,7 @@ import { useConfirmedUser } from '@/components/SameUser';
 import { loginHref } from '@/lib/cart-login';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -205,41 +207,67 @@ export async function readCart(
 function LoadCart({ page, content: Content }: PageProps) {
   const locale = useLocale();
   const t = useTranslations('cart');
-  const [lines, setLines] = useState<CartLine[] | null>(null);
+  const checkout = useTranslations('checkout');
+  const [cart, setCart] = useState<{ lines: CartLine[]; revision: number }>();
+  const [changed, setChanged] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Activity restarts this read on recovery. Cart owns a local working copy,
+  // but checkout must keep its reviewed items, address draft and order lock.
+  const receive = useEffectEvent((lines: CartLine[]) => {
+    setFailed(false);
+    if (cart && page === 'checkout') {
+      setChanged(JSON.stringify(cart.lines) !== JSON.stringify(lines));
+    } else {
+      setCart({ lines, revision: (cart?.revision ?? 0) + 1 });
+    }
+  });
   useEffect(() => {
-    if (lines) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
       try {
         const data = await readCart(locale, signal);
-        if (!signal.aborted) setLines(data);
+        if (!signal.aborted) receive(data);
       } catch {
         if (!signal.aborted) setFailed(true);
       }
     }
     void load();
     return () => controller.abort();
-  }, [attempt, locale, lines]);
+  }, [attempt, locale]);
 
-  if (failed)
-    return (
-      <Notice>
-        <p>{t('loadFailed')}</p>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setFailed(false);
-            setAttempt(attempt + 1);
-          }}
-        >
-          {t('retry')}
-        </Button>
-      </Notice>
-    );
-  return lines ? <Content initialLines={lines} /> : <Loading page={page} />;
+  return (
+    <>
+      {failed && (
+        <Notice>
+          <p>{t('loadFailed')}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setFailed(false);
+              setAttempt(attempt + 1);
+            }}
+          >
+            {t('retry')}
+          </Button>
+        </Notice>
+      )}
+      {changed && (
+        <p role="status" className="mb-4 text-warning">
+          {checkout('cartUpdatedElsewhere')}{' '}
+          <Link href={`/${locale}/cart`} className="underline">
+            {checkout('goToCart')}
+          </Link>
+        </p>
+      )}
+      {cart ? (
+        <Content key={cart.revision} initialLines={cart.lines} />
+      ) : (
+        !failed && <Loading page={page} />
+      )}
+    </>
+  );
 }
 
 export function PurchasePage({ page, content }: PageProps) {

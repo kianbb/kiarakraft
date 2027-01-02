@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,17 +18,18 @@ export function requestNavigation(go: () => void) {
   if (window.dispatchEvent(event)) go();
 }
 
-export function useUnsavedChanges(dirty: boolean, saved?: RefObject<boolean>) {
+export function useUnsavedChanges(
+  dirty: boolean,
+  navigate: (href: string) => void
+) {
   const t = useTranslations('seller');
   const [destination, setDestination] = useState<(() => void) | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
-  const leaving = useRef(false);
+  if (!dirty && destination) setDestination(null);
 
   useEffect(() => {
     if (!dirty) return;
-    leaving.current = false;
     function warn(event: BeforeUnloadEvent) {
-      if (leaving.current || saved?.current) return;
       event.preventDefault();
       event.returnValue = true;
     }
@@ -37,7 +38,6 @@ export function useUnsavedChanges(dirty: boolean, saved?: RefObject<boolean>) {
       go: () => void,
       source = document.activeElement
     ) {
-      if (leaving.current || saved?.current) return;
       event.preventDefault();
       event.stopPropagation();
       trigger.current = source instanceof HTMLElement ? source : null;
@@ -63,9 +63,10 @@ export function useUnsavedChanges(dirty: boolean, saved?: RefObject<boolean>) {
         (link.pathname === location.pathname && link.search === location.search)
       )
         return;
-      // Replay the original link so Next links and ordinary anchors each
-      // keep their own navigation and menu behaviour.
-      ask(event, () => link.click(), link);
+      // Capture the address before the header can rerender. A router push
+      // needs neither a second click nor an exemption from the unload guard.
+      const href = link.href;
+      ask(event, () => navigate(href), link);
     }
     function push(event: Event) {
       ask(event, (event as CustomEvent<() => void>).detail);
@@ -78,7 +79,7 @@ export function useUnsavedChanges(dirty: boolean, saved?: RefObject<boolean>) {
       document.removeEventListener('click', follow, true);
       window.removeEventListener(navigation, push);
     };
-  }, [dirty, saved]);
+  }, [dirty, navigate]);
 
   return (
     <Dialog
@@ -92,7 +93,7 @@ export function useUnsavedChanges(dirty: boolean, saved?: RefObject<boolean>) {
         className="max-h-[90dvh] max-w-md grid-cols-1 overflow-y-auto text-start wrap-anywhere"
         onCloseAutoFocus={event => {
           event.preventDefault();
-          if (!leaving.current) trigger.current?.focus();
+          trigger.current?.focus();
         }}
       >
         <DialogTitle className="text-intro">{t('leaveQuestion')}</DialogTitle>
@@ -105,8 +106,8 @@ export function useUnsavedChanges(dirty: boolean, saved?: RefObject<boolean>) {
             type="button"
             variant="outline"
             onClick={() => {
-              if (leaving.current || !destination) return;
-              leaving.current = true;
+              if (!destination) return;
+              trigger.current = null;
               setDestination(null);
               destination();
             }}
