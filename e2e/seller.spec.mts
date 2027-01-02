@@ -388,15 +388,27 @@ for (const locale of locales) {
     const cancel = main.getByRole('button', { name: t.cancelHandle });
     const path = '**/api/seller/profile';
 
-    // A server error before the write leaves the draft available to retry.
-    await page.route(path, route => route.fulfill({ status: 500 }), {
-      times: 1,
-    });
+    // Keep the failed PUT and its immediate recovery GET on the same
+    // context router. Expiring a page route mid-save races the context
+    // handler that supplies the test IP for the follow-up read.
+    const context = page.context();
+    const requests: string[] = [];
+    const failWrite = (route: Route) => {
+      const method = route.request().method();
+      requests.push(method);
+      return method === 'PUT'
+        ? route.fulfill({ status: 500 })
+        : route.fallback();
+    };
+    await context.route(path, failWrite);
     await main.getByRole('button', { name: t.changeHandle }).click();
     await handle.fill(scenario.search);
     await save.click();
     await expect(main.getByRole('alert')).toHaveText(t.profileNotSaved);
     await expect(handle).toHaveValue(scenario.search);
+
+    await context.unroute(path, failWrite);
+    expect(requests).toEqual(['PUT', 'GET']);
 
     for (const loseRead of [false, true]) {
       if (loseRead) {
@@ -416,12 +428,12 @@ for (const locale of locales) {
         expect(response.ok()).toBe(true);
         return route.abort('failed');
       };
-      await page.route(path, loseAnswer);
+      await context.route(path, loseAnswer);
       await save.click();
       await expect(
         main.getByText(loseRead ? t.profileUnknown : t.profileUpdated)
       ).toBeVisible();
-      await page.unroute(path, loseAnswer);
+      await context.unroute(path, loseAnswer);
       expect((await scenario.readSellerShop()).handle).toBe(scenario.search);
       await expect(handle).toHaveValue(scenario.search);
       if (loseRead) {

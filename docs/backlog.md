@@ -2,6 +2,7 @@
 
 Findings that did not block a merge under the review stopping rule (see `docs/redesign-plan.md`, section 4), and visual issues seen in audit screenshots. Each line names its source. Claude schedules these as ordinary tasks.
 
+- On the preview help and sell pages, hide invite-code instructions when registration is closed because no code is configured. Source is the independent invite preview review.
 - Consider aggregate preview visit counts. The Event table has no page views and ProductViewDaily covers products only. Source is the [invite preview brief](briefs/invite-preview.md).
 
 ## Moderation

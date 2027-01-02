@@ -15,9 +15,14 @@ export async function generateMetadata({
   return { title: t('forgotPassword') };
 }
 
-export default async function ForgotPasswordPage() {
+export default async function ForgotPasswordPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
   if (isStagingDeployment()) {
-    const t = await getTranslations('auth');
+    const { locale } = await params;
+    const t = await getTranslations({ locale, namespace: 'auth' });
     return (
       <AccountPage title={t('forgotPassword')}>
         <p>{t('previewRecovery')}</p>

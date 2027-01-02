@@ -1,3 +1,7 @@
+import * as account from '../components/auth/AccountForm';
+import * as React from 'react';
+import * as forms from 'react-hook-form';
+import * as intl from 'next-intl';
 import AccessForm from '../components/auth/AccessForm';
 import { SampleMark } from '../components/products/SampleMark';
 import { registrationMode } from '../lib/invites';
@@ -56,6 +60,81 @@ function values(input: unknown): string[] {
     ? [input]
     : Object.values(input as object).flatMap(values);
 }
+
+test('an invite arriving after mount only changes the code and clears the fragment', () => {
+  const location = new URL(
+    'https://example.invalid/fa/auth/register?role=seller#invite=initial-code'
+  );
+  const state = { page: 1 };
+  const window = Object.assign(new EventTarget(), {
+    location,
+    history: {
+      state,
+      replaceState(data: unknown, _: string, url: string) {
+        assert.equal(data, state);
+        location.href = new URL(url, location).href;
+      },
+    },
+  });
+  let cleanup: (() => void) | undefined;
+  let form: forms.UseFormReturn<account.AccountValues>;
+  const { default: Signup } = loadRoute<
+    typeof import('../components/auth/AccessForm')
+  >(
+    'components/auth/AccessForm.tsx',
+    {
+      react: {
+        ...React,
+        useEffect: (effect: () => typeof cleanup) => {
+          cleanup = effect();
+        },
+      },
+      'react/jsx-runtime': runtime,
+      'next/link': Link,
+      'next-auth/react': {},
+      'next-intl': intl,
+      'react-hook-form': {
+        ...forms,
+        useForm: (options: forms.UseFormProps<account.AccountValues>) =>
+          (form = forms.useForm<account.AccountValues>(options)),
+      },
+      '@/lib/use-hydrated': { useHydrated: () => false },
+      '@/lib/return-path': {},
+      './AccountForm': account,
+    },
+    { globals: { window } }
+  );
+  renderToStaticMarkup(
+    createElement(NextIntlClientProvider, {
+      locale: 'fa',
+      messages: fa,
+      timeZone: 'UTC',
+      children: createElement(Signup, {
+        mode: 'register',
+        registration: 'invite',
+        seller: true,
+      }),
+    })
+  );
+  assert.equal(form!.getValues('inviteCode'), 'initial-code');
+  assert.equal(location.hash, '');
+  form!.setValue('name', 'Synthetic maker');
+  form!.setValue('shopName', 'Draft shop');
+  form!.setValue('email', 'maker@example.invalid');
+  const draft = form!.getValues();
+  assert.equal(draft.shopName, 'Draft shop');
+  location.hash = '#invite=next%2Bcode%21';
+  window.dispatchEvent(new Event('hashchange'));
+  assert.equal(
+    location.href,
+    'https://example.invalid/fa/auth/register?role=seller'
+  );
+  assert.deepEqual(form!.getValues(), { ...draft, inviteCode: 'next+code!' });
+  cleanup!();
+  location.hash = '#invite=after-unmount';
+  window.dispatchEvent(new Event('hashchange'));
+  assert.equal(location.hash, '#invite=after-unmount');
+});
 
 for (const locale of ['fa', 'en'] as const) {
   const messages = { fa, en }[locale];
@@ -178,15 +257,23 @@ for (const locale of ['fa', 'en'] as const) {
     'next/link': Link,
     'next-intl/server': {
       setRequestLocale: (lang: string) => assert.equal(lang, locale),
-      getTranslations: ({ namespace }: { namespace: keyof typeof messages }) =>
-        createTranslator({
+      getTranslations: ({
+        locale: requested,
+        namespace,
+      }: {
+        locale: string;
+        namespace: keyof typeof messages;
+      }) => {
+        assert.equal(requested, locale);
+        return createTranslator({
           locale,
           messages,
           namespace,
           onError: error => {
             throw error;
           },
-        }),
+        });
+      },
     },
   };
   const layout = loadRoute('components/InfoPage.tsx', modules);
@@ -196,6 +283,9 @@ for (const locale of ['fa', 'en'] as const) {
     }>(`app/[locale]/${path}/page.tsx`, {
       ...modules,
       '@/components/InfoPage': layout,
+      '@/components/auth/AccountForm': account,
+      '@/components/auth/RecoveryForm': () =>
+        assert.fail('Recovery is disabled in preview'),
       '@/lib/payments/methods': methods,
       '@/components/checkout/ShippingOptions': { ShippingOptions },
     });
@@ -205,6 +295,17 @@ for (const locale of ['fa', 'en'] as const) {
     assert.equal(html.match(/<h1\b/g)?.length, 1);
     return html;
   };
+
+  test(`${locale} preview recovery uses the route locale`, async () => {
+    staging = true;
+    try {
+      const html = await render('forgot-password');
+      assert.ok(html.includes(messages.auth.forgotPassword));
+      assert.ok(html.includes(messages.auth.previewRecovery));
+    } finally {
+      staging = false;
+    }
+  });
 
   test(`${locale} help links stay in the current language`, async () => {
     const html = await render('help');

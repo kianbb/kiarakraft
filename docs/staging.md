@@ -35,6 +35,8 @@ The optional server settings `CONTACT_RECIPIENT` and `CONTACT_PHONE` are **publi
 
 Provision an empty dedicated database and a restricted staging role. Establish its synthetic identity under an authorized provisioning operation, apply reviewed forward migrations, and load synthetic fixtures only. The identity marker is not authorization to relabel an existing production database. Do not create it on a target whose ownership and contents are uncertain.
 
+The functions run in Frankfurt (`fra1` in `vercel.json`), next to the database. Keep both in the same region. Add `connection_limit=10` to the pooled `DATABASE_URL`: the default is one connection per instance, which makes parallel pages wait and can stop the build with `P2028`.
+
 The application role should have only the privileges it needs; do not grant it control of the identity marker. Keep migration permissions separate where supported. Review provider capabilities and database targets before enabling a build that can reach them.
 
 Keep internal staging and alternate deployment URLs protected. Public browsing applies only to the owner-approved preview. Check the preview while signed out and verify that protected pages, API data and operator actions still require authorization. Hosting access changes remain a separate owner decision.

@@ -202,11 +202,14 @@ export function OrderDetails({ initial }: { initial: OperatorOrder }) {
                 <p>{t(payment.gateway)}</p>
                 <p>
                   {orders('paymentStatus')} ·{' '}
-                  {orders(
-                    payment.status === 'REFUNDED'
-                      ? 'unknownStatus'
-                      : paymentStatusKey(order.status, payment.status)
-                  )}
+                  {process.env.NEXT_PUBLIC_KK_STAGING === 'true' &&
+                  payment.status === 'PAID'
+                    ? t('previewPaid')
+                    : orders(
+                        payment.status === 'REFUNDED'
+                          ? 'unknownStatus'
+                          : paymentStatusKey(order.status, payment.status)
+                      )}
                 </p>
                 <p>
                   {t('reference')} ·{' '}

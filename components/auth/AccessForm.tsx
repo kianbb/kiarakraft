@@ -80,15 +80,20 @@ export default function AccessForm({
   const { register, setError, setValue } = form;
   useEffect(() => {
     if (registration !== 'invite') return;
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    const invite = fragment.get('invite');
-    if (invite === null) return;
-    window.history.replaceState(
-      window.history.state,
-      '',
-      window.location.pathname + window.location.search
-    );
-    setValue('inviteCode', invite);
+    function readInvite() {
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      const invite = fragment.get('invite');
+      if (invite === null) return;
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search
+      );
+      setValue('inviteCode', invite);
+    }
+    readInvite();
+    window.addEventListener('hashchange', readInvite);
+    return () => window.removeEventListener('hashchange', readInvite);
   }, [registration, setValue]);
   const { errors } = useFormState({ control: form.control });
   const role = useWatch({ control: form.control, name: 'role' });

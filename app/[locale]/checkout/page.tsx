@@ -34,9 +34,29 @@ import type { CartLine } from '@/lib/cart';
 // Visitors see the purchase shell first. Load the editor and its dialog
 // only for a signed-in buyer with items to check out.
 const addresses = () => import('@/components/checkout/AddressSelector');
-const AddressSelector = lazy(async () => ({
-  default: (await addresses()).AddressSelector,
-}));
+const AddressSelector = lazy(async () => {
+  try {
+    return { default: (await addresses()).AddressSelector };
+  } catch {
+    return { default: AddressLoadFailure };
+  }
+});
+
+// Both React and the chunk loader can cache a failed download. A fresh
+// document retries it before the buyer has been able to leave step one.
+function AddressLoadFailure() {
+  const t = useTranslations('checkout');
+  const cart = useTranslations('cart');
+  return (
+    <Notice>
+      <p>{t('addressLoadFailed')}</p>
+      <Button variant="outline" onClick={() => window.location.reload()}>
+        {cart('retry')}
+      </Button>
+    </Notice>
+  );
+}
+
 const AddressDetails = lazy(async () => ({
   default: (await addresses()).AddressDetails,
 }));

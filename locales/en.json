@@ -892,6 +892,11 @@
     "stockUnavailable": "The money arrived, but an item is unavailable or there isn’t enough stock. Nothing was recorded. Make your own note of the transfer. You can cancel the order and return the money to the buyer outside the site.",
     "repair": "The shipment history is unreadable. Contact support to repair the record.",
     "noHistory": "Shipment history is unavailable.",
+    "previewOrder": "This is a test order. No money changed hands.",
+    "previewStockUnavailable": "An item is unavailable or there isn’t enough stock. Nothing was recorded. You can cancel the order.",
+    "previewAmount": "Test amount in toman",
+    "previewMismatch": "The test amount doesn’t match the order total.",
+    "previewPaid": "Test payment recorded",
     "previewEmail": "Email is off in the preview."
   },
   "admin": {
@@ -931,6 +936,7 @@
     "acceptReturn": "Approve return",
     "rejectReturn": "Decline return",
     "markReceived": "Mark as received",
+    "previewReceived": "Item received.",
     "outside": "Item received. Return the money to the buyer outside the site.",
     "loadFailed": "We couldn’t load the current information. Try reading it again.",
     "retry": "Reload information",

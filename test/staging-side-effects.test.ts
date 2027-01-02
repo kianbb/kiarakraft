@@ -1,3 +1,5 @@
+import en from '../locales/en.json';
+import fa from '../locales/fa.json';
 import * as methods from '../lib/payments/methods';
 import { escapeHtml } from '../lib/input-sanitization';
 import { z } from 'zod';
@@ -496,6 +498,51 @@ async function rendering(env: Env, locale = 'fa') {
   };
 }
 
+async function operatorInstructions(env: Env, staging: boolean) {
+  const config = load<{
+    default: (options: {
+      requestLocale: Promise<string>;
+    }) => Promise<{ messages: typeof fa }>;
+  }>('i18n/request.ts', env, {
+    'next-intl/server': { getRequestConfig: (create: unknown) => create },
+    '../locales/en.json': en,
+    '../locales/fa.json': fa,
+  });
+  for (const [locale, original] of Object.entries({ fa, en })) {
+    const { messages } = await config.default({
+      requestLocale: Promise.resolve(locale),
+    });
+    if (!staging) {
+      assert.equal(messages, original);
+      continue;
+    }
+    const { operatorOrders: orders, admin } = messages;
+    const originalOrders = original.operatorOrders;
+    const notice = originalOrders.previewOrder;
+    for (const key of [
+      'moneyHeld',
+      'cancelled',
+      'returned',
+      'stockUnavailable',
+    ] as const) {
+      assert.ok(orders[key].includes(notice), key);
+      assert.ok(!orders[key].includes(originalOrders.moneyHeld), key);
+    }
+    assert.ok(orders.moneyHeld.includes(originalOrders.cancelled));
+    assert.ok(orders.returned.includes(originalOrders.returned));
+    assert.ok(
+      orders.stockUnavailable.includes(originalOrders.previewStockUnavailable)
+    );
+    assert.ok(
+      !orders.stockUnavailable.includes(originalOrders.stockUnavailable)
+    );
+    assert.equal(orders.amount, originalOrders.previewAmount);
+    assert.equal(orders.mismatch, originalOrders.previewMismatch);
+    assert.equal(admin.outside, `${original.admin.previewReceived} ${notice}`);
+    assert.ok(!admin.outside.includes(original.admin.outside));
+  }
+}
+
 async function run() {
   await sellerOnboardingRendering();
   const notice = {
@@ -503,7 +550,7 @@ async function run() {
     type: 'order_paid',
     data: { orderId: 'synthetic-order', locale: 'en' },
   };
-  const stagingModes = [
+  const stagingModes: Env[] = [
     { KK_DEPLOYMENT_MODE: 'staging' },
     { KK_DEPLOYMENT_MODE: 'staging', VERCEL_ENV: 'production' },
     { VERCEL_ENV: 'preview' },
@@ -514,6 +561,7 @@ async function run() {
     { KK_DEPLOYMENT_MODE: 'production' },
     ...stagingModes,
   ]) {
+    await operatorInstructions(mode, stagingModes.includes(mode));
     const paymentAdapters = {
       './methods': methods,
       './adapters/offline': { OfflineAdapter: 'synthetic-offline' },
