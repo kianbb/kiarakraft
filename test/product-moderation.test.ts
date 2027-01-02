@@ -32,15 +32,11 @@ const recorded: unknown[] = [];
 const { reviewProduct } = loadRoute<
   typeof import('../app/[locale]/admin/moderation/actions')
 >('app/[locale]/admin/moderation/actions.ts', {
-  'next/navigation': {
-    notFound: () => {
-      throw new Error('not found');
-    },
-    redirect: (location: string) => {
-      throw new Error(location);
-    },
+  '@/lib/operator': {
+    currentOperator: async () =>
+      role === 'ADMIN' ? { id: 'operator', role } : null,
   },
-  '@/lib/auth': { auth: async () => ({ user: { id: 'operator', role } }) },
+  '@/lib/fulfillment': { isConcurrentChange: () => false },
   '@/lib/audit-log': {
     AuditAction: {
       ADMIN_PRODUCT_REJECT: 'ADMIN_PRODUCT_REJECT',
@@ -181,46 +177,35 @@ async function main() {
 
   // The operator opened revision 5 before the gallery mutation advanced it.
   revision++;
-  await assert.rejects(reviewProduct('fa', form(5, 'approve')), {
-    message: '/fa/admin/moderation?page=2&notice=changed',
-  });
-  await assert.rejects(
-    reviewProduct('en', form(5, 'reject', 'Please replace the cover photo.')),
-    {
-      message: '/en/admin/moderation?page=2&notice=changed',
-    }
+  assert.equal(await reviewProduct('fa', form(5, 'approve')), 'changed');
+  assert.equal(
+    await reviewProduct(
+      'en',
+      form(5, 'reject', 'Please replace the cover photo.')
+    ),
+    'changed'
   );
-  await assert.rejects(reviewProduct('en', form(6, 'reject', ' ')), {
-    message: '/en/admin/moderation?page=2&notice=invalid',
-  });
+  assert.equal(await reviewProduct('en', form(6, 'reject', ' ')), 'invalid');
   assert.equal(status, 'REVIEW');
   assert.equal(audited.length, 0);
-
   role = 'SELLER';
-  await assert.rejects(reviewProduct('en', form(6, 'approve')), /not found/);
+  assert.equal(await reviewProduct('en', form(6, 'approve')), 'denied');
   role = 'ADMIN';
-  await assert.rejects(
-    reviewProduct(
+  assert.equal(
+    await reviewProduct(
       'en',
       form(6, 'reject', '  Please replace the cover photo.  ')
     ),
-    {
-      message: '/en/admin/moderation?page=2&notice=rejected',
-    }
+    'rejected'
   );
   assert.equal(status, 'REJECTED');
   assert.equal(reason, 'Please replace the cover photo.');
-  await assert.rejects(
-    reviewProduct('en', form(6, 'approve')),
-    /notice=changed/
-  );
+  assert.equal(await reviewProduct('en', form(6, 'approve')), 'changed');
 
   // A seller edit creates a new reviewable revision. An older form stays stale.
   revision++;
   status = 'REVIEW';
-  await assert.rejects(reviewProduct('fa', form(7, 'approve')), {
-    message: '/fa/admin/moderation?page=2',
-  });
+  assert.equal(await reviewProduct('fa', form(7, 'approve')), 'approved');
   assert.equal(status, 'APPROVED');
   assert.equal(reason, null);
   assert.deepEqual(JSON.parse(JSON.stringify(audited)), [

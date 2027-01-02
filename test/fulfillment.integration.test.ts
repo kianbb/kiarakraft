@@ -321,28 +321,38 @@ async function run() {
         }),
       });
     type Page = { default: (props: unknown) => Promise<unknown> };
-    const pages = ['orders', 'orders/[id]', 'shipping', 'payments', ''].map(
-      segment =>
-        loadRoute<Page>(
-          'app/[locale]/admin/' + (segment ? segment + '/' : '') + 'page.tsx',
-          {
-            ...dependencies,
-            'next/navigation': { redirect },
-            'react/jsx-runtime': {},
-            'next/link': {},
-            'next-intl/server': {},
-            '@/components/SameUser': {},
-            '@/components/checkout/PurchasePage': {},
-            '@/components/checkout/PurchaseSummary': {},
-            '@/components/order/OrderMeta': {},
-            '@/components/ui/button': {},
-            '@/components/ui/input': {},
-            '@/lib/utils': {},
-            './OrderDetails': {},
-            '@/lib/db': { prisma },
-            'lucide-react': {},
-          }
-        )
+    const pages = [
+      'orders',
+      'orders/[id]',
+      'shipping',
+      'payments',
+      '',
+      '[queue]',
+      'sellers/[id]',
+    ].map(segment =>
+      loadRoute<Page>(
+        'app/[locale]/admin/' + (segment ? segment + '/' : '') + 'page.tsx',
+        {
+          ...dependencies,
+          'next/navigation': { redirect },
+          'react/jsx-runtime': {},
+          'next/link': {},
+          'next-intl/server': {},
+          '@/components/SameUser': {},
+          '@/components/checkout/PurchasePage': {},
+          '@/components/checkout/PurchaseSummary': {},
+          '@/components/order/OrderMeta': {},
+          '@/components/ui/button': {},
+          '@/components/ui/input': {},
+          '@/lib/utils': {},
+          './OrderDetails': {},
+          '@/lib/operator-work': {},
+          '../WorkView': {},
+          '../../WorkView': {},
+          '@/lib/db': { prisma },
+          'lucide-react': {},
+        }
+      )
     );
     const beforeDenials = wakes;
     assert.ok(beforeDenials > 0);

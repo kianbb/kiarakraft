@@ -30,6 +30,7 @@ try {
     'manual-review-migration',
     'checkout',
     'fulfillment',
+    'operator-work',
     'password-reset',
     'registration',
     'auth-rate-window',

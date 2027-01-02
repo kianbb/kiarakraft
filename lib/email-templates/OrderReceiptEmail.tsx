@@ -60,7 +60,7 @@ export default function OrderReceiptEmail({
       nextSteps: 'مراحل بعدی',
       nextStepsText:
         'سفارش شما در حال پردازش است و به زودی ارسال خواهد شد. ایمیل تأیید ارسال را دریافت خواهید کرد.',
-      footer: 'با تشکر از خرید شما،\nتیم کیارا کرافت',
+      footer: 'با تشکر از خرید شما،\nتیم کیارا کرفت',
       currency: 'تومان',
     },
     en: {
@@ -132,7 +132,7 @@ export default function OrderReceiptEmail({
                   letterSpacing: '0.5px',
                 }}
               >
-                کیارا کرافت
+                کیارا کرفت
               </h1>
               <p
                 style={{

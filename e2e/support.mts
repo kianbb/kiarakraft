@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -45,6 +45,7 @@ type Scenario = {
   title: string;
   search: string;
   sellerEmail: string;
+  addOperatorWork: (text: string) => Promise<void>;
   addEarlierReviews: () => Promise<void>;
   addTransfer: (productId: string, legacy?: 'sent' | 'broken') => Promise<void>;
   addPurchase: (products?: 1 | 2) => Promise<void>;
@@ -85,6 +86,7 @@ export const test = base.extend<{ scenario: Scenario }>({
         .replace(/\d/g, digit => 'ghijklmnop'[Number(digit)]);
     const title = `Synthetic ceramic bowl ${search}`;
     const sellerEmail = `seller-${search}@kiarakraft.invalid`;
+    const shops = [search + '-one', search + '-two'];
     const contexts: BrowserContext[] = [];
     let usesSeededCart = false;
     const cartRates = cartRateIdentifiers(ip, userIds);
@@ -103,6 +105,11 @@ export const test = base.extend<{ scenario: Scenario }>({
       'user:kk_local_seller:/api/seller/products',
       'jobs:opportunistic',
       'user:kk_local_admin:/api/admin/payments/mark-paid',
+      'user:kk_local_admin:/api/admin/sellers/verify',
+      ...shops.map(
+        id => 'user:kk_local_admin:/api/admin/sellers/' + id + '/documents'
+      ),
+      'user:kk_local_admin:/api/admin/reviews/' + search + '-pending/status',
       `user:kk_local_admin:/api/admin/orders/${search}/status`,
       `user:kk_local_seller:/api/seller/orders/${search}/status`,
       ...[
@@ -418,6 +425,41 @@ export const test = base.extend<{ scenario: Scenario }>({
             );
             return rows;
           },
+          addOperatorWork: async text => {
+            await db.query(
+              `INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman","eligibilityStatus","updatedAt")
+              VALUES ('c'||$1,$2,$3,'c'||$1,'Synthetic',100000,'REVIEW',now())`,
+              [search, seller, title]
+            );
+            await db.query(`UPDATE "Review" SET title=$2,body=$2 WHERE id=$1`, [
+              search + '-pending',
+              text,
+            ]);
+            await db.query(
+              `INSERT INTO "ReturnRequest" (id,"userId","orderId","orderItemId",reason,"updatedAt")
+              VALUES ($1,$2,$1,$1||'-hidden',$3,now())`,
+              [search, buyer, text]
+            );
+            for (const shop of shops) {
+              const doc = randomUUID();
+              await db.query(
+                `WITH account AS (
+                INSERT INTO "User" (id,email,password,role,"updatedAt")
+                VALUES ($1,$1||'@example.invalid','synthetic','SELLER',now()) RETURNING id
+              ), maker AS (
+                INSERT INTO "SellerProfile" (id,"userId",handle,"shopName","displayName","updatedAt")
+                SELECT id,id,id,id,'Synthetic artisan',now() FROM account RETURNING id
+              )
+              INSERT INTO "SellerDocument" (id,"sellerId","publicId",url,mime,bytes,"resourceType","deliveryType",status)
+              SELECT $2,id,$3,'','image/png',1024,'image','authenticated','READY' FROM maker`,
+                [
+                  shop,
+                  doc,
+                  'kiarakraft/private-seller-documents/' + shop + '/' + doc,
+                ]
+              );
+            }
+          },
           addEarlierReviews: async () => {
             const inserted = await db.query(
               `INSERT INTO "Product" (id, "sellerId", title, slug, description, "priceToman", "eligibilityStatus", "createdAt", "updatedAt")
@@ -515,6 +557,18 @@ export const test = base.extend<{ scenario: Scenario }>({
         await Promise.all(contexts.map(context => context.close()));
         await db.query('BEGIN');
         try {
+          await db.query(
+            'DELETE FROM "SellerDocument" WHERE "sellerId"=ANY($1::text[])',
+            [shops]
+          );
+          await db.query(
+            'DELETE FROM "SellerProfile" WHERE id=ANY($1::text[]) AND "userId"=id',
+            [shops]
+          );
+          await db.query(
+            `DELETE FROM "User" WHERE id=ANY($1::text[]) AND email=id||'@example.invalid'`,
+            [shops]
+          );
           const account = (
             await db.query<{ id: string; shopId: string | null }>(
               `SELECT u.id, s.id AS "shopId" FROM "User" u LEFT JOIN "SellerProfile" s ON s."userId"=u.id WHERE u.email=$1 AND u.role IN ('SELLER','BUYER')`,
@@ -869,15 +923,18 @@ export async function onboardSeller(
   expect(shop.displayName).toBe(displayName);
 
   await signIn(operator, locale, 'admin', `/${locale}/admin/sellers`);
-  await operator.getByPlaceholder(t.admin.searchSellers).fill(shopName);
+  const search = operator.getByLabel(t.admin.searchSellers);
+  await search.fill(shopName);
+  await search.press('Enter');
+  await expect(operator).toHaveURL(
+    url => url.searchParams.get('q') === shopName
+  );
   await expect(
     operator.getByRole('heading', { name: shopName, exact: true })
   ).toBeVisible();
+  await operator.getByRole('link').filter({ hasText: shopName }).click();
   await operator
-    .getByRole('button', { name: t.admin.review, exact: true })
-    .click();
-  await operator
-    .getByPlaceholder(t.admin.addNotesPlaceholder)
+    .getByLabel(t.admin.makerMessage)
     .fill('Verified synthetic artisan for browser tests.');
   const [verified] = await Promise.all([
     operator.waitForResponse(
@@ -888,9 +945,7 @@ export async function onboardSeller(
     operator.getByRole('button', { name: t.admin.verify, exact: true }).click(),
   ]);
   expectResponse(verified);
-  await expect(
-    operator.getByRole('heading', { name: t.admin.reviewSeller })
-  ).toHaveCount(0);
+  await expect(operator.getByLabel(t.admin.makerMessage)).toHaveCount(0);
   await expect(
     operator.getByText(t.admin.statusVerified, { exact: true })
   ).toBeVisible();

@@ -23,7 +23,7 @@ export default function PasswordResetEmail({
       buttonText: 'بازیابی رمز عبور',
       warning: 'اگر شما این درخواست را نداده‌اید، این ایمیل را نادیده بگیرید.',
       expiry: 'این لینک تا ۱ ساعت معتبر است.',
-      footer: 'با تشکر،\nتیم کیارا کرافت',
+      footer: 'با تشکر،\nتیم کیارا کرفت',
       note: 'اگر روی دکمه کلیک نمی‌توانید، لینک زیر را کپی کرده و در مرورگر خود وارد کنید:',
     },
     en: {
@@ -89,7 +89,7 @@ export default function PasswordResetEmail({
                   letterSpacing: '0.5px',
                 }}
               >
-                کیارا کرافت
+                کیارا کرفت
               </h1>
               <p
                 style={{

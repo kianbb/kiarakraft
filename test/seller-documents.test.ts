@@ -594,7 +594,10 @@ async function main() {
         'app/api/admin/sellers/[id]/documents/[documentId]/route.ts',
         {
           'next/server': { NextResponse: { json } },
-          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+          '@/lib/operator': {
+            currentOperator: async () =>
+              role === 'ADMIN' ? { role: 'ADMIN' } : null,
+          },
           '@/lib/auth': {
             auth: async () =>
               role ? { user: { email: 'synthetic@example.invalid' } } : null,
@@ -796,7 +799,7 @@ async function main() {
       'app/api/admin/sellers/[id]/documents/route.ts',
       {
         'next/server': { NextResponse: { json } },
-        '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+        '@/lib/operator': { currentOperator: async () => ({ role: 'ADMIN' }) },
         '@/lib/auth': {
           auth: async () => ({ user: { email: 'synthetic@example.invalid' } }),
         },
@@ -850,7 +853,10 @@ async function main() {
         'app/api/admin/sellers/[id]/documents/route.ts',
         {
           'next/server': { NextResponse: { json } },
-          '@/lib/jobs/schedule': { scheduleDueJobs() {} },
+          '@/lib/operator': {
+            currentOperator: async () =>
+              role === 'ADMIN' ? { role: 'ADMIN' } : null,
+          },
           '@/lib/auth': {
             auth: async () =>
               role
