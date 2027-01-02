@@ -2,8 +2,12 @@ import { Prisma } from '@prisma/client';
 import { publicProductWhere } from '@/lib/public-product';
 import { prisma } from '@/lib/prisma';
 import { factKeys } from '@/lib/product-fields';
-import { untranslatedEnglish } from '@/lib/persian-text';
-import { savedTranslationsOnly } from '@/lib/translator';
+import {
+  englishProductTitle,
+  makerName,
+  untranslatedEnglish,
+} from '@/lib/persian-text';
+import { canTranslateOnRead, savedTranslationsOnly } from '@/lib/translator';
 import { matchProducts, searchWords } from '@/lib/search-text';
 import fa from '@/locales/fa.json';
 import en from '@/locales/en.json';
@@ -34,22 +38,37 @@ type SearchRow = {
   tags: Prisma.JsonValue;
   facts: string[] | null;
   displayName: string;
+  handle: string | null;
   shopName: string;
 };
 
 function englishCopy(
-  slug: string,
+  product: { slug: string; title: string },
   title?: string | null,
   description?: string | null
 ) {
+  const { slug } = product;
   if (title == null) {
     const samples = en.home.sampleProducts;
     if (slug === 'handmade-ceramic-bowl') return samples.ceramicBowl;
     if (slug === 'silver-turquoise-necklace') return samples.silverNecklace;
   }
-  const visible = (text?: string | null) =>
-    text && !untranslatedEnglish(text, savedTranslationsOnly) ? text : '';
-  return { title: visible(title), description: visible(description) };
+  // A live translation may replace missing copy on the product page.
+  // Search never requests one or guesses that the slug will be displayed.
+  return {
+    title:
+      !title && canTranslateOnRead
+        ? ''
+        : englishProductTitle(
+            slug,
+            title ?? product.title,
+            savedTranslationsOnly && title != null
+          ),
+    description:
+      description && !untranslatedEnglish(description, savedTranslationsOnly)
+        ? description
+        : '',
+  };
 }
 
 function tagLabels(tags: Prisma.JsonValue) {
@@ -65,11 +84,7 @@ function tagLabels(tags: Prisma.JsonValue) {
 }
 
 function searchFields(row: SearchRow) {
-  const english = englishCopy(
-    row.slug,
-    row.englishTitle,
-    row.englishDescription
-  );
+  const english = englishCopy(row, row.englishTitle, row.englishDescription);
   const slug = row.category as keyof typeof fa.categories | null;
   const category =
     slug && Object.hasOwn(fa.categories, slug)
@@ -78,7 +93,7 @@ function searchFields(row: SearchRow) {
   return [
     [row.title, english.title],
     [...tagLabels(row.tags), ...category, ...(row.facts ?? [])],
-    [row.displayName, row.shopName],
+    [row.displayName, row.shopName, makerName(row, 'en', row.displayName)],
     [row.description, english.description],
   ];
 }
@@ -148,7 +163,7 @@ export function catalogQueries(filters: SearchFilters) {
       SELECT p.id, p.slug, p.title, p.description, p.tags,
         t.title AS "englishTitle", t.description AS "englishDescription",
         c.slug AS category, c.name AS "categoryName", a.facts,
-        s."displayName", s."shopName"
+        s."displayName", s."shopName", s.handle
       ${from}
       LEFT JOIN "Category" c ON c.id = p."categoryId"
       LEFT JOIN "ProductTranslation" t ON t."productId" = p.id AND t.locale = 'en'
@@ -216,11 +231,7 @@ export async function searchProducts(filters: SearchFilters = {}) {
         const { translations, ...product } = byId.get(id)!;
         if (filters.locale !== 'en') return product;
         const saved = translations[0];
-        const english = englishCopy(
-          product.slug,
-          saved?.title,
-          saved?.description
-        );
+        const english = englishCopy(product, saved?.title, saved?.description);
         return {
           ...product,
           title: english.title || product.title,

@@ -1,7 +1,7 @@
 import { latinDigits } from './digits';
 
-// Keep word boundaries for AND and spelling checks. Only the catalog lookup
-// and query use this representation, never the text shown to the buyer.
+// A half-space joins one word. Real spaces separate independent search terms,
+// except for a detached Persian suffix. Split a measurement into number and unit.
 export function normalizeSearchText(text: string) {
   return latinDigits(text.normalize('NFD'))
     .toLowerCase()
@@ -10,7 +10,11 @@ export function normalizeSearchText(text: string) {
     .replace(/ك/g, 'ک')
     .replace(/[ةە]/g, 'ه')
     .replace(/[ٱٲٳٵ]/g, 'ا')
-    .replace(/[\s\u200c\u200d]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .replace(/ه[ \u200c]ی(?= |$)/g, 'ه')
+    .replace(/[\u200c\u200d]/g, '')
+    .replace(/(\p{Script=Arabic}) (های?)(?= |$)/gu, '$1$2')
+    .replace(/\p{L}(?=\p{N})|\p{N}(?=\p{L})/gu, '$& ')
     .trim();
 }
 
@@ -20,33 +24,54 @@ export function hasSearchText(text: string) {
 
 export function searchWords(query: string) {
   if (!hasSearchText(query)) return [];
-  const words = normalizeSearchText(query)
-    // Detached plural suffixes and the written ezafe in کاسه‌ی.
-    .replace(/(\p{Script=Arabic}) های?(?= |$)/gu, '$1')
-    .replace(/ه ی(?= |$)/g, 'ه')
-    .split(' ')
-    .map(word => word.replace(/^(\p{Script=Arabic}{2,})های?$/u, '$1'));
-  return [...new Set(words)];
+  return [...new Set(normalizeSearchText(query).split(' '))];
 }
 
-// A partial match inside one word is fine. When crossing spaces, join
-// whole words only, so "لباس بزرگ" cannot match "سبز". Field boundaries
-// are newlines and can never be joined.
-function containsWord(group: string, word: string) {
-  if (group.includes(word)) return true;
-  if (!group.replaceAll(' ', '').includes(word)) return false;
-  for (const phrase of group.split(/[^\p{L}\p{N} ]+/u)) {
-    const parts = phrase.trim().split(' ');
-    for (let start = 0; start < parts.length - 1; start++) {
-      let offset = 0;
-      for (let i = start; i < parts.length; i++) {
-        if (!word.startsWith(parts[i], offset)) break;
-        offset += parts[i].length;
-        if (offset === word.length) return true;
+// Apply the same alternatives to query words and catalog words. Only the
+// original spelling can match a substring. For example, تنها may have the
+// form تن, but that form must not match the middle of another word.
+function forms(word: string) {
+  const plural = /^(\p{Script=Arabic}{2,})های?$/u.exec(word);
+  if (plural) return [word, plural[1]];
+  // Written ezafe after a vowel, as in طلای. Keep short words like چای intact.
+  if (/^\p{Script=Arabic}{2,}[او]ی$/u.test(word))
+    return [word, word.slice(0, -1)];
+  return [word];
+}
+
+function catalogGroup(fields: string[]) {
+  const text = fields.map(normalizeSearchText).join('\n');
+  // Retain literal tokens such as 20% alongside their component words.
+  const words = new Set(text.split(/\s+/u));
+  // Only adjoining whole words can form a compound, never fragments,
+  // numbers, or words from different fields.
+  for (const phrase of text.split(/[^\p{L}\p{N} ]+/u)) {
+    let previous = '';
+    for (const word of phrase.trim().split(' ')) {
+      if (!word) continue;
+      if (/^\p{N}/u.test(word)) {
+        words.add(word);
+        previous = '';
+        continue;
       }
+      for (const form of forms(word)) words.add(form);
+      if (previous) {
+        for (const form of forms(previous + word)) words.add(form);
+      }
+      previous = word;
     }
   }
-  return false;
+  return { text, words };
+}
+
+type Group = ReturnType<typeof catalogGroup>;
+
+function matchesWord(group: Group, variants: string[]) {
+  const original = variants[0];
+  return (
+    (!/\p{N}/u.test(original) && group.text.includes(original)) ||
+    variants.some(form => group.words.has(form))
+  );
 }
 
 // A single insertion, deletion or substitution in a whole word. Never
@@ -59,8 +84,8 @@ function oneEdit(a: string, b: string) {
   return a.slice(i + 1) === b.slice(a.length === b.length ? i + 1 : i);
 }
 
-function similarWord(group: string, word: string) {
-  for (const [candidate] of group.matchAll(/[\p{L}\p{N}]+/gu)) {
+function similarWord(group: Group, word: string) {
+  for (const candidate of group.words) {
     if (oneEdit(candidate, word) && /^\p{L}+$/u.test(candidate)) return true;
   }
   return false;
@@ -76,25 +101,22 @@ export function matchProducts<T extends { id: string }>(
   fields: (row: T) => string[][],
   relevance: boolean
 ) {
+  const terms = words.map(forms);
   const exact: Match[] = [];
   const similar: Match[] = [];
   for (const row of rows) {
-    // Separate fields even when checking joined spellings. A title ending
-    // in one word and a tag starting with another cannot make a compound.
-    const groups = fields(row).map(group =>
-      group.map(normalizeSearchText).join('\n')
-    );
+    const groups = fields(row).map(catalogGroup);
     let rank = 0;
     let missing: string | undefined;
-    for (const word of words) {
-      const index = groups.findIndex(group => containsWord(group, word));
+    for (const term of terms) {
+      const index = groups.findIndex(group => matchesWord(group, term));
       if (index >= 0) {
         rank = Math.max(rank, index);
-      } else if (missing || exact.length || !/^\p{L}{4,}$/u.test(word)) {
+      } else if (missing || exact.length || !/^\p{L}{4,}$/u.test(term[0])) {
         rank = -1;
         break;
       } else {
-        missing = word;
+        missing = term[0];
       }
     }
     if (rank < 0) continue;

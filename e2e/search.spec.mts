@@ -142,10 +142,44 @@ for (const locale of locales) {
     );
     await expect(bowl).toHaveCount(0);
     await page.goBack();
+    await expect(page).toHaveURL(
+      url => url.searchParams.get('minPrice') === '۵۰۰۰۰'
+    );
     await expect(bowl).toBeVisible();
     await showPrice();
     await expect(price).toHaveValue(
       new Intl.NumberFormat(locale).format(50000)
     );
+  });
+
+  test(`${locale} Back and Forward discard draft prices even when only space encoding changes`, async ({
+    page,
+  }) => {
+    await openPage(page, locale, '/explore?q=ceramic%20bowl&minPrice=50000');
+    const main = page.getByRole('main');
+    const price = main.getByLabel(t.explore.filters.minPrice, { exact: true });
+    const applied = new Intl.NumberFormat(locale).format(50000);
+    const checkPrice = async (space: string) => {
+      await expect(page).toHaveURL(
+        url => url.search === `?q=ceramic${space}bowl&minPrice=50000`
+      );
+      if (!(await price.isVisible())) {
+        await main
+          .locator('button[aria-controls="explore-price-filters"]')
+          .click();
+      }
+      await expect(price).toHaveValue(applied);
+    };
+    await checkPrice('%20');
+    await main
+      .getByRole('button', { name: t.explore.apply, exact: true })
+      .click();
+    await checkPrice('+');
+    await price.fill('80000');
+    await page.goBack();
+    await checkPrice('%20');
+    await price.fill('90000');
+    await page.goForward();
+    await checkPrice('+');
   });
 }

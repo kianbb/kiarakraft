@@ -42,7 +42,7 @@ async function main() {
   const userIds: string[] = [];
   const sellerIds: string[] = [];
   const makeSeller = async (displayName: string, verified: boolean) => {
-    const handle = 'search-' + sellerIds.length + '-' + token;
+    const handle = 'starry-clay-' + sellerIds.length + '-' + token;
     const seller = await prisma.sellerProfile.create({
       data: {
         handle,
@@ -85,6 +85,7 @@ async function main() {
       });
 
     const bowl = await create('کاسهٔ سفالی لعاب سبز', {
+      slug: 'invisibleslug-' + token,
       categoryId: ceramics.id,
       eligibilityReasons: 'confidentialreason',
       enhancementSuggestion: {
@@ -113,6 +114,7 @@ async function main() {
       attributes: { create: [{ key: 'DIMENSIONS', value: '٢٠ سانتی متر' }] },
     });
     const enamel = await create('میناکاری', {
+      slug: 'enamel-vase-' + token,
       tags: ['دریایی'],
       translations: {
         create: {
@@ -187,6 +189,15 @@ async function main() {
     ]) {
       await check(query, [enamel], false, { locale: 'en' });
     }
+    await check('enamel vase', [enamel]);
+    const fallback = await check('vase', [enamel], false, { locale: 'en' });
+    assert.equal(
+      fallback.products[0].title,
+      enamel.slug
+        .split('-')
+        .map(word => word[0].toUpperCase() + word.slice(1))
+        .join(' ')
+    );
     await check('تِرمه', [termeh]);
     await check('ترمه', [termeh]);
     await check('چوب گردو', [box]);
@@ -209,6 +220,8 @@ async function main() {
       '993845772',
       'secretstreet',
       'invisibleoverride',
+      'invisibleslug',
+      'starry clay',
       'unpublishedtext',
       'unsichtbar',
       'verborgen',
@@ -248,6 +261,15 @@ async function main() {
       await check('پرسلان', visible ? [exact] : []);
       await check('کاسح', [bowl], true);
     }
+
+    // The English shop handle is shown only for a Persian maker name.
+    const persianSeller = await makeSeller('مینا', false);
+    const pendant = await create('آویز', { sellerId: persianSeller });
+    await check('clay starry', [pendant], false, { sellerId: persianSeller });
+    await check('starry clay', [pendant], false, {
+      sellerId: persianSeller,
+      locale: 'en',
+    });
 
     // Unique query across two sellers. Tie both timestamps and prices.
     const key = 'lapis' + token.replaceAll('-', '');

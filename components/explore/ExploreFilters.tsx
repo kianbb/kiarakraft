@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, type FocusEvent, type FormEvent } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState, type FocusEvent, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -48,8 +48,15 @@ export function ExploreFilters({
   locale: string;
 }) {
   const router = useRouter();
-  // Back can switch between different URLs with the same parsed prices.
-  const address = useSearchParams().toString();
+  // Remount with the applied server values. The browser URL can change
+  // before those arrive, and distinct history entries can parse identically.
+  const address = exploreHref(locale, filters, { page: filters.page });
+  const [historyEntry, setHistoryEntry] = useState(0);
+  useEffect(() => {
+    const reset = () => setHistoryEntry(entry => entry + 1);
+    window.addEventListener('popstate', reset);
+    return () => window.removeEventListener('popstate', reset);
+  }, []);
   const t = useTranslations('explore.filters');
   const [open, setOpen] = useState(false);
   const sort = filters.sort ?? (filters.q ? 'relevance' : 'newest');
@@ -108,7 +115,11 @@ export function ExploreFilters({
         id="explore-price-filters"
         className={`${open ? 'block' : 'hidden'} w-full min-w-0 lg:block lg:w-auto lg:flex-1`}
       >
-        <PriceFilters key={address} filters={filters} locale={locale} />
+        <PriceFilters
+          key={`${historyEntry}:${address}`}
+          filters={filters}
+          locale={locale}
+        />
       </div>
     </div>
   );

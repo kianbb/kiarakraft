@@ -6,6 +6,7 @@ import { publicProductWhere, publicProductSelect } from '@/lib/public-product';
 import { getApprovedProductRatings } from '@/lib/product-ratings';
 import {
   contentLang,
+  englishProductTitle,
   mainlyPersian,
   makerName,
   untranslatedEnglish,
@@ -207,12 +208,7 @@ async function localizeProduct(
   description ??= product.description;
   // Saved English copy may include Persian craft terms.
   return {
-    title: untranslatedEnglish(title, useSaved)
-      ? product.slug
-          .split('-')
-          .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-          .join(' ')
-      : title,
+    title: englishProductTitle(product.slug, title, useSaved),
     description: untranslatedEnglish(description, useSaved) ? '' : description,
   };
 }
