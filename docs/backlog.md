@@ -74,6 +74,10 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 - On phones the shared dialog runs edge to edge with square corners. The photo editor has a margin and rounded corners. Change the shared style once. Source: walk-through of the small-faults batch.
 
+## Footer
+
+- At 360 px in English the email address breaks inside ".com". Source: walk-through of the information pages.
+
 ## Seller forms
 
 - The browser Back button can discard unsaved seller form changes. The App Router has no safe way to block it. Source: Phase 3 finish brief.
