@@ -8,6 +8,30 @@ import {
 } from '@/lib/order-read';
 import { sellerSelfProfileSelect } from '@/lib/seller-profile-read';
 import { readWishlist } from '@/lib/wishlist';
+import { isPublicProduct } from '@/lib/public-product';
+
+const listing = {
+  select: {
+    title: true,
+    slug: true,
+    active: true,
+    isTest: true,
+    eligibilityStatus: true,
+    seller: { select: { verified: true } },
+  },
+} as const;
+
+// Keep recorded order fields even when the current listing is no longer public.
+function publicName(
+  product: Parameters<typeof isPublicProduct>[0] & {
+    title: string;
+    slug: string;
+  }
+) {
+  return isPublicProduct(product)
+    ? { title: product.title, slug: product.slug }
+    : undefined;
+}
 
 /**
  * Export user data for privacy compliance (GDPR Article 20)
@@ -55,9 +79,7 @@ export async function GET() {
           ...orderReceiptSelect,
           items: {
             include: {
-              product: {
-                select: { title: true, slug: true },
-              },
+              product: listing,
             },
           },
           shipping: { select: buyerShippingSelect },
@@ -68,9 +90,7 @@ export async function GET() {
       db.review.findMany({
         where: { userId: session.user.id },
         include: {
-          product: {
-            select: { title: true, slug: true },
-          },
+          product: listing,
         },
       }),
 
@@ -86,9 +106,7 @@ export async function GET() {
           },
           orderItem: {
             include: {
-              product: {
-                select: { title: true, slug: true },
-              },
+              product: listing,
             },
           },
         },
@@ -162,8 +180,12 @@ export async function GET() {
       events,
       addresses: addresses || [],
       orderHistory: {
-        orders: orders.map(({ shipping, ...receipt }) => ({
+        orders: orders.map(({ shipping, items, ...receipt }) => ({
           ...receipt,
+          items: items.map(({ product, ...line }) => ({
+            ...line,
+            product: publicName(product),
+          })),
           shipping: toBuyerShipping(shipping),
         })),
         totalOrders: orders?.length || 0,
@@ -171,7 +193,10 @@ export async function GET() {
           orders?.reduce((sum, order) => sum + order.totalToman, 0) || 0,
       },
       reviews: {
-        reviews: reviews || [],
+        reviews: reviews.map(({ product, ...review }) => ({
+          ...review,
+          product: publicName(product),
+        })),
         totalReviews: reviews?.length || 0,
       },
       wishlist: {
@@ -186,7 +211,10 @@ export async function GET() {
         totalItems: wishlist.length,
       },
       returns: {
-        requests: returns || [],
+        requests: returns.map(({ orderItem, ...request }) => ({
+          ...request,
+          orderItem: { ...orderItem, product: publicName(orderItem.product) },
+        })),
         totalRequests: returns?.length || 0,
       },
       ...(sellerProfile && {

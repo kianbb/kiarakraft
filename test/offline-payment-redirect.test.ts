@@ -137,6 +137,7 @@ async function main() {
     stock: 1,
     isTest: false,
     eligibilityStatus: 'APPROVED',
+    seller: { verified: true },
   };
   const item = { productId: 'synthetic-product', quantity: 1 };
   const { POST } = loadRoute<{ POST: Handler }>(
@@ -163,8 +164,22 @@ async function main() {
               totalToman: 2000,
             }),
             findUnique: async () => ({ status: 'PENDING' }),
+            updateMany: async () => ({ count: 1 }),
           },
-          orderItem: { findMany: async () => [{ ...item, product }] },
+          cart: { upsert: async () => ({ id: 'restored' }) },
+          cartItem: { upsert: async () => ({}) },
+          orderItem: {
+            findMany: async ({
+              include,
+            }: {
+              include: { product: { select: Record<string, unknown> } };
+            }) => {
+              assert.deepEqual(structuredClone(include.product.select.seller), {
+                select: { verified: true },
+              });
+              return [{ ...item, product }];
+            },
+          },
           $transaction(fn: (tx: unknown) => unknown) {
             return fn(this);
           },
@@ -234,6 +249,24 @@ async function main() {
       redirectUrl: 'https://other.example.invalid' + callbackPath,
     }),
   };
+  // This adapter would return an invalid redirect. A withdrawn shop must
+  // be refused before any call to it, even though inventory is sufficient.
+  product.seller.verified = false;
+  const withdrawn = await POST(checkoutRequest());
+  assert.equal(withdrawn.status, 409);
+  const blocked = await withdrawn.json();
+  assert.equal(blocked.cartRestored, true);
+  assert.equal(blocked.orderCanceled, true);
+  assert.deepEqual(blocked.details, [
+    {
+      productId: item.productId,
+      requested: 1,
+      available: 0,
+      reason: 'inactive',
+      title: '',
+    },
+  ]);
+  product.seller.verified = true;
   const offOrigin = await POST(checkoutRequest());
   assert.equal(offOrigin.status, 500);
   configuredAdapter = OfflineAdapter;

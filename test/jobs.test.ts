@@ -101,13 +101,16 @@ async function reviewLockOrder() {
 async function orderNotifications() {
   let current: object;
   const sent: string[] = [];
+  let sentData: { productTitle?: string; reviewTitle?: string } = {};
   const { handlers } = loadRoute<typeof import('../lib/jobs/handlers')>(
     'lib/jobs/handlers.ts',
     {
       './products': {},
+      '@/lib/public-product': await import('../lib/public-product'),
       './registry': registry,
       '@/lib/prisma': {
         prisma: {
+          review: { findUnique: async () => current },
           order: {
             findUnique: async ({
               select,
@@ -126,13 +129,56 @@ async function orderNotifications() {
         },
       },
       '@/lib/notifications': {
-        sendNotification: async ({ type }: { type: string }) => {
+        sendNotification: async ({
+          type,
+          data,
+        }: {
+          type: string;
+          data: typeof sentData;
+        }) => {
+          sentData = data;
           sent.push(type);
           return [{ success: true }];
         },
       },
     }
   );
+  const product = {
+    title: 'Bowl',
+    active: true,
+    isTest: false,
+    eligibilityStatus: 'APPROVED',
+    seller: { verified: true },
+  };
+  for (const listing of [
+    { ...product, seller: { verified: false } },
+    product,
+    { ...product, active: false },
+    { ...product, isTest: true },
+    { ...product, eligibilityStatus: 'REVIEW' },
+  ]) {
+    current = {
+      userId: 'buyer',
+      status: 'APPROVED',
+      title: null,
+      product: listing,
+    };
+    const before = sent.length;
+    await handlers.NOTIFICATION(
+      { event: 'review_approved', channel: 'email', reviewId: 'review' },
+      {
+        jobId: 'review',
+        signal: new AbortController().signal,
+        sourceRevision: null,
+      }
+    );
+    assert.deepEqual(sent.slice(before), ['review_approved']);
+    assert.equal(
+      sentData.productTitle,
+      listing === product ? 'Bowl' : undefined
+    );
+    assert.equal(sentData.reviewTitle, undefined);
+  }
   for (const [event, status, payment, shipping, deliver] of [
     ['order_paid', 'PAID', 'PAID', 'PROCESSING', true],
     ['order_paid', 'CANCELED', 'PAID', null, false],

@@ -451,6 +451,7 @@ export async function checkAccess({
     await checkOwnership(table.routes, context);
     await checkPages(table.pages, context);
     await checkActions(table.actions, context);
+    await checkWithdrawal(context);
   });
   console.log(
     '✓ HTTP access matrix, stale sessions, response privacy and unchanged records'
@@ -466,6 +467,8 @@ async function checkRoutes(routes, { f, send, privateValues }) {
         continue;
       case 'public': {
         const result = await check('visitor', 200);
+        if (path === 'sitemap/products.xml' || path === 'sitemap/shops.xml')
+          uncached(result);
         for (const { shop, product } of f.hidden) hide(result, shop, product);
         continue;
       }
@@ -1074,4 +1077,124 @@ async function checkActions(actions, { f, client, send }) {
         : [f.users.buyerA.id]
     );
   }
+}
+
+// Use the buyer's existing records after the shop loses approval. Keep the
+// current slug distinct from the product ID, which still identifies the line.
+async function checkWithdrawal({ f, client, send }) {
+  const pending = 'pending' + f.key;
+  const title = 'Recorded ceramic bowl';
+  const current = 'Unpublished live bowl';
+  const slug = 'unpublished-' + f.key;
+  const sql = (query, params) => client.query(query, params);
+  await sql(
+    `INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","updatedAt")
+    VALUES ($1,$2,$3,'PENDING',100000,NOW())`,
+    [pending, f.users.buyerA.id, f.address]
+  );
+  await sql(
+    `INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman")
+    VALUES ($1,$2,$3,1,100000)`,
+    ['pendingItem' + f.key, pending, f.product]
+  );
+  for (const table of ['CartItem', 'OrderItem', 'WishlistItem']) {
+    await sql(`UPDATE "${table}" SET "snapshotTitle"=$1 WHERE "productId"=$2`, [
+      title,
+      f.product,
+    ]);
+  }
+  await sql('UPDATE "SellerProfile" SET verified=false WHERE id=$1', [f.shop]);
+  await sql('UPDATE "Product" SET title=$1, slug=$2 WHERE id=$3', [
+    current,
+    slug,
+    f.product,
+  ]);
+  const read = async (path, rsc = false) => {
+    const result = await send(
+      'buyerA',
+      'GET',
+      path,
+      200,
+      undefined,
+      rsc ? { RSC: '1' } : {}
+    );
+    hide(result, current, slug);
+    assert.ok(
+      result.text.includes(title),
+      path + ' must include recorded title'
+    );
+    return result;
+  };
+  const cart = (await read('/api/cart')).json();
+  assert.deepEqual(cart, [
+    { id: f.line, quantity: 1, unavailable: true, title, imageUrl: null },
+  ]);
+  const receipt = (await read('/api/orders/' + f.order)).json();
+  assert.equal(receipt.items[0].product.unavailable, true);
+  for (const locale of ['fa', 'en']) {
+    for (const rsc of [false, true]) {
+      for (const path of ['orders/' + f.order, 'wishlist']) {
+        const response = await read(
+          '/' + locale + '/account/' + path + (rsc ? '?_rsc=' : ''),
+          rsc
+        );
+        assert.match(
+          response.headers.get('content-type'),
+          rsc ? /text\/x-component/ : /text\/html/
+        );
+      }
+    }
+  }
+  const exported = (await read('/api/account/data/export')).json();
+  assert.equal(exported.reviews.reviews[0].id, f.review);
+  assert.equal(exported.returns.requests[0].orderItem.snapshotTitle, title);
+  assert.equal(exported.wishlist.items[0].unavailable, true);
+  const checkout = await send('buyerA', 'POST', '/api/orders', 409, {
+    addressId: f.address,
+    shippingMethod: 'STANDARD',
+  });
+  hide(checkout, current, slug);
+  assert.deepEqual(checkout.json().revisedCart, cart);
+  await send(
+    'buyerA',
+    'DELETE',
+    '/api/cart/' + f.line,
+    200,
+    undefined,
+    {},
+    true
+  );
+  assert.deepEqual((await send('buyerA', 'GET', '/api/cart', 200)).json(), []);
+  const payment = await send(
+    'buyerA',
+    'POST',
+    '/api/payments/create',
+    409,
+    { orderId: pending },
+    {},
+    true
+  );
+  hide(payment, current, slug);
+  assert.deepEqual(payment.json(), {
+    error: 'insufficient_stock',
+    orderCanceled: true,
+    cartRestored: true,
+    details: [
+      {
+        productId: f.product,
+        reason: 'inactive',
+        title,
+        requested: 1,
+        available: 0,
+      },
+    ],
+  });
+  const restored = (await read('/api/cart')).json();
+  assert.equal(restored.length, 1);
+  assert.deepEqual(restored[0], { ...cart[0], id: restored[0].id });
+  const state = await sql(
+    `SELECT o.status,p.id AS payment FROM "Order" o LEFT JOIN "Payment" p ON p."orderId"=o.id WHERE o.id=$1`,
+    [pending]
+  );
+  assert.deepEqual(state.rows, [{ status: 'CANCELED', payment: null }]);
 }

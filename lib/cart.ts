@@ -4,7 +4,7 @@ import {
   recordedTitle,
   translatedTitle,
 } from './listing-title';
-import { availableForCheckout } from './product-moderation';
+import { isPublicProduct } from './public-product';
 
 export const cartItemSelect = {
   id: true,
@@ -38,7 +38,7 @@ type CartRow = Prisma.CartItemGetPayload<{ select: typeof cartItemSelect }>;
 export function cartLine(row: CartRow, locale = 'fa') {
   const { id, quantity, productId, product, snapshotImageUrl } = row;
   const savedTitle = recordedTitle(row, locale);
-  if (!product.seller.verified || !availableForCheckout(product)) {
+  if (!isPublicProduct(product) || product.stock < 1) {
     // Never substitute live listing fields, even for pre-migration carts.
     return {
       id,

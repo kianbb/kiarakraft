@@ -57,10 +57,12 @@ export async function lockOrderProducts(
     (OrderItemSnapshot & Omit<PreflightProduct, 'id'>)[]
   >`
     SELECT i."productId", i.quantity, i."snapshotTitle", i."snapshotTitleEn", i."snapshotImageUrl",
-           p.title, p.stock, p.active, p."isTest", p."eligibilityStatus"
+           p.title, p.stock, p.active, p."isTest", p."eligibilityStatus",
+           json_build_object('verified', s.verified) AS seller
     FROM "OrderItem" i JOIN "Product" p ON p.id = i."productId"
+    JOIN "SellerProfile" s ON s.id = p."sellerId"
     WHERE i."orderId" = ${orderId}
-    ORDER BY p.id FOR UPDATE OF p
+    ORDER BY p.id FOR UPDATE OF p FOR SHARE OF s
   `;
   return rows.map(
     ({

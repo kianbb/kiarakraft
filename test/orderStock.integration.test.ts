@@ -12,7 +12,11 @@ import * as orderClaim from '../lib/offline-payment-order';
 import * as digits from '../lib/digits';
 import { canPurchase, GALLERY_REVIEW_REASON } from '../lib/product-moderation';
 import { reviseProductImages } from '../lib/jobs/product-enqueue';
-import { cancelOrderAndRestoreCart } from '../lib/paymentsPreflight';
+import { collectPreflightIssues } from '../lib/orderPreflight';
+import {
+  lockOrderProducts,
+  cancelOrderAndRestoreCart,
+} from '../lib/paymentsPreflight';
 import { loadRoute } from './helpers/load-route';
 
 const { decrementOrderedStock } = orderStock;
@@ -97,6 +101,26 @@ async function checkGallerySettlement(
   const orderId = order.id;
   try {
     await prisma.$transaction(async tx => {
+      assert.deepEqual(
+        collectPreflightIssues(await lockOrderProducts(tx, orderId)),
+        []
+      );
+      await tx.sellerProfile.update({
+        where: { id: sellerId },
+        data: { verified: false },
+      });
+      const blocked = collectPreflightIssues(
+        await lockOrderProducts(tx, orderId)
+      );
+      assert.deepEqual(blocked, [
+        {
+          productId,
+          requested: 1,
+          available: 0,
+          title: '',
+          reason: 'inactive',
+        },
+      ]);
       await reviseProductImages(tx, productId, sellerId);
       await tx.listingImage.create({
         data: { productId, url: '/synthetic-change.png' },
@@ -143,13 +167,17 @@ async function checkGallerySettlement(
     assert.equal(product.eligibilityStatus, 'REVIEW');
     assert.equal(product.eligibilityReasons, GALLERY_REVIEW_REASON);
   } finally {
+    await prisma.sellerProfile.update({
+      where: { id: sellerId },
+      data: { verified: true },
+    });
     await prisma.event.deleteMany({ where: { orderId } });
     await prisma.payment.deleteMany({ where: { orderId } });
     await prisma.orderItem.deleteMany({ where: { orderId } });
     await prisma.order.delete({ where: { id: orderId } });
   }
   console.log(
-    '✓ Offline confirmation settles existing transfers during gallery review.'
+    '✓ Offline confirmation settles existing transfers after shop withdrawal and gallery review.'
   );
 }
 
@@ -355,6 +383,7 @@ async function run() {
         role: 'SELLER',
         sellerProfile: {
           create: {
+            verified: true,
             shopName: 'Synthetic stock test',
             displayName: 'Synthetic seller',
             handle: `stock-${suffix}`,
@@ -426,6 +455,24 @@ async function run() {
       );
     }
 
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { active: true, isTest: false, eligibilityStatus: 'APPROVED' },
+    });
+    await prisma.sellerProfile.update({
+      where: { id: sellerId },
+      data: { verified: false },
+    });
+    assert.equal(
+      await prisma.$transaction(tx =>
+        orderStock.lockListingSnapshot(tx, product.id)
+      ),
+      null
+    );
+    await prisma.sellerProfile.update({
+      where: { id: sellerId },
+      data: { verified: true },
+    });
     for (const eligibilityStatus of [
       'APPROVED',
       'REJECTED',

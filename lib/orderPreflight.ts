@@ -1,5 +1,5 @@
 import { recordedTitle } from './listing-title';
-import { checkoutIssue } from './product-moderation';
+import { isPublicProduct } from './public-product';
 
 export type PreflightIssueReason = 'inactive' | 'insufficient_stock';
 
@@ -7,6 +7,7 @@ export interface PreflightProduct {
   id: string;
   title: string;
   stock: number;
+  seller: { verified: boolean };
   active: boolean;
   isTest: boolean;
   eligibilityStatus: string;
@@ -34,15 +35,14 @@ export function collectPreflightIssues(
 ): PreflightIssue[] {
   const issues: PreflightIssue[] = [];
   for (const it of items) {
-    const reason = checkoutIssue(it.product, it.quantity);
-    if (!reason) continue;
-    const hidden = reason === 'inactive';
+    const hidden = !isPublicProduct(it.product);
+    if (!hidden && it.product.stock >= it.quantity) continue;
     issues.push({
       productId: it.productId,
       title: recordedTitle(it, locale) ?? (hidden ? '' : it.product.title),
       requested: it.quantity,
       available: hidden ? 0 : it.product.stock,
-      reason,
+      reason: hidden ? 'inactive' : 'insufficient_stock',
     });
   }
   return issues;

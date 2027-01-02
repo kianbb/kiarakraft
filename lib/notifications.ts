@@ -410,8 +410,8 @@ async function generateEmailContent(
                 <p>${isRTL ? `سلام ${sanitizeText(customerName)}،` : `Hello ${sanitizeText(customerName)},`}</p>
                 <p>${
                   isRTL
-                    ? 'نظر شما در مورد محصول بررسی و تأیید شده است. از شما بابت اشتراک تجربه‌تان متشکریم.'
-                    : 'Your product review has been approved and is now live. Thank you for sharing your experience!'
+                    ? 'نظر شما تأیید شد. از اینکه تجربه‌تان را با ما در میان گذاشتید سپاسگزاریم.'
+                    : 'Your review has been approved. Thank you for sharing your experience!'
                 }</p>
                 ${
                   data.reviewTitle || data.productTitle
@@ -488,9 +488,13 @@ function generatePushContent(notification: NotificationData): {
     case 'review_approved':
       return {
         title: isRTL ? '✅ نظر تأیید شد' : '✅ Review Approved',
-        body: isRTL
-          ? `نظر شما در مورد "${sanitizeText(data.productTitle || 'محصول')}" تأیید شد`
-          : `Your review of "${sanitizeText(data.productTitle || 'product')}" has been approved`,
+        body: data.productTitle
+          ? isRTL
+            ? `نظر شما دربارهٔ «${sanitizeText(data.productTitle)}» تأیید شد`
+            : `Your review of "${sanitizeText(data.productTitle)}" has been approved`
+          : isRTL
+            ? 'نظر شما تأیید شد'
+            : 'Your review has been approved',
         icon,
       };
 

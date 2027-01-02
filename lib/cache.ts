@@ -68,6 +68,21 @@ export async function revalidateProductsForSeller(sellerId: string) {
   revalidateTag(`${CACHE_TAGS.SELLER}:${sellerId}`, {});
 }
 
+// A change in shop verification affects every listing, including cached
+// product pages and previously missing shop pages in both languages.
+export async function revalidateSellerPublication(sellerId: string) {
+  await revalidateSeller(sellerId);
+  await revalidateProductsForSeller(sellerId);
+  for (const locale of ['fa', 'en']) {
+    revalidatePath(`/${locale}`);
+    revalidatePath(`/${locale}/explore`);
+  }
+  revalidatePath('/[locale]/(public)/product/[slug]', 'page');
+  revalidatePath('/[locale]/shop/[handle]', 'page');
+  revalidatePath('/sitemap/products.xml');
+  revalidatePath('/sitemap/shops.xml');
+}
+
 export async function revalidateReviews(productId?: string) {
   revalidateTag(CACHE_TAGS.REVIEWS, {});
   if (productId) {

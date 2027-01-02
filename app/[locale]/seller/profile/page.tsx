@@ -59,6 +59,7 @@ export default async function ShopDetails({ params }: SellerPageProps) {
           {data ? (
             <ShopForm
               key={userId}
+              verified={data.verified}
               userId={userId}
               email={data.result.user.email}
               initial={shopValues({

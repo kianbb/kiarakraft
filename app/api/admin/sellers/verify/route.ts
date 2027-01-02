@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { currentOperator } from '@/lib/operator';
 import { prisma } from '@/lib/prisma';
 import { recordEvents } from '@/lib/events';
-import { canPurchase } from '@/lib/product-moderation';
+import { publicProductWhere } from '@/lib/public-product';
+import { revalidateSellerPublication } from '@/lib/cache';
 import { sendEmail } from '@/lib/email';
 import { log } from '@/lib/log';
 import SellerVerificationEmail from '@/lib/email-templates/SellerVerificationEmail';
@@ -76,19 +77,21 @@ export const POST = withRateLimit(
             data: updateData,
           });
           if (action === 'verify') {
-            const activated = await tx.product.updateManyAndReturn({
+            // No listing was public before this guarded false-to-true change.
+            // Serialize assessments of already active rows with the activation
+            // below so neither transaction misses the publication event.
+            await tx.$queryRaw`SELECT id FROM "Product" WHERE "sellerId" = ${sellerId} AND active ORDER BY id FOR UPDATE`;
+            await tx.product.updateMany({
               where: { sellerId, active: false },
               data: { active: true },
-              select: {
-                id: true,
-                active: true,
-                isTest: true,
-                eligibilityStatus: true,
-              },
+            });
+            const published = await tx.product.findMany({
+              where: { sellerId, ...publicProductWhere },
+              select: { id: true },
             });
             await recordEvents(
               tx,
-              activated.filter(canPurchase).map(product => ({
+              published.map(product => ({
                 type: 'LISTING_PUBLISHED',
                 actorRole: 'ADMIN',
                 actorId: adminUser.id,
@@ -102,6 +105,7 @@ export const POST = withRateLimit(
         { isolationLevel: 'RepeatableRead' }
       );
 
+      if (updatedProfile.verified) await revalidateSellerPublication(sellerId);
       log.info('seller_verification_updated', {
         outcome: action === 'verify' ? 'approved' : 'rejected',
       });

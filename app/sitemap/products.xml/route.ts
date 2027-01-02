@@ -45,7 +45,7 @@ ${products
     return new NextResponse(xml, {
       headers: {
         'Content-Type': 'application/xml',
-        'Cache-Control': 'public, max-age=3600, s-maxage=3600', // 1 hour cache
+        'Cache-Control': 'no-store',
       },
     });
   } catch (error) {

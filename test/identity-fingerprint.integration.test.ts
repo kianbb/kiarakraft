@@ -37,6 +37,7 @@ async function main() {
     });
     let reads = 0;
     let synchronize = true;
+    const refreshed: string[] = [];
     const route = loadRoute<{ POST: (request: Request) => Promise<Reply> }>(
       'app/api/seller/onboarding/complete/route.ts',
       {
@@ -46,6 +47,11 @@ async function main() {
               data,
               status: options?.status ?? 200,
             }),
+          },
+        },
+        '@/lib/cache': {
+          revalidateSellerPublication(id: string) {
+            refreshed.push(id);
           },
         },
         '@/lib/jobs/schedule': { scheduleDueJobs() {} },
@@ -117,6 +123,7 @@ async function main() {
       submit('Synthetic second', '1234567890'),
     ]);
     assert.deepEqual(replies.map(reply => reply.status).sort(), [200, 409]);
+    assert.deepEqual(refreshed, [profileId]);
     const stored = await prisma.sellerProfile.findUniqueOrThrow({
       where: { id: profileId },
     });

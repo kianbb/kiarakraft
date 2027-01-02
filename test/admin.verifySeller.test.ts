@@ -33,6 +33,18 @@ async function checkVerification(
   let update: UpdateData | undefined;
   let productsActivated = false;
   let notification: Notification | undefined;
+  const refreshed: string[] = [];
+  const tags: string[] = [];
+  const cache = loadRoute('lib/cache.ts', {
+    'next/cache': {
+      revalidatePath(path: string, type?: string) {
+        refreshed.push(path + (type ? '/' + type : ''));
+      },
+      revalidateTag(tag: string) {
+        tags.push(tag);
+      },
+    },
+  });
   const eventBatches: unknown[] = [];
   const entries: unknown[][] = [];
   const capture = (...args: unknown[]) => entries.push(args);
@@ -52,11 +64,14 @@ async function checkVerification(
       },
       '@/lib/events': events,
       '@/lib/product-moderation': moderation,
+      '@/lib/public-product': await import('../lib/public-product'),
+      '@/lib/cache': cache,
       '@/lib/prisma': {
         prisma: {
           $transaction(callback: (tx: unknown) => Promise<unknown>) {
             return callback(this);
           },
+          $queryRaw: async () => [{ id: 'public-b' }],
           event: {
             createMany: async ({ data }: { data: unknown }) =>
               eventBatches.push(data),
@@ -75,34 +90,20 @@ async function checkVerification(
             },
           },
           product: {
-            updateManyAndReturn: async () => {
+            updateMany: async () => {
               productsActivated = true;
-              return [
-                {
-                  id: 'public-a',
-                  active: true,
-                  isTest: false,
-                  eligibilityStatus: 'APPROVED',
-                },
-                {
-                  id: 'public-b',
-                  active: true,
-                  isTest: false,
-                  eligibilityStatus: 'APPROVED',
-                },
-                {
-                  id: 'test-product',
-                  active: true,
-                  isTest: true,
-                  eligibilityStatus: 'APPROVED',
-                },
-                {
-                  id: 'pending-product',
-                  active: true,
-                  isTest: false,
-                  eligibilityStatus: 'PENDING',
-                },
-              ];
+              return { count: 1 };
+            },
+            findMany: async ({ where }: { where: unknown }) => {
+              assert.deepEqual(JSON.parse(JSON.stringify(where)), {
+                sellerId,
+                active: true,
+                isTest: false,
+                eligibilityStatus: 'APPROVED',
+                seller: { verified: true },
+              });
+              assert.equal(productsActivated, true);
+              return [{ id: 'public-a' }, { id: 'public-b' }];
             },
           },
         },
@@ -151,6 +152,7 @@ async function checkVerification(
   if (failure === 'update') {
     assert.equal(response.status, 500);
     assert.deepEqual(body, { error: 'Failed to update seller verification' });
+    assert.deepEqual(refreshed, []);
     assert.equal(notification, undefined);
     assert.deepEqual(entries, [['Seller verification update failed']]);
     return;
@@ -202,6 +204,26 @@ async function checkVerification(
         ]
       : []
   );
+  assert.deepEqual(
+    refreshed.sort(),
+    approved
+      ? [
+          '/fa',
+          '/en',
+          '/fa/explore',
+          '/en/explore',
+          '/[locale]/(public)/product/[slug]/page',
+          '/[locale]/shop/[handle]/page',
+          '/sitemap/products.xml',
+          '/sitemap/shops.xml',
+        ].sort()
+      : []
+  );
+  if (approved) {
+    assert.ok(tags.includes('products'));
+    assert.ok(tags.includes('sellers'));
+    assert.ok(tags.includes('seller:' + sellerId));
+  }
   assert.ok(notification);
   assert.deepEqual(Object.keys(notification).sort(), [
     'react',

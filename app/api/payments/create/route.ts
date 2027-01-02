@@ -96,6 +96,7 @@ export const POST = withRateLimit(
               active: true,
               isTest: true,
               eligibilityStatus: true,
+              seller: { select: { verified: true } },
             },
           },
         },

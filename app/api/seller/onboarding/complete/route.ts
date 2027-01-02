@@ -1,3 +1,4 @@
+import { revalidateSellerPublication } from '@/lib/cache';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -111,6 +112,7 @@ export const POST = withRateLimit(
           { status: 409 }
         );
 
+      await revalidateSellerPublication(user.sellerProfile.id);
       return NextResponse.json({
         success: true,
         message:

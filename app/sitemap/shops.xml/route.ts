@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { publicProductWhere } from '@/lib/public-product';
 import { db } from '@/lib/db';
 
 export async function GET() {
@@ -8,10 +9,7 @@ export async function GET() {
       where: {
         verified: true,
         products: {
-          some: {
-            active: true,
-            isTest: false,
-          },
+          some: publicProductWhere,
         },
       },
       select: {
@@ -52,7 +50,7 @@ ${sellers
     return new NextResponse(xml, {
       headers: {
         'Content-Type': 'application/xml',
-        'Cache-Control': 'public, max-age=3600, s-maxage=3600', // 1 hour cache
+        'Cache-Control': 'no-store',
       },
     });
   } catch (error) {
