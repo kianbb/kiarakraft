@@ -12,7 +12,9 @@ const orderId = 'syntheticorder';
 const paymentId = 'syntheticpayment';
 const amount = 50_000;
 const role = 'ADMIN';
-const items = [{ productId: 'syntheticproduct', quantity: 1 }];
+const items = [
+  { productId: 'syntheticproduct', quantity: 1, product: { slug: 'bowl' } },
+];
 type Response = { status: number; data: unknown };
 type Handler = (request: unknown, context?: unknown) => Promise<Response>;
 
@@ -125,6 +127,11 @@ function setup(
     email: 'admin@example.invalid',
   };
   const dependencies = {
+    '@/lib/cache': {
+      revalidateProductPublication(product: { slug: string }) {
+        events.push('refresh:' + product.slug);
+      },
+    },
     '@/lib/json-input': jsonInput,
     'next/server': {
       NextResponse: {
@@ -274,6 +281,7 @@ async function run() {
   assert.equal(blocked.status, 409);
   assert.equal((blocked.data as { error: string }).error, 'STOCK_UNAVAILABLE');
   assert.ok(!unavailable.events.includes('notification'));
+  assert.ok(!unavailable.events.includes('refresh:bowl'));
   assert.equal(unavailable.wakes(), 1);
   const rawFailure = (originalCode: string) => ({
     code: 'P2010',
@@ -329,6 +337,7 @@ async function run() {
     'payment',
     'stock',
     'notification',
+    'refresh:bowl',
     'lock',
   ]);
   for (const value of ['٥٠،٠٠٠', '50 000', '50,000'])

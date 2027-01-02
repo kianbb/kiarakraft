@@ -9,6 +9,7 @@ import { cartLoginHref } from '@/lib/cart-login';
 import { QuantitySelector } from './QuantitySelector';
 import { ShoppingCart } from 'lucide-react';
 import { toast } from 'sonner';
+import { useCartToast } from './useCartToast';
 
 interface AddToCartButtonProps {
   product: {
@@ -24,6 +25,7 @@ export function AddToCartButton({ product, children }: AddToCartButtonProps) {
   const locale = useLocale();
   const t = useTranslations('product');
   const router = useRouter();
+  const showAdded = useCartToast();
   const quantityId = useId();
   const [quantity, setQuantity] = useState(1);
   const [addingToCart, setAddingToCart] = useState(false);
@@ -51,7 +53,7 @@ export function AddToCartButton({ product, children }: AddToCartButtonProps) {
         return;
       }
 
-      toast.success(t('addedToCart'));
+      showAdded();
       window.dispatchEvent(new Event('cart:updated'));
     } catch {
       toast.error(t('addToCartError'));

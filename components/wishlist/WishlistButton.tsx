@@ -7,7 +7,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { confirmSession } from '@/components/SameUser';
-import { cartLoginHref, loginHref } from '@/lib/cart-login';
+import { productLoginHref, loginHref } from '@/lib/cart-login';
 import { cn } from '@/lib/utils';
 import { toggleWishlistAction } from '@/lib/actions/wishlist';
 import { Button } from '@/components/ui/button';
@@ -63,7 +63,7 @@ export function WishlistButton({
       if (id === null) {
         router.push(
           productSlug
-            ? cartLoginHref(locale, productSlug)
+            ? productLoginHref(locale, productSlug)
             : loginHref(locale, pathname)
         );
         return;

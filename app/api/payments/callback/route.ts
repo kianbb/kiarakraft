@@ -23,7 +23,7 @@ export const GET = withRateLimit(
   async function (request: NextRequest) {
     const locale = await resolveLocale(request);
     function redirect(
-      page: 'failed' | 'success',
+      page: 'failed' | 'success' | 'placed',
       reason?: string,
       orderId?: string
     ) {
@@ -73,11 +73,9 @@ export const GET = withRateLimit(
 
       const awaitingConfirmation =
         payment.status === 'INITIATED' || payment.status === 'PENDING';
-      return redirect(
-        'failed',
-        awaitingConfirmation ? 'manual' : 'verification_failed',
-        parsed.data
-      );
+      return awaitingConfirmation
+        ? redirect('placed', undefined, parsed.data)
+        : redirect('failed', 'verification_failed', parsed.data);
     } catch {
       console.error('Error reading offline payment status.');
       return redirect('failed', 'callback_error');

@@ -887,7 +887,6 @@ async function run() {
       '@/lib/product-image-input': {},
       '@/lib/product-fields': await import('../lib/product-fields'),
       '@/lib/product-image-publish': {},
-      'next/cache': { revalidateTag() {} },
     };
     const { DELETE: deleteViaApi } = loadRoute<
       typeof import('../app/api/seller/products/[id]/images/[imageId]/route')

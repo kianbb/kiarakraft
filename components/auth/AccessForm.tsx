@@ -59,11 +59,13 @@ export default function AccessForm({
   mode,
   seller,
   registered,
+  cartLogin,
   callbackUrl,
 }: {
   mode: 'register' | 'login';
   seller?: boolean;
   registered?: boolean;
+  cartLogin?: boolean;
   callbackUrl?: string;
 }) {
   const t = useTranslations('auth');
@@ -196,6 +198,7 @@ export default function AccessForm({
 
   return (
     <AccountPage title={t(mode)}>
+      {cartLogin && <p>{t('cartLogin')}</p>}
       {registered && (
         <p
           role="status"

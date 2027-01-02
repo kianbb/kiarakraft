@@ -16,13 +16,18 @@ export async function generateMetadata({
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ callbackUrl?: string; registered?: string }>;
+  searchParams: Promise<{
+    callbackUrl?: string;
+    registered?: string;
+    reason?: string;
+  }>;
 }) {
-  const { callbackUrl, registered } = await searchParams;
+  const { callbackUrl, registered, reason } = await searchParams;
   return (
     <AccessForm
       mode="login"
       callbackUrl={callbackUrl}
+      cartLogin={reason === 'cart'}
       registered={registered === '1'}
     />
   );

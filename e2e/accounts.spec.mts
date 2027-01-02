@@ -37,6 +37,8 @@ for (const locale of locales) {
       await expect(
         main.getByRole('heading', { level: 1, name: title })
       ).toBeVisible();
+      if (route === '/auth/login')
+        await expect(main.getByText(t.cartLogin)).toHaveCount(0);
       if (route !== '/sell') {
         await expect(main.locator('button[type=submit]')).toBeEnabled();
         await expect(main.locator('form')).toHaveAttribute('method', 'post');

@@ -349,7 +349,16 @@ for (const locale of locales) {
           })
         ).toBeVisible();
 
-        await openPage(operator, locale, queueRoute);
+        await operator.reload();
+        const queueLink = operator
+          .getByRole('article')
+          .getByRole('link', { name: t.admin.waitingProducts.split(' · ')[0] });
+        await expect(queueLink).toHaveAttribute(
+          'href',
+          `/${locale}${queueRoute}`
+        );
+        await queueLink.click();
+        await expect(operator).toHaveURL(`/${locale}${queueRoute}`);
         const pager = operator.getByRole('navigation', {
           name: t.admin.productModeration,
           exact: true,
@@ -464,9 +473,12 @@ for (const locale of locales) {
       'Verify the storefront and structured data use the public seller name',
       async () => {
         const shopLink = buyer.getByRole('link', {
-          name: shop.displayName,
+          name: shop.shopName,
           exact: true,
         });
+        await expect(
+          buyer.getByText(shop.displayName, { exact: true })
+        ).toBeVisible();
         await expect(shopLink).toHaveAttribute(
           'href',
           `/${locale}/shop/${shop.handle}`
@@ -655,6 +667,7 @@ for (const locale of locales) {
         ).toBeVisible();
         await addToCart(buyer, locale);
         await buyer
+          .locator('[data-site-navbar]')
           .getByRole('link', { name: new RegExp(t.navigation.cart) })
           .click();
         await expect(
@@ -757,8 +770,8 @@ for (const locale of locales) {
           .click();
         await expect(buyer).toHaveURL(
           url =>
-            url.pathname === `/${locale}/order/failed` &&
-            url.searchParams.get('reason') === 'manual'
+            url.pathname === `/${locale}/order/placed` &&
+            !url.searchParams.has('reason')
         );
         await expect(
           buyer.getByRole('heading', { name: t.order.success, exact: true })
@@ -788,6 +801,16 @@ for (const locale of locales) {
         ).toBeVisible();
         await expect(
           buyer.getByRole('main').getByText(scenario.title, { exact: true })
+        ).toBeVisible();
+        const timeline = buyer.getByRole('region', { name: t.orders.timeline });
+        await expect(timeline.locator('li p:first-child')).toHaveText([
+          t.orders.orderPlaced,
+        ]);
+        await expect(
+          buyer
+            .getByRole('main')
+            .locator('header')
+            .getByText(t.orders.pending, { exact: true })
         ).toBeVisible();
         return orderId;
       },
@@ -837,7 +860,25 @@ for (const locale of locales) {
         await orderLink.click();
         await orders.getByLabel(admin.amount).fill('۱۵۰٬۰۰۰');
         await orders.getByLabel(admin.reference).fill('رسید ۱۲۳');
+        const stock = (count: number) =>
+          locale === 'fa'
+            ? `${count.toLocaleString('fa')} عدد موجود`
+            : `${count} items in stock`;
+        await openPage(buyer, locale, productPath);
+        await expect(buyer.getByText(stock(3), { exact: true })).toBeVisible();
         await confirmChange(admin.confirm);
+        await openPage(buyer, locale, productPath);
+        await expect(buyer.getByText(stock(2), { exact: true })).toBeVisible();
+        await openPage(buyer, locale, `/account/orders/${orderId}`);
+        await expect(
+          buyer
+            .getByRole('region', { name: t.orders.timeline })
+            .locator('li p:first-child')
+        ).toHaveText([
+          t.orders.orderPlaced,
+          t.orders.paymentConfirmed,
+          t.orders.preparingShipment,
+        ]);
         await expect(
           orders.getByText(t.orders.paid, { exact: true })
         ).toBeVisible();

@@ -96,7 +96,9 @@ export default async function SellerDashboard({
                   {t(
                     identityCollectionEnabled
                       ? 'verificationPendingMessage'
-                      : 'manualVerificationDescription'
+                      : data.refused
+                        ? 'refusedVerificationDescription'
+                        : 'manualVerificationDescription'
                   )}
                 </p>
                 <div className="flex flex-wrap gap-2">

@@ -1,3 +1,4 @@
+import { revalidateProductPublication } from '@/lib/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { currentOperator } from '@/lib/operator';
@@ -66,7 +67,7 @@ export const PATCH = withRateLimit(
       const status = nextStatusForAdmin(expectedStatus, action);
       if (!status)
         return NextResponse.json({ error: 'INVALID' }, { status: 400 });
-      await updateOrderFulfillment(
+      const { restocked } = await updateOrderFulfillment(
         prisma,
         { id, status: expectedStatus },
         status,
@@ -76,6 +77,7 @@ export const PATCH = withRateLimit(
         },
         options
       );
+      if (restocked.length) await revalidateProductPublication(...restocked);
       return NextResponse.json({ ok: true });
     } catch (error) {
       if (error instanceof JsonInputError) {

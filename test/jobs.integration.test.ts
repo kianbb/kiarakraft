@@ -74,7 +74,7 @@ async function checkListingWrites() {
           '@/lib/events': events,
           '@/lib/public-product': { isPublicProduct },
           '@/lib/product-moderation': moderation,
-          '@/lib/cache': { revalidateProduct: async () => {} },
+          '@/lib/cache': { revalidateProductPublication: async () => {} },
           '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
           '@/lib/rateLimit': {
             withRateLimit: (_limit: unknown, fn: unknown) => fn,
@@ -1269,7 +1269,7 @@ async function run() {
       '@/lib/listing-draft': listingDraft,
       '@/lib/events': events,
       '@/lib/product-moderation': moderation,
-      '@/lib/cache': { revalidateProduct: async () => {} },
+      '@/lib/cache': { revalidateProductPublication: async () => {} },
       '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
       '@sentry/nextjs': { setUser() {}, captureException() {} },
     });

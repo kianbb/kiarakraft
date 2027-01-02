@@ -24,6 +24,7 @@ export interface SearchFilters {
   limit?: number;
   locale?: string;
   clampPage?: boolean;
+  inStockFirst?: boolean;
 }
 
 type SearchRow = {
@@ -149,7 +150,9 @@ export function catalogQueries(filters: SearchFilters) {
   const order = {
     price_asc: Prisma.sql`p."priceToman" ASC,`,
     price_desc: Prisma.sql`p."priceToman" DESC,`,
-    newest: Prisma.empty,
+    newest: filters.inStockFirst
+      ? Prisma.sql`(p.stock > 0) DESC,`
+      : Prisma.empty,
     oldest: Prisma.empty,
     relevance: words.length ? Prisma.sql`(p.stock > 0) DESC,` : Prisma.empty,
   }[sortBy];

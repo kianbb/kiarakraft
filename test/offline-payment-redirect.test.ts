@@ -78,15 +78,15 @@ async function main() {
     assert.equal(redirect.searchParams.get('orderId'), orderId);
     assert.equal(
       redirect.pathname,
-      state === 'PAID' ? '/en/order/success' : '/en/order/failed'
+      state === 'PAID'
+        ? '/en/order/success'
+        : state === 'INITIATED' || state === 'PENDING'
+          ? '/en/order/placed'
+          : '/en/order/failed'
     );
     assert.equal(
       redirect.searchParams.get('reason'),
-      state === 'INITIATED' || state === 'PENDING'
-        ? 'manual'
-        : state === 'PAID'
-          ? null
-          : 'verification_failed'
+      state === 'FAILED' || state === 'REFUNDED' ? 'verification_failed' : null
     );
   }
   paymentGateway = 'ZARINPAL';

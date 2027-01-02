@@ -1,10 +1,10 @@
 'use client';
 
 import { useRef, useState, type SubmitEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { latinDigits } from '@/lib/digits';
+import { displayDigits, latinDigits } from '@/lib/digits';
 import type { Address } from '@/types/database';
 import { Notice } from './PurchasePage';
 
@@ -27,6 +27,7 @@ export function AddressForm({
   onSave: (saved: Address) => void;
   onCancel?: () => void;
 }) {
+  const locale = useLocale();
   const t = useTranslations('checkout');
   const common = useTranslations('common');
   const lock = useRef(false);
@@ -38,6 +39,8 @@ export function AddressForm({
     if (lock.current) return;
     lock.current = true;
     const form = new FormData(event.currentTarget);
+    for (const name of ['phone', 'postal'])
+      form.set(name, latinDigits(String(form.get(name))));
     const isDefault = form.has('isDefault');
     const defaultOnly =
       address &&
@@ -56,8 +59,6 @@ export function AddressForm({
               : {
                   ...Object.fromEntries(form),
                   country: address?.country ?? 'IR',
-                  phone: latinDigits(String(form.get('phone'))),
-                  postal: latinDigits(String(form.get('postal'))),
                   isDefault,
                 }
           ),
@@ -123,7 +124,11 @@ export function AddressForm({
                     : 'text'
               }
               required={name !== 'line2' && name !== 'postal'}
-              defaultValue={address?.[name] ?? ''}
+              defaultValue={
+                name === 'phone' || name === 'postal'
+                  ? displayDigits(address?.[name] ?? '', locale)
+                  : (address?.[name] ?? '')
+              }
             />
           </div>
         ))}

@@ -253,6 +253,7 @@ export function accessTable(f = {}) {
       'legal/shipping',
       'legal/terms',
       'order/failed',
+      'order/placed',
       'reset-password',
       'sell',
     ].map(path => [path, 'public']),
@@ -268,7 +269,6 @@ export function accessTable(f = {}) {
     ]),
     ...[
       'seller',
-      'seller/onboarding',
       'seller/orders',
       'seller/products',
       'seller/products/new',
@@ -279,6 +279,7 @@ export function accessTable(f = {}) {
       'seller',
       'seller/products/' + product + '/edit',
     ],
+    ['seller/onboarding', 'seller', 'seller/onboarding', 'seller'],
     ['seller/settings', 'seller', 'seller/settings', 'seller/profile'],
     ['admin', 'operator'],
     ['admin/[queue]', 'operator', 'admin/moderation'],
@@ -344,7 +345,7 @@ function missingPage(response) {
     'Expected missing page'
   );
 }
-function redirected(response, target, origin) {
+export function redirected(response, target, origin) {
   if (response.status === 307) {
     assert.equal(
       new URL(response.headers.get('location'), origin).pathname,
@@ -874,6 +875,25 @@ async function checkOwnership(routes, { f, send, privateValues, client }) {
     .json()
     .find(order => order.id === f.order);
   assert.equal(returned.address, null);
+  // Warm both public pages before the seller edit. The first request after
+  // commit must already show the new quantity, even inside the cache window.
+  async function checkStock(count) {
+    for (const locale of ['fa', 'en']) {
+      const product = await get(
+        'visitor',
+        `/${locale}/product/${f.otherProduct}`
+      );
+      const label =
+        locale === 'fa'
+          ? `${count.toLocaleString('fa')} عدد موجود`
+          : `${count} items in stock`;
+      assert.ok(
+        product.text.includes('>' + label + '</span>'),
+        `Expected ${label} in ${locale} product HTML`
+      );
+    }
+  }
+  await checkStock(5);
   // Saving one's own inventory cannot attach another seller's draft.
   const inventory = await send(
     'sellerB',
@@ -885,6 +905,7 @@ async function checkOwnership(routes, { f, send, privateValues, client }) {
     true
   );
   hide(inventory, f.draft, 'draftText' + f.key);
+  await checkStock(4);
   const saved = await client.query(
     'SELECT id FROM "ListingDraft" WHERE id=$1 AND "savedAt" IS NULL',
     [f.draft]

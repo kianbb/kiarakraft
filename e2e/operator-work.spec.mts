@@ -1,9 +1,11 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { checkLayout } from './layout.mjs';
 import {
   expect,
   locales,
   messages,
+  openPage,
+  seededBowl,
   signIn,
   test,
   type Locale,
@@ -39,10 +41,24 @@ for (const locale of locales) {
   const root = '/' + locale + '/admin';
   test(
     locale + ' • operator follows transfer and dispatch counts',
-    async ({ scenario }) => {
+    async ({ scenario, isMobile }) => {
       const page = await scenario.newPage();
       await scenario.addTransfer(await scenario.addBowlListing(2));
+      await scenario.addNewerSoldOutBowls();
       await signIn(page, locale, 'admin', root);
+      const navigation = messages[locale].navigation;
+      const nav = page.locator('[data-site-navbar]');
+      const toggle = nav.getByRole('button', { name: navigation.toggleMenu });
+      if (isMobile) await toggle.click();
+      const start = nav.getByRole('link', {
+        name: navigation.operatorDashboard,
+      });
+      await expect(start).toBeVisible();
+      await expect(start).toHaveAttribute('href', root);
+      await expect(
+        nav.getByRole('link', { name: navigation.sellOnKiaraKraft })
+      ).toHaveCount(0);
+      if (isMobile) await toggle.click();
       const main = page.getByRole('main');
       const follow = dashboard(page, locale);
       const order = main.locator(
@@ -64,6 +80,37 @@ for (const locale of locales) {
         await main.getByLabel(orders.reference).fill('Synthetic transfer');
         await confirm(orders.confirm);
       });
+      // Confirmation invalidates both selections. The sold-out listings
+      // are newer than both available products and fill all four slots.
+      const visitor = await scenario.newPage();
+      await openPage(visitor, locale);
+      const featured = visitor.getByRole('region', {
+        name: messages[locale].home.featured.products,
+      });
+      const paths = (region: Locator) =>
+        region
+          .getByRole('article')
+          .getByRole('heading')
+          .getByRole('link')
+          .evaluateAll(links => links.map(link => link.getAttribute('href')));
+      const product = `/${locale}/product/`;
+      const soldOut = (n: number) => product + scenario.search + '-out-' + n;
+      expect(await paths(featured)).toEqual([
+        product + scenario.search,
+        product + seededBowl,
+        soldOut(4),
+        soldOut(3),
+      ]);
+      await openPage(visitor, locale, `/product/${scenario.search}`);
+      const related = visitor.getByRole('region', {
+        name: messages[locale].product.relatedProducts,
+      });
+      expect(await paths(related)).toEqual([
+        product + seededBowl,
+        soldOut(4),
+        soldOut(3),
+        soldOut(2),
+      ]);
       await follow(t.dispatch, async () => {
         await order.click();
         await main.getByRole('combobox').selectOption('PICKUP');
@@ -284,9 +331,32 @@ for (const locale of locales) {
         await expect(main.getByText(t.saved, { exact: true })).toBeVisible();
         await expect(row).toHaveCount(0);
         await main.locator('a[href$="reviews?status=REJECTED"]').click();
-        await expect(
-          row.getByRole('button', { name: t.publish, exact: true })
-        ).toBeVisible();
+        const publish = row.getByRole('button', {
+          name: t.publish,
+          exact: true,
+        });
+        await expect(publish).toBeVisible();
+        const visitor = await scenario.newPage();
+        const product = `/product/${scenario.search}`;
+        await openPage(visitor, locale, product);
+        const reviews = visitor.getByRole('region', {
+          name: messages[locale].product.reviews,
+        });
+        await expect(reviews).toContainText('Synthetic approved review');
+        await expect(reviews).not.toContainText(text);
+        await publish.click();
+        await expect(main.getByText(t.saved, { exact: true })).toBeVisible();
+        await expect(row).toHaveCount(0);
+        await openPage(visitor, locale, product);
+        await expect(reviews).toContainText(text);
+        await main.locator('a[href$="reviews?status=APPROVED"]').click();
+        await row
+          .getByRole('button', { name: t.unpublish, exact: true })
+          .click();
+        await expect(row).toHaveCount(0);
+        await openPage(visitor, locale, product);
+        await expect(reviews).toContainText('Synthetic approved review');
+        await expect(reviews).not.toContainText(text);
       });
       await follow(t.requests, async () => {
         const row = main.getByRole('article').filter({ hasText: text });

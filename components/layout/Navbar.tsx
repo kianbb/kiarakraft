@@ -193,16 +193,21 @@ export default function Navbar({ shopDetails }: { shopDetails: string }) {
     </>
   );
 
-  // Someone who already sells needs their shop, not an invitation to join.
+  const isOperator = session?.user?.role === 'ADMIN';
   const isSeller = session?.user?.role === 'SELLER';
-  const sellerLink = (
+  const [destination, label] = isOperator
+    ? ['admin', 'operatorDashboard']
+    : isSeller
+      ? ['seller', 'dashboard']
+      : ['sell', 'sellOnKiaraKraft'];
+  const workspaceLink = (
     <Button asChild className="min-h-[46px] px-5.5">
       <Link
-        href={isSeller ? `${home}/seller` : `${home}/sell`}
+        href={`${home}/${destination}`}
         prefetch={false}
         onClick={closeMenu}
       >
-        {t(isSeller ? 'dashboard' : 'sellOnKiaraKraft')}
+        {t(label)}
       </Link>
     </Button>
   );
@@ -398,7 +403,7 @@ export default function Navbar({ shopDetails }: { shopDetails: string }) {
 
           <div className="hidden items-center gap-2 lg:flex">
             {!session && authLinks}
-            {sellerLink}
+            {workspaceLink}
             <Suspense>
               <LanguageSwitcher />
             </Suspense>
@@ -447,7 +452,7 @@ export default function Navbar({ shopDetails }: { shopDetails: string }) {
           ))}
           <div className="flex flex-wrap items-center gap-2">
             {!session && authLinks}
-            {sellerLink}
+            {workspaceLink}
           </div>
           {isMenuOpen && (
             <Suspense>

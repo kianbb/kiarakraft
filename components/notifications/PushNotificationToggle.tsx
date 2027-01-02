@@ -180,7 +180,7 @@ export function PushNotificationToggle({
   const texts = {
     title: isRTL ? 'اعلان‌های فوری' : 'Push Notifications',
     description: isRTL
-      ? 'دریافت اعلان برای تغییرات مهم سفارشات'
+      ? 'دریافت اعلان برای تغییرات مهم سفارش‌ها'
       : 'Receive notifications for important order updates',
     enable: isRTL ? 'فعال کردن اعلان‌ها' : 'Enable Notifications',
     denied: isRTL

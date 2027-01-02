@@ -317,12 +317,6 @@ async function sellerOnboardingRendering() {
   };
   const production = { KK_DEPLOYMENT_MODE: 'production' };
   for (const locale of ['en', 'fa']) {
-    const messages: { seller: Record<string, string> } = JSON.parse(
-      readFileSync(
-        new URL(`../locales/${locale}.json`, import.meta.url),
-        'utf8'
-      )
-    );
     const props = { params: Promise.resolve({ locale }) };
     for (const [env, identityEnabled, documentsEnabled] of [
       [production, false, false],
@@ -355,47 +349,23 @@ async function sellerOnboardingRendering() {
         env,
         {
           'react/jsx-runtime': runtime,
-          'next/link': 'Link',
           'next/navigation': {
-            redirect: () => assert.fail('Unexpected redirect'),
-          },
-          'next-intl/server': {
-            getTranslations: async ({
-              locale: requestedLocale,
-            }: {
-              locale: string;
-            }) => {
-              assert.equal(requestedLocale, locale);
-              return (key: string) => messages.seller[key];
+            redirect: (path: string) => {
+              throw new Error('Redirect to ' + path);
             },
           },
           '@/lib/auth': { auth: async () => ({ user: { role: 'SELLER' } }) },
           './onboarding-form': 'IdentityForm',
         }
       );
-      const tree = await onboarding.default(props);
       if (identityEnabled) {
+        const tree = await onboarding.default(props);
         assert.equal(tree.type, 'IdentityForm');
         assert.equal(tree.props.documentsEnabled, documentsEnabled);
       } else {
-        const elements = renderedElements(tree);
-        const guidance = messages.seller.manualVerificationDescription;
-        assert.ok(guidance);
-        assert.ok(
-          elements.some(
-            ({ type, props }) => type === 'p' && props.children === guidance
-          )
-        );
-        assert.ok(
-          elements.some(
-            ({ props }) => props.href === `/${locale}/seller/profile`
-          )
-        );
-        assert.ok(
-          !elements.some(
-            ({ type }) => type === 'IdentityForm' || type === 'input'
-          )
-        );
+        await assert.rejects(onboarding.default(props), {
+          message: `Redirect to /${locale}/seller`,
+        });
       }
 
       const dashboard = load<{ default: () => Promise<Element> }>(

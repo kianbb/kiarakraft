@@ -15,7 +15,7 @@ import { loadRoute } from './helpers/load-route';
 const orderId = 'syntheticorder';
 type ResultPage = (props: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ reason: string; orderId?: string | string[] }>;
+  searchParams: Promise<{ reason?: string; orderId?: string | string[] }>;
 }) => Promise<React.ReactElement>;
 
 async function main() {
@@ -29,61 +29,74 @@ async function main() {
     let gateway = 'OFFLINE';
     const redirectTo = new Error('Page redirected');
     let redirected: string | undefined;
-    const { default: OrderResultPage } = loadRoute<{ default: ResultPage }>(
-      'app/[locale]/order/failed/page.tsx',
-      {
-        'react/jsx-runtime': jsxRuntime,
-        'next/navigation': {
-          redirect: (href: string) => {
-            redirected = href;
-            throw redirectTo;
+    const dependencies = {
+      'react/jsx-runtime': jsxRuntime,
+      'next/navigation': {
+        redirect: (href: string) => {
+          redirected = href;
+          throw redirectTo;
+        },
+      },
+      'next-intl/server': {
+        getTranslations: ({ namespace }: { namespace: 'order' }) =>
+          createTranslator({ locale, messages, namespace }),
+      },
+      'next/link': Link,
+      '@/components/ui/button': { Button },
+      '@/components/checkout/PurchaseSummary': {
+        purchasePage: '',
+        summaryPanel: '',
+      },
+      '@/components/order/OrderMeta': {
+        OrderCode: ({ value }: { value: string }) => (
+          <bdi dir="ltr">{value}</bdi>
+        ),
+      },
+      '@/i18n/request': { chooseLocale },
+      '@/lib/auth': { auth: async () => ({ user: { id: userId } }) },
+      '@/lib/db': {
+        prisma: {
+          order: {
+            findFirst: async ({
+              where,
+            }: {
+              where: { id: string; userId: string };
+            }) =>
+              where.id === orderId && where.userId === 'owner'
+                ? {
+                    id: orderId,
+                    status: orderStatus,
+                    payment: { status: paymentStatus, gateway },
+                  }
+                : null,
           },
         },
-        'next-intl/server': {
-          getTranslations: ({ namespace }: { namespace: 'order' }) =>
-            createTranslator({ locale, messages, namespace }),
-        },
-        'next/link': Link,
-        '@/components/ui/button': { Button },
-        '@/components/checkout/PurchaseSummary': {
-          purchasePage: '',
-          summaryPanel: '',
-        },
-        '@/components/order/OrderMeta': {
-          OrderCode: ({ value }: { value: string }) => (
-            <bdi dir="ltr">{value}</bdi>
-          ),
-        },
-        '@/i18n/request': { chooseLocale },
-        '@/lib/auth': { auth: async () => ({ user: { id: userId } }) },
-        '@/lib/db': {
-          prisma: {
-            order: {
-              findFirst: async ({
-                where,
-              }: {
-                where: { id: string; userId: string };
-              }) =>
-                where.id === orderId && where.userId === 'owner'
-                  ? {
-                      id: orderId,
-                      status: orderStatus,
-                      payment: { status: paymentStatus, gateway },
-                    }
-                  : null,
-            },
-          },
-        },
-        '@/lib/validation': { orderIdSchema },
-        'lucide-react': icons,
-      }
+      },
+      '@/lib/validation': { orderIdSchema },
+      'lucide-react': icons,
+    };
+    const shared = loadRoute(
+      'app/[locale]/order/OrderResult.tsx',
+      dependencies
     );
-    const render = async (
-      reason: string,
-      id: string | string[] | undefined = orderId
-    ) =>
+    const page = (name: string) =>
+      loadRoute<{ default: ResultPage }>(
+        `app/[locale]/order/${name}/page.tsx`,
+        { ...dependencies, '../OrderResult': shared }
+      ).default;
+    const failedPage = page('failed');
+    const placedPage = page('placed');
+    await assert.rejects(
+      failedPage({
+        params: Promise.resolve({ locale }),
+        searchParams: Promise.resolve({ orderId, reason: 'manual' }),
+      }),
+      error => error === redirectTo
+    );
+    assert.equal(redirected, `/${locale}/order/placed?orderId=${orderId}`);
+    const render = async (reason?: string, id: string | string[] = orderId) =>
       renderToStaticMarkup(
-        await OrderResultPage({
+        await (reason === undefined ? placedPage : failedPage)({
           params: Promise.resolve({ locale }),
           searchParams: Promise.resolve({ orderId: id, reason }),
         })
@@ -91,7 +104,7 @@ async function main() {
 
     const receipt = `/${locale}/account/orders/${orderId}`;
     const cart = `/${locale}/cart`;
-    const manual = await render('manual');
+    const manual = await render();
     assert.match(manual, new RegExp(`<h1[^>]*>${messages.order.success}</h1>`));
     assert.ok(manual.includes(messages.order.paymentPendingManual));
     assert.ok(manual.includes(messages.order.offlinePaymentInstructions));
@@ -111,11 +124,20 @@ async function main() {
     assert.ok(!missing.includes(messages.order.viewOrder));
     assert.ok(missing.includes(`href="${cart}"`));
 
-    const ambiguous = await render('manual', [orderId, 'otherOrder']);
-    const invalid = await render('manual', '..');
+    const ambiguous = await render(undefined, [orderId, 'otherOrder']);
+    const legacyAmbiguous = renderToStaticMarkup(
+      await failedPage({
+        params: Promise.resolve({ locale }),
+        searchParams: Promise.resolve({
+          orderId: [orderId, 'otherOrder'],
+          reason: 'manual',
+        }),
+      })
+    );
+    const invalid = await render(undefined, '..');
     userId = 'anotherBuyer';
-    const unowned = await render('manual');
-    for (const markup of [ambiguous, invalid, unowned]) {
+    const unowned = await render();
+    for (const markup of [ambiguous, legacyAmbiguous, invalid, unowned]) {
       assert.ok(!markup.includes(orderId));
       assert.ok(!markup.includes(messages.order.paymentPendingManual));
       assert.ok(markup.includes(`href="${cart}"`));
@@ -123,7 +145,7 @@ async function main() {
 
     userId = 'owner';
     paymentStatus = 'PAID';
-    await assert.rejects(render('manual'), error => error === redirectTo);
+    await assert.rejects(render(), error => error === redirectTo);
     assert.equal(redirected, receipt);
     // A later confirmation outranks an old failure link.
     redirected = undefined;
@@ -136,12 +158,12 @@ async function main() {
     // Staff never confirm a payment made through an online gateway.
     gateway = 'ZARINPAL';
     redirected = undefined;
-    await assert.rejects(render('manual'), error => error === redirectTo);
+    await assert.rejects(render(), error => error === redirectTo);
     assert.equal(redirected, receipt);
     gateway = 'OFFLINE';
     orderStatus = 'CANCELED';
     redirected = undefined;
-    await assert.rejects(render('manual'), error => error === redirectTo);
+    await assert.rejects(render(), error => error === redirectTo);
     assert.equal(redirected, receipt);
   }
 

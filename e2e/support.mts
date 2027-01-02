@@ -60,6 +60,7 @@ type Scenario = {
   addPurchase: (products?: 1 | 2) => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
+  addNewerSoldOutBowls: () => Promise<void>;
   addShop: (populated: boolean) => Promise<{
     handle: string;
     name: string;
@@ -272,6 +273,18 @@ export const test = base.extend<{ scenario: Scenario }>({
                   )
                 : [],
             };
+          },
+          addNewerSoldOutBowls: async () => {
+            // Enough newer listings to fill the entire selection before sorting.
+            const inserted = await db.query(
+              `INSERT INTO "Product" (id,"sellerId","categoryId",title,slug,description,"priceToman",stock,"eligibilityStatus","createdAt","updatedAt")
+               SELECT p.id||'-out-'||n, p."sellerId",p."categoryId",p.title,p.slug||'-out-'||n,'Sold out',100000,0,'APPROVED',
+                      p."createdAt" + n * interval '1 minute',now()
+               FROM "Product" p CROSS JOIN generate_series(1,4) AS n
+               WHERE p.id=$1 AND p."sellerId"=$2 AND p.title=$3`,
+              [search, seller, title]
+            );
+            assert.equal(inserted.rowCount, 4);
           },
           addBowlListing: async stock => {
             const inserted = await db.query(
@@ -614,12 +627,16 @@ export const test = base.extend<{ scenario: Scenario }>({
             )
           ).rows.map(row => row.id);
           await db.query(
-            `DELETE FROM "Job" WHERE payload->>'productId'=ANY($1::text[]) OR payload->>'orderId'=ANY($2::text[])`,
-            [products, orders]
+            `DELETE FROM "Job" WHERE payload->>'productId'=ANY($1::text[]) OR payload->>'orderId'=ANY($2::text[]) OR payload->>'reviewId'=$3`,
+            [products, orders, search + '-pending']
           );
           await db.query(
             'DELETE FROM "NotificationLog" WHERE "userId"=$1 AND data->>\'orderId\'=ANY($2::text[])',
             [buyer, orders]
+          );
+          await db.query(
+            `DELETE FROM "NotificationLog" WHERE "userId"='kk_local_admin' AND type='review_approved' AND data->>'productTitle'=$1`,
+            [title]
           );
           for (const table of [
             'ReturnRequest',
@@ -933,9 +950,23 @@ export async function onboardSeller(
   await expect(
     page.getByRole('heading', { name: t.seller.dashboard, exact: true })
   ).toBeVisible();
-  await openPage(page, locale, '/seller/onboarding');
+  const main = page.getByRole('main');
   await expect(
-    page.getByRole('heading', { name: t.seller.sellerOnboarding })
+    main.getByText(t.seller.manualVerificationDescription)
+  ).toBeVisible();
+  await expect(main.locator('a[href$="/onboarding"]')).toHaveCount(0);
+  await openPage(page, locale, '/seller/products');
+  await expect(main.getByRole('search')).toHaveCount(0);
+  const empty = main
+    .getByRole('heading', { name: t.seller.noProductsYet })
+    .locator('..');
+  await expect(
+    empty.getByRole('link', { name: t.seller.addProduct })
+  ).toHaveAttribute('href', `/${locale}/seller/products/new`);
+  await openPage(page, locale, '/seller/onboarding');
+  await expect(page).toHaveURL(`/${locale}/seller`);
+  await expect(
+    main.getByText(t.seller.manualVerificationDescription)
   ).toBeVisible();
   await page
     .getByRole('link', { name: t.seller.updateProfile, exact: true })

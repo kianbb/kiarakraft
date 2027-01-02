@@ -62,8 +62,14 @@ function orderTimeline(order: Awaited<ReturnType<typeof buyerOrder>>['order']) {
     });
     for (const { status, label, icon } of shippingEvents) {
       const event = events.find(entry => entry.status === status);
-      if (event)
-        timeline.push({ date: new Date(event.timestamp), label, icon });
+      if (!event) continue;
+      let date = new Date(event.timestamp);
+      // The shipment record is created at checkout, before preparation starts.
+      if (status === 'PROCESSING') {
+        if (order.payment?.status !== 'PAID') continue;
+        if (date < order.payment.updatedAt) date = order.payment.updatedAt;
+      }
+      timeline.push({ date, label, icon });
     }
   }
 

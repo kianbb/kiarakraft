@@ -84,8 +84,39 @@ for (const locale of locales) {
     await expect(page).toHaveURL(`/${locale}${path}`);
     await page.unroute('**/api/auth/session');
     await save.click();
+    await expect(page).toHaveURL(
+      url => url.pathname === `/${locale}/auth/login`
+    );
+    await expect(page.getByText(messages[locale].auth.cartLogin)).toHaveCount(
+      0
+    );
     await completeSignIn(page, locale, `/${locale}${path}`);
     await expect(save).toBeEnabled();
+  });
+
+  test(`${locale} adding to the cart explains sign-in and preserves the product through registration`, async ({
+    page,
+  }) => {
+    const auth = messages[locale].auth;
+    await openPage(page, locale, `/product/${seededBowl}`);
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: t.addToCart, exact: true }).click();
+    await expect(main.getByText(auth.cartLogin)).toBeVisible();
+    const callback =
+      '?callbackUrl=' + encodeURIComponent(`/${locale}/product/${seededBowl}`);
+    const register = main.getByRole('link', {
+      name: auth.register,
+      exact: true,
+    });
+    await expect(register).toHaveAttribute(
+      'href',
+      `/${locale}/auth/register` + callback
+    );
+    await register.click();
+    await expect(page).toHaveURL(`/${locale}/auth/register` + callback);
+    await expect(
+      main.getByRole('link', { name: auth.login, exact: true })
+    ).toHaveAttribute('href', `/${locale}/auth/login` + callback);
   });
 
   test(`${locale} a late wishlist session response cannot redirect the next page`, async ({
@@ -250,7 +281,24 @@ for (const locale of locales) {
 
     await addToCart(page, locale);
     const toast = page.locator('[data-sonner-toast]');
-    await expect(toast.filter({ hasText: t.addedToCart })).toBeVisible();
+    const added = toast.filter({ hasText: t.addedToCart });
+    await expect(added).toBeVisible();
+    await expect(added.getByRole('link', { name: t.viewCart })).toHaveAttribute(
+      'href',
+      `/${locale}/cart`
+    );
+    const body = await page
+      .locator('body')
+      .evaluate(el => [
+        getComputedStyle(el).fontFamily,
+        getComputedStyle(el).fontSize,
+      ]);
+    await expect(added).toHaveCSS('font-family', body[0]);
+    await expect(added).toHaveCSS('font-size', body[1]);
+    const header = await page.locator('[data-site-navbar]').boundingBox();
+    expect((await added.boundingBox())!.y).toBeGreaterThan(
+      header!.y + header!.height
+    );
 
     const rawError = 'Raw API cart error';
     await page.route('**/api/cart', route =>

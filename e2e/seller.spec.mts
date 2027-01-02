@@ -241,10 +241,13 @@ for (const locale of locales) {
   }) => {
     const page = await scenario.newPage();
     const main = page.getByRole('main');
-    await signIn(page, locale, 'seller', `/${locale}/seller/onboarding`);
+    await signIn(page, locale, 'seller', `/${locale}/seller`);
+    await openPage(page, locale, '/seller/onboarding');
+    await expect(page).toHaveURL(`/${locale}/seller`);
     await expect(
-      main.getByRole('link', { name: t.updateProfile })
-    ).toBeVisible();
+      main.getByRole('link', { name: t.shopDetails })
+    ).toHaveAttribute('href', `/${locale}/seller/profile`);
+    await expect(main.locator('a[href$="/onboarding"]')).toHaveCount(0);
     await checkLayout(page, isMobile);
     await openPage(page, locale, '/seller/settings');
     await expect(page).toHaveURL(`/${locale}/seller/profile`);

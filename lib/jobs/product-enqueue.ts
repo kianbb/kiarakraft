@@ -139,14 +139,7 @@ export async function finishImageRevision({
   unpublished,
 }: Awaited<ReturnType<typeof reviseProductImages>>) {
   if (queued) scheduleJobs();
-  if (unpublished) {
-    try {
-      await revalidateProductPublication(unpublished);
-    } catch (error) {
-      // A cache failure must never trigger cleanup of a committed image upload.
-      console.warn('Gallery publication cache revalidation failed:', error);
-    }
-  }
+  if (unpublished) await revalidateProductPublication(unpublished);
 }
 
 export async function withImageRevision<T>(

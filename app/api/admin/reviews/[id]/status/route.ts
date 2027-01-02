@@ -7,7 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
 import { enqueueNotification } from '@/lib/jobs/notification-enqueue';
-import { revalidateProduct, revalidateReviews } from '@/lib/cache';
+import { revalidateProductPublication } from '@/lib/cache';
 
 export const PATCH = withRateLimit(
   adminRateLimit,
@@ -40,8 +40,8 @@ export const PATCH = withRateLimit(
       const result = await prisma.$transaction(async tx => {
         // Lock only the parent first, matching seller deletion. The review
         // can disappear while that lock is pending, so read it again below.
-        const [product] = await tx.$queryRaw<{ id: string }[]>`
-          SELECT p."id" FROM "Product" p JOIN "Review" r ON r."productId" = p."id"
+        const [product] = await tx.$queryRaw<{ id: string; slug: string }[]>`
+          SELECT p."id", p."slug" FROM "Product" p JOIN "Review" r ON r."productId" = p."id"
           WHERE r."id" = ${id} FOR UPDATE OF p
         `;
         if (!product) return { kind: 'missing' as const };
@@ -66,7 +66,7 @@ export const PATCH = withRateLimit(
               Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1)
             ),
           },
-          select: { id: true, status: true, productId: true },
+          select: { id: true, status: true },
         });
 
         const aggregate = await tx.review.aggregate({
@@ -88,7 +88,7 @@ export const PATCH = withRateLimit(
           });
         }
 
-        return { kind: 'updated' as const, updated };
+        return { kind: 'updated' as const, updated, product };
       });
 
       if (result.kind === 'missing') {
@@ -100,8 +100,7 @@ export const PATCH = withRateLimit(
       if (result.kind === 'changed')
         return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
       if (status === 'APPROVED') scheduleJobs();
-      await revalidateProduct(result.updated.productId);
-      await revalidateReviews(result.updated.productId);
+      await revalidateProductPublication(result.product);
       return NextResponse.json({
         id: result.updated.id,
         status: result.updated.status,

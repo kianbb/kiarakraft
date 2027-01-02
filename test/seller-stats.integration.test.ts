@@ -51,7 +51,11 @@ async function checkStats(tx: Prisma.TransactionClient) {
         priceToman: 9999,
       },
     });
+  const miss = () =>
+    readProducts(tx, seller.id, { q: 'unmatched', status: '', page: 1 });
+  assert.equal((await miss()).emptyShop, true);
   const first = await makeProduct(seller.id);
+  assert.equal((await miss()).emptyShop, false);
   const second = await makeProduct(seller.id);
   const foreign = await makeProduct(other.id);
   const makeBuyer = () =>

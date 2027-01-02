@@ -319,10 +319,9 @@ function entryPoints(
       '@/lib/deployment-policy': policy,
       '@/lib/cache': loadRoute('lib/cache.ts', {
         'next/cache': {
-          revalidateTag(tag: string) {
-            calls.revalidated.push(tag);
+          revalidatePath(path: string) {
+            calls.revalidated.push(path);
           },
-          revalidatePath() {},
         },
       }),
       '@/lib/events': { recordEvent() {} },
@@ -556,10 +555,18 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   assert.ok((await edited.json()).success);
   assert.equal(entry.calls.persist, 3);
   assert.deepEqual(entry.calls.revalidated, [
-    'products',
-    'product:product-test',
-    'products',
-    'product:product-test',
+    '/fa',
+    '/fa/product/bowl',
+    '/fa/admin/moderation',
+    '/en',
+    '/en/product/bowl',
+    '/en/admin/moderation',
+    '/fa',
+    '/fa/product/bowl',
+    '/fa/admin/moderation',
+    '/en',
+    '/en/product/bowl',
+    '/en/admin/moderation',
   ]);
   assert.equal(entry.calls.sent.length, 8);
   const sellerOwner = createHash('sha256')

@@ -57,6 +57,7 @@ async function checkGallerySettlement(
     '@/lib/csrf': { withCSRF: (fn: unknown) => fn },
     '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
     '@/lib/jobs/notification-enqueue': { enqueueNotification: async () => {} },
+    '@/lib/cache': { revalidateProductPublication() {} },
     '@/lib/orderStock': orderStock,
     '@/lib/offline-payment-order': orderClaim,
     '@/lib/digits': digits,

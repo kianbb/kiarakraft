@@ -298,6 +298,20 @@ async function main() {
     });
     const body = await create('body', { description: key, createdAt: date(8) });
     await create(key, { sellerId: await makeSeller('Waiting', false) });
+    const featured = {
+      query: '',
+      sellerId,
+      sortBy: 'newest',
+      limit: 4,
+    } as const;
+    const soldOut = await create('newest sold out', {
+      stock: 0,
+      createdAt: new Date('2099-01-01'),
+    });
+    assert.equal((await searchProducts(featured)).products[0].id, soldOut.id);
+    const available = await searchProducts({ ...featured, inStockFirst: true });
+    assert.equal(available.products.length, 4);
+    assert.ok(available.products.every(item => item.stock > 0));
     const ranked = [
       ...[b.id, c.id].sort(),
       a.id,
