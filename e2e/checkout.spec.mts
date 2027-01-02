@@ -1,6 +1,8 @@
+import type { Page } from '@playwright/test';
 import { checkLayout, checkWidths } from './layout.mjs';
 import {
   addToCart,
+  completeSignIn,
   expect,
   fillSeededCart,
   locales,
@@ -39,6 +41,152 @@ for (const locale of locales) {
     orders: orderText,
   } = messages[locale];
   const number = new Intl.NumberFormat(locale);
+
+  const session = '**/api/auth/session';
+  const recheck = (page: Page) =>
+    page.evaluate(() => {
+      const channel = new BroadcastChannel('next-auth');
+      channel.postMessage({ event: 'session', data: { trigger: 'signout' } });
+      channel.close();
+    });
+  const notice = (page: Page) =>
+    page
+      .getByRole('alert')
+      .filter({ hasText: messages[locale].auth.connectionFailed });
+  async function loseSession(page: Page) {
+    await page.route(session, request => request.abort('failed'));
+    await recheck(page);
+    await expect(notice(page)).toBeVisible();
+    await page.unroute(session);
+  }
+  async function retrySession(page: Page) {
+    await notice(page).getByRole('button', { name: cart.retry }).click();
+  }
+
+  test(`${locale} cart refreshes a changed quantity after session recovery`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    const url = `**/api/cart?locale=${locale}`;
+    const [original] = await Promise.all([
+      page.waitForResponse(url),
+      openPage(page, locale, '/cart'),
+    ]);
+    const [line] = await original.json();
+    const quantity = page.getByRole('spinbutton', { name: product.quantity });
+    await expect(quantity).toHaveValue(number.format(1));
+    await loseSession(page);
+    const release = Promise.withResolvers<void>();
+    await page.route(url, async route => {
+      await release.promise;
+      await route.fulfill({ json: [{ ...line, quantity: 2 }] });
+    });
+    try {
+      await retrySession(page);
+      await expect(quantity).toHaveValue(number.format(1));
+    } finally {
+      release.resolve();
+    }
+    await expect(quantity).toHaveValue(number.format(2));
+  });
+
+  test(`${locale} reconnect preserves a saved address choice and a new draft through a failed address read`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    let reads = 0;
+    let fail = false;
+    await page.route('**/api/addresses', route => {
+      reads++;
+      return fail
+        ? route.abort('failed')
+        : route.fulfill({ json: [home, office] });
+    });
+    await openPage(page, locale, '/checkout');
+    const selected = page.getByRole('radio', { name: /Synthetic office/ });
+    await selected.check();
+    await loseSession(page);
+    await retrySession(page);
+    await expect(selected).toBeVisible();
+    await expect(selected).toBeChecked();
+    await page.getByRole('button', { name: t.addAddress, exact: true }).click();
+    const field = page.getByLabel(t.addressLine1, { exact: true });
+    await field.fill('Draft house');
+    expect(reads).toBe(1);
+    fail = true;
+    await loseSession(page);
+    await retrySession(page);
+    await expect(field).toBeVisible();
+    await expect(field).toBeEditable();
+    await expect(field).toHaveValue('Draft house');
+    expect(reads).toBe(1);
+  });
+
+  test(`${locale} checkout detects silent sign-out on focus after session recovery`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    await openPage(page, locale, '/checkout');
+    const field = page.getByRole('radio').first();
+    await expect(field).toBeChecked();
+    await loseSession(page);
+    await retrySession(page);
+    await expect(field).toBeVisible();
+    const menu = page.locator('#site-user-menu');
+    await expect(menu).toBeAttached();
+    // No sign-out broadcast. The provider alone skips this revisit.
+    await page.context().clearCookies();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page).toHaveURL(
+      url => url.pathname === `/${locale}/auth/login`
+    );
+    await expect(field).toHaveCount(0);
+    await expect(menu).toHaveCount(0);
+  });
+
+  for (const route of ['cart', 'checkout']) {
+    test(`${locale} ${route} keeps the draft offline and returns after confirmed sign-out`, async ({
+      scenario,
+    }) => {
+      const page = await scenario.newPage();
+      await fillSeededCart(page, scenario, locale);
+      await page.route('**/api/addresses', request =>
+        request.fulfill({ json: [] })
+      );
+      await openPage(page, locale, '/' + route);
+      const field =
+        route === 'checkout'
+          ? page.getByLabel(t.addressLine1, { exact: true })
+          : page.getByRole('spinbutton', { name: product.quantity });
+      if (route === 'checkout') await field.fill(home.line1);
+      const value = route === 'checkout' ? home.line1 : number.format(1);
+      await expect(field).toHaveValue(value);
+
+      await loseSession(page);
+      await expect(page).toHaveURL(`/${locale}/${route}`);
+      await expect(field).toBeHidden();
+      await retrySession(page);
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue(value);
+
+      if (route === 'checkout') {
+        // A new session must never inherit the previous buyer's draft.
+        await page.route(session, request =>
+          request.fulfill({ json: { user: { id: 'second-buyer' } } })
+        );
+        await recheck(page);
+        await expect(field).toHaveValue('');
+        await page.unroute(session);
+      }
+      await page.context().clearCookies();
+      await recheck(page);
+      await completeSignIn(page, locale, `/${locale}/${route}`);
+      await expect(field).toHaveValue(route === 'checkout' ? '' : value);
+    });
+  }
 
   test(`${locale} failed cart edits roll back to the last confirmed quantity`, async ({
     scenario,
@@ -629,10 +777,22 @@ for (const locale of locales) {
     const { id } = await created.json();
     expect(typeof id).toBe('string');
     await expect.poll(() => payments).toEqual([{ orderId: id }]);
-    await expect(
-      page.getByRole('button', { name: t.placing, exact: true })
-    ).toBeDisabled();
-    release.resolve();
+    // The committed order emptied the cart. Recovery must retain the lock
+    // while the payment response is outstanding.
+    try {
+      await loseSession(page);
+      const [refreshed] = await Promise.all([
+        page.waitForResponse(`**/api/cart?locale=${locale}`),
+        retrySession(page),
+      ]);
+      expect(await refreshed.json()).toEqual([]);
+      await expect(page.getByText(t.cartUpdatedElsewhere)).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: t.placing, exact: true })
+      ).toBeDisabled();
+    } finally {
+      release.resolve();
+    }
     await expect(page).toHaveURL(`/${locale}/account/orders/${id}`);
     await expect(page.getByText(id, { exact: true })).toBeVisible();
     await expect(

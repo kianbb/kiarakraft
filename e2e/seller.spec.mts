@@ -13,6 +13,222 @@ import {
 for (const locale of locales) {
   const { seller: t, orders } = messages[locale];
 
+  for (const product of [true, false]) {
+    const path = `/${locale}/seller/${product ? 'products/new' : 'profile'}`;
+    test(`${locale} leaving the ${product ? 'product' : 'shop'} form preserves edits until confirmed`, async ({
+      scenario,
+      isMobile,
+    }) => {
+      const page = await scenario.newPage();
+      const main = page.getByRole('main');
+      const nav = page.locator('[data-site-navbar]');
+      const logo = nav.getByRole('link', {
+        name: messages[locale].navigation.brand,
+        exact: true,
+      });
+      const back = main.getByRole('link', {
+        name: product ? t.backToProducts : t.backToDashboard,
+      });
+      const field = main.getByLabel(product ? t.productTitle : t.bio, {
+        exact: true,
+      });
+      const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+      const stay = dialog.getByRole('button', { name: t.stay, exact: true });
+      const leave = dialog.getByRole('button', { name: t.leave, exact: true });
+      const prompts: string[] = [];
+      page.on('dialog', async native => {
+        prompts.push(native.type());
+        await native.dismiss();
+      });
+      await signIn(page, locale, 'seller', path);
+      await expect(field).toBeEnabled();
+      await logo.click();
+      await expect(page).toHaveURL('/' + locale);
+      await page.goto(path);
+      if (product)
+        await expect(
+          main.getByRole('button', { name: t.createProduct, exact: true })
+        ).toBeEnabled();
+      else
+        await expect(
+          main.getByRole('button', { name: t.changeHandle })
+        ).toBeEnabled();
+      await field.fill(scenario.title);
+      // Stop each exempt click at the target, after the document guard.
+      const passed = await back.evaluate(link => {
+        const probe = document.createElement('a');
+        probe.href = (link as HTMLAnchorElement).href;
+        document.body.append(probe);
+        let received = 0;
+        probe.onclick = event => {
+          event.preventDefault();
+          received++;
+        };
+        const click = (options: MouseEventInit = {}) =>
+          probe.dispatchEvent(
+            new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              ...options,
+            })
+          );
+        for (const options of [
+          { ctrlKey: true },
+          { metaKey: true },
+          { shiftKey: true },
+          { button: 1 },
+        ])
+          click(options);
+        probe.target = '_blank';
+        click();
+        probe.target = '_self';
+        probe.download = 'file';
+        click();
+        probe.removeAttribute('download');
+        probe.href = '#main-content';
+        click();
+        probe.remove();
+        return received;
+      });
+      expect(passed).toBe(7);
+      await back.press('Enter');
+      await expect(stay).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(leave).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(stay).toBeFocused();
+      await checkLayout(page, isMobile, '[role="dialog"]');
+      await page.keyboard.press('Escape');
+      await expect(back).toBeFocused();
+      await expect(field).toHaveValue(scenario.title);
+
+      const search = nav.getByRole('searchbox');
+      await search.fill('clay bowl');
+      await search.press('Enter');
+      await stay.click();
+      await expect(search).toBeFocused();
+      await expect(search).toHaveValue('clay bowl');
+
+      const menu = nav.locator('button[aria-controls="site-mobile-menu"]');
+      if (isMobile) await menu.click();
+      const language = nav.getByRole('combobox');
+      await language.focus();
+      await language.selectOption(locale === 'fa' ? 'en' : 'fa');
+      await stay.click();
+      await expect(language).toBeFocused();
+      await expect(language).toHaveValue(locale);
+      if (isMobile) await menu.click();
+
+      await logo.click();
+      await stay.click();
+      await expect(logo).toBeFocused();
+      await expect(field).toHaveValue(scenario.title);
+      await expect(page).toHaveURL(path);
+      const link = product ? logo : back;
+      await link.click();
+      await leave.click();
+      await expect(page).toHaveURL('/' + locale + (product ? '' : '/seller'));
+      expect(prompts).toEqual([]);
+    });
+  }
+
+  test(`${locale} a cancelled navigation does not disable later warnings`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await signIn(page, locale, 'seller', `/${locale}/seller/products/new`);
+    const title = page.getByLabel(t.productTitle, { exact: true });
+    await title.fill(scenario.title);
+    const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+    // A navigation request that leaves the form mounted.
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent('site:before-navigation', {
+          cancelable: true,
+          detail: () => {},
+        })
+      )
+    );
+    await dialog.getByRole('button', { name: t.leave, exact: true }).click();
+    await title.fill(scenario.title + ' edited');
+    expect(
+      await page.evaluate(
+        () =>
+          !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+      )
+    ).toBe(true);
+    await page.getByRole('link', { name: t.backToProducts }).click();
+    await expect(dialog).toBeVisible();
+  });
+
+  test(`${locale} leave uses the original seller destination after a header session failure`, async ({
+    scenario,
+    isMobile,
+  }) => {
+    const page = await scenario.newPage();
+    await signIn(page, locale, 'seller', `/${locale}/seller/profile`);
+    await page.getByLabel(t.bio, { exact: true }).fill(scenario.title);
+    const nav = page.locator('[data-site-navbar]');
+    if (isMobile)
+      await nav.locator('button[aria-controls="site-mobile-menu"]').click();
+    const destination = `/${locale}/seller`;
+    await nav
+      .getByRole('link', {
+        name: messages[locale].navigation.dashboard,
+        exact: true,
+      })
+      .click();
+    const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+    await expect(dialog).toBeVisible();
+    await page.route('**/api/auth/session', route => route.abort('failed'));
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange'))
+    );
+    await expect(
+      nav.locator(`a[href="/${locale}/sell"]`).first()
+    ).toBeAttached();
+    await dialog.getByRole('button', { name: t.leave, exact: true }).click();
+    await expect(page).toHaveURL(destination);
+    if (isMobile) await expect(nav.locator('#site-mobile-menu')).toBeHidden();
+  });
+
+  test(`${locale} a successful shop save closes an outstanding leave question`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await signIn(page, locale, 'seller', `/${locale}/seller/profile`);
+    const main = page.getByRole('main');
+    const profile = await (
+      await page.request.get('/api/seller/profile')
+    ).json();
+    const release = Promise.withResolvers<void>();
+    await page.route('**/api/seller/profile', async route => {
+      await release.promise;
+      await route.fulfill({
+        json: {
+          ...profile,
+          sellerProfile: { ...profile.sellerProfile, bio: scenario.title },
+        },
+      });
+    });
+    await main.getByLabel(t.bio, { exact: true }).fill(scenario.title);
+    const back = main.getByRole('link', { name: t.backToDashboard });
+    const dialog = page.getByRole('dialog', { name: t.leaveQuestion });
+    try {
+      await main.getByRole('button', { name: t.updateProfile }).click();
+      await expect(main.getByRole('button', { name: t.saving })).toBeDisabled();
+      await back.click();
+      await expect(dialog).toBeVisible();
+    } finally {
+      release.resolve();
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(back).toBeFocused();
+    await expect(main.getByText(t.profileUpdated)).toBeVisible();
+    await main.getByLabel(t.bio, { exact: true }).fill('Another change');
+    await expect(dialog).toHaveCount(0);
+  });
+
   test(`${locale} shop details, address conflict and photo retry`, async ({
     scenario,
     isMobile,
@@ -196,6 +412,8 @@ for (const locale of locales) {
         displayName: original.displayName,
       });
     }
+    await main.getByRole('link', { name: t.backToDashboard }).click();
+    await expect(page).toHaveURL(`/${locale}/seller`);
   });
 
   test(`${locale} seller reviews own items and confirms each change once`, async ({

@@ -327,6 +327,8 @@ async function checkSellerForms() {
     'react/jsx-runtime': await import('react/jsx-runtime'),
     'next/navigation': { useRouter: () => ({}) },
     'next-intl': intl,
+    '@/components/useUnsavedChanges':
+      await import('../components/useUnsavedChanges'),
     '@/components/checkout/PurchasePage':
       await import('../components/checkout/PurchasePage'),
     '@/components/ui/button': await import('../components/ui/button'),

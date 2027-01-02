@@ -64,30 +64,19 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Reuse one verified session for rate limiting and authorization so the two checks cannot disagree.
 - A blocked request can be told to wait for the next window if another request renews the counter at that moment. Return the deadline from the same statement.
 
-## Forms (from the seller pages walk-through)
+## Dialogs
 
-- The arrow in every native dropdown touches the edge of the field. Style all of them together (language, sort, status, registration).
-
-## Not-found pages
-
-- The product not-found page is old: hidden test markers, plain look, and the locale is read from a header. Rebuild it like the shop one.
-
-## Product form
-
-- `lib/actions/upload.ts` is no longer used by any page. Remove it together with the test that loads it.
-- Checkout and cart send a signed-in buyer to the login page when the session check fails because the connection dropped. Confirm first, as `SameUser` does.
+- On phones the shared dialog runs edge to edge with square corners. The photo editor has a margin and rounded corners. Change the shared style once. Source: walk-through of the small-faults batch.
 
 ## Seller forms
 
-- The product and shop forms warn about unsaved changes when the page is closed or reloaded, but not when a link inside the site is followed. Solve it once for both.
+- The browser Back button can discard unsaved seller form changes. The App Router has no safe way to block it. Source: Phase 3 finish brief.
 - Before launch: check the hosted data for seller accounts without a shop. Registration no longer creates them, and the seller pages cannot load for them.
 - Changing a shop's address breaks links that were shared before. Consider keeping old addresses as redirects.
 - A verified shop can change its name, text and pictures without a review. Show recent changes in the operator pages.
 
 ## Accounts
 
-- Before launch: the forgotten-password answer waits for the email to be sent, so it is slower when an account exists. Send the email from the job queue and answer at once.
 - Before launch: check the hosted data for accounts whose addresses differ only in letter case. They share one sign-in limit, and a successful sign-in to one clears the count of the other.
 - After a lost answer, a reload or language change forgets that a password reset or a registration may have worked, and shows the ordinary message.
 - A buyer cannot turn their account into a shop; they need a second account with another email. Owner to decide whether that should change.
-- The email templates spell the brand کیارا کرافت; the site spells it کیارا کرفت.

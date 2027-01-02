@@ -180,7 +180,11 @@ async function main() {
         );
       }
       try {
-        await nodeTool('@playwright/test/cli.js', ['test'], browserEnv);
+        await nodeTool(
+          '@playwright/test/cli.js',
+          ['test', ...process.argv.slice(3)],
+          browserEnv
+        );
       } finally {
         if (browserEnv.KK_E2E_SCREENS) {
           console.log(`Audit screenshots: ${browserEnv.KK_E2E_SCREENS}`);

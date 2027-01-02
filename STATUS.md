@@ -33,7 +33,8 @@ Updated 2 January 2027 by Claude Code. Target: a presentable product with the ma
 - Operator orders: one list and one page for payment and delivery, one way to confirm a transfer, and stock returned when a paid order is cancelled (#389).
 - Operator work: a start page that lists what is waiting, and pages for makers, products, reviews and returns. Refused makers leave the waiting list until they change something (#390).
 - Persian search: every word counts in any order and spelling, in both languages, with similar results for one wrong letter. No AI, no cost per search (#391).
-- Photo adjustments: makers can turn, crop and brighten a photo before it is uploaded, with remarks for small and dark photos. The original is kept; no AI.
+- Photo adjustments: makers can turn, crop and brighten a photo before it is uploaded, with remarks for small and dark photos. The original is kept; no AI (#392).
+- Small faults: one look for missing products and shops, dropdown arrows with space, a question before leaving a form with unsaved changes, no login page after a dropped connection, and a forgotten-password answer that takes equally long for every address.
 
 ## Next
 

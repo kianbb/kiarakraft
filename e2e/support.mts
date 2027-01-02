@@ -769,12 +769,27 @@ export async function signIn(
   role: Role | { email: string; password: string },
   destination: string
 ) {
-  const credentials = typeof role === 'string' ? seededCredentials(role) : role;
   await openPage(
     page,
     locale,
     `/auth/login?callbackUrl=${encodeURIComponent(destination)}`
   );
+  await completeSignIn(page, locale, destination, role);
+}
+
+// Exercise the actual login link and its callback without rewriting the URL.
+export async function completeSignIn(
+  page: Page,
+  locale: Locale,
+  destination: string,
+  role: Role | { email: string; password: string } = 'buyer'
+) {
+  await expect(page).toHaveURL(
+    url =>
+      url.pathname === `/${locale}/auth/login` &&
+      url.searchParams.get('callbackUrl') === destination
+  );
+  const credentials = typeof role === 'string' ? seededCredentials(role) : role;
   await page
     .getByLabel(messages[locale].auth.email, { exact: true })
     .fill(credentials.email);

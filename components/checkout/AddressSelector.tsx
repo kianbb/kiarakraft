@@ -74,6 +74,9 @@ export function AddressSelector({
   const moveFocus = useRef(false);
 
   useEffect(() => {
+    // Activity reconnects effects when the buyer returns. Only an explicit
+    // reload (after a mutation) should replace an existing draft or choice.
+    if (addresses) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
@@ -99,7 +102,7 @@ export function AddressSelector({
     }
     void load();
     return () => controller.abort();
-  }, [attempt, onSelect]);
+  }, [addresses, attempt, onSelect]);
 
   // Both mutations can change defaults, and other tabs can edit the list.
   // Keep Next unavailable until the server confirms the remaining choices.

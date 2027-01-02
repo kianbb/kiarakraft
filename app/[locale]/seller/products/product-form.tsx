@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useUnsavedChanges } from '@/components/useUnsavedChanges';
+import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Notice } from '@/components/checkout/PurchasePage';
@@ -73,7 +74,7 @@ export function ProductForm({
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
-  const saved = useRef(false);
+  const [saved, setSaved] = useState(false);
   const photos = usePhotos(images);
   const price = parseProductNumber(values.price);
   const stock = parseProductNumber(values.stock);
@@ -84,17 +85,7 @@ export function ProductForm({
   const dirty =
     fieldsChanged || (!id && photos.items.length > 0) || photos.pending;
 
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent) {
-      if (!saved.current) {
-        event.preventDefault();
-        event.returnValue = true;
-      }
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const leaveDialog = useUnsavedChanges(dirty && !saved, router.push);
 
   const shortFactError = t('factError', { max: limits.fact });
   const invalid = {
@@ -178,6 +169,7 @@ export function ProductForm({
         next[field] = t('plainText');
     if (showErrors(next)) return;
 
+    let committed = false;
     writing.current = true;
     setSaving(true);
     const body = id
@@ -250,14 +242,15 @@ export function ProductForm({
       }
       const result = await response.json();
       if (!result.id || (id && result.id !== id)) throw new Error();
-      saved.current = true;
+      committed = true;
+      setSaved(true);
       router.push('/' + locale + '/seller/products');
       router.refresh();
     } catch {
       // The answer was lost, so a new product may already exist.
       setMessage(t(id ? 'productSaveFailed' : 'productMaybeCreated'));
     } finally {
-      if (!saved.current) {
+      if (!committed) {
         writing.current = false;
         setSaving(false);
       }
@@ -436,6 +429,7 @@ export function ProductForm({
           {t(saving ? 'saving' : id ? 'updateProduct' : 'createProduct')}
         </Button>
       </div>
+      {leaveDialog}
     </form>
   );
 }

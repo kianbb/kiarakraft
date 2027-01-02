@@ -137,6 +137,7 @@ export const ProductCard = React.memo(function ProductCard({
           <div className="absolute end-2 top-2 z-10 rounded-control bg-background focus-within:opacity-100 group-hover:opacity-100 motion-safe:transition-opacity [@media(hover:hover)]:opacity-0">
             <WishlistButton
               productId={product.id}
+              productSlug={product.slug}
               initialIsInWishlist={saved}
               variant="minimal"
               className="size-control bg-transparent text-muted-foreground hover:bg-muted"

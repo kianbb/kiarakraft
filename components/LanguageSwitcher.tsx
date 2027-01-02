@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { requestNavigation } from '@/components/useUnsavedChanges';
 
 export default function LanguageSwitcher({
   onChange,
@@ -31,8 +32,10 @@ export default function LanguageSwitcher({
       pathSegments[0] === 'reset-password' ? '' : searchParams.toString();
     const fullPath = queryString ? `${newPath}?${queryString}` : newPath;
 
-    router.push(fullPath);
-    onChange?.();
+    requestNavigation(() => {
+      router.push(fullPath);
+      onChange?.();
+    });
   };
 
   return (

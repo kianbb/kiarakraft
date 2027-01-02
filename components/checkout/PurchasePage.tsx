@@ -1,15 +1,19 @@
 'use client';
 
 import {
+  Activity,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ComponentType,
   type ReactNode,
 } from 'react';
-import { useSession } from 'next-auth/react';
+import { useConfirmedUser } from '@/components/SameUser';
+import { loginHref } from '@/lib/cart-login';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -203,16 +207,28 @@ export async function readCart(
 function LoadCart({ page, content: Content }: PageProps) {
   const locale = useLocale();
   const t = useTranslations('cart');
-  const [lines, setLines] = useState<CartLine[] | null>(null);
+  const checkout = useTranslations('checkout');
+  const [cart, setCart] = useState<{ lines: CartLine[]; revision: number }>();
+  const [changed, setChanged] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Activity restarts this read on recovery. Cart owns a local working copy,
+  // but checkout must keep its reviewed items, address draft and order lock.
+  const receive = useEffectEvent((lines: CartLine[]) => {
+    setFailed(false);
+    if (cart && page === 'checkout') {
+      setChanged(JSON.stringify(cart.lines) !== JSON.stringify(lines));
+    } else {
+      setCart({ lines, revision: (cart?.revision ?? 0) + 1 });
+    }
+  });
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
       try {
         const data = await readCart(locale, signal);
-        if (!signal.aborted) setLines(data);
+        if (!signal.aborted) receive(data);
       } catch {
         if (!signal.aborted) setFailed(true);
       }
@@ -221,40 +237,70 @@ function LoadCart({ page, content: Content }: PageProps) {
     return () => controller.abort();
   }, [attempt, locale]);
 
-  if (failed)
-    return (
-      <Notice>
-        <p>{t('loadFailed')}</p>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setFailed(false);
-            setAttempt(attempt + 1);
-          }}
-        >
-          {t('retry')}
-        </Button>
-      </Notice>
-    );
-  return lines ? <Content initialLines={lines} /> : <Loading page={page} />;
+  return (
+    <>
+      {failed && (
+        <Notice>
+          <p>{t('loadFailed')}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setFailed(false);
+              setAttempt(attempt + 1);
+            }}
+          >
+            {t('retry')}
+          </Button>
+        </Notice>
+      )}
+      {changed && (
+        <p role="status" className="mb-4 text-warning">
+          {checkout('cartUpdatedElsewhere')}{' '}
+          <Link href={`/${locale}/cart`} className="underline">
+            {checkout('goToCart')}
+          </Link>
+        </p>
+      )}
+      {cart ? (
+        <Content key={cart.revision} initialLines={cart.lines} />
+      ) : (
+        !failed && <Loading page={page} />
+      )}
+    </>
+  );
 }
 
 export function PurchasePage({ page, content }: PageProps) {
-  const { data, status } = useSession();
-  const buyer = data?.user?.id;
+  const { current, changed, failed, retry } = useConfirmedUser();
+  const [buyer, setBuyer] = useState(current);
+  if (current && buyer !== current) setBuyer(current);
   const locale = useLocale();
   const router = useRouter();
   const t = useTranslations(page);
+  const auth = useTranslations('auth');
+  const cart = useTranslations('cart');
   useEffect(() => {
-    if (status !== 'loading' && !buyer) router.replace(`/${locale}/auth/login`);
-  }, [buyer, locale, router, status]);
+    if (changed) router.replace(loginHref(locale, `/${locale}/${page}`));
+  }, [changed, locale, page, router]);
   return (
     <div className={purchasePage}>
       <h1 className="mb-6 text-section font-extrabold lg:mb-8">{t('title')}</h1>
-      {buyer ? (
-        <LoadCart key={`${buyer}-${locale}`} page={page} content={content} />
+      {failed ? (
+        <Notice>
+          <p>{auth('connectionFailed')}</p>
+          <Button variant="outline" onClick={retry}>
+            {cart('retry')}
+          </Button>
+        </Notice>
       ) : (
-        <Loading page={page} />
+        !current && <Loading page={page} />
+      )}
+      {/* Pause effects and hide private fields while identity is uncertain.
+          A different buyer always gets a fresh cart and address form. */}
+      {buyer && !changed && (
+        <Activity mode={current ? 'visible' : 'hidden'}>
+          <LoadCart key={`${buyer}-${locale}`} page={page} content={content} />
+        </Activity>
       )}
     </div>
   );

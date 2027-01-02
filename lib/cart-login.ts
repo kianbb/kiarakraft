@@ -1,6 +1,10 @@
+export function loginHref(locale: string, callbackUrl: string) {
+  return `/${locale}/auth/login?${new URLSearchParams({ callbackUrl })}`;
+}
+
 export function cartLoginHref(locale: string, productSlug: string) {
-  const query = new URLSearchParams({
-    callbackUrl: `/${locale}/product/${encodeURIComponent(productSlug)}`,
-  });
-  return `/${locale}/auth/login?${query}`;
+  return loginHref(
+    locale,
+    `/${locale}/product/${encodeURIComponent(productSlug)}`
+  );
 }
