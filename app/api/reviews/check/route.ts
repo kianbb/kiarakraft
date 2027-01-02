@@ -6,14 +6,20 @@ export async function GET(request: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json(
+        { error: 'unauthorized', code: 'unauthorized' },
+        { status: 401 }
+      );
     }
 
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get('orderId');
 
     if (!orderId) {
-      return NextResponse.json({ error: 'Order ID required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'invalid', code: 'invalid' },
+        { status: 400 }
+      );
     }
 
     // Verify the user owns this order
@@ -22,7 +28,7 @@ export async function GET(request: NextRequest) {
         id: orderId,
         userId: session.user.id,
       },
-      include: {
+      select: {
         items: {
           select: { productId: true },
         },
@@ -30,7 +36,10 @@ export async function GET(request: NextRequest) {
     });
 
     if (!order) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      return NextResponse.json(
+        { error: 'not_found', code: 'not_found' },
+        { status: 404 }
+      );
     }
 
     // Get product IDs from the order
@@ -42,17 +51,26 @@ export async function GET(request: NextRequest) {
         userId: session.user.id,
         productId: { in: productIds },
       },
-      select: { productId: true, status: true },
+      select: {
+        productId: true,
+        status: true,
+        rating: true,
+        title: true,
+        body: true,
+      },
     });
 
-    return NextResponse.json({
-      reviewedProductIds: existingReviews.map(r => r.productId),
-      reviews: existingReviews,
-    });
+    return NextResponse.json(
+      {
+        reviewedProductIds: existingReviews.map(r => r.productId),
+        reviews: existingReviews,
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (error) {
     console.error('Error checking reviews:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'read_failed', code: 'read_failed' },
       { status: 500 }
     );
   }

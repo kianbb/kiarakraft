@@ -91,6 +91,7 @@ async function main() {
         'shop-website',
         'public-products',
         'product-ratings',
+        'wishlist',
         'product-image-order',
         'product-image-input',
         'seller.orders',

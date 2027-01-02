@@ -89,3 +89,30 @@ export function returnIneligibility(
     tehranCalendarDay(now) - tehranCalendarDay(deliveredAt);
   return daysSinceDelivery > RETURN_WINDOW_DAYS ? 'expired' : null;
 }
+
+// Use the same trusted transition as returns. For legacy orders without one,
+// preserve the old Math.floor(elapsedDays) > 90 cutoff based on updatedAt.
+export function reviewWindow(
+  order: {
+    status: string;
+    createdAt: Date;
+    updatedAt: Date;
+    shipping?: { history: Prisma.JsonValue } | null;
+  },
+  now = Date.now()
+) {
+  if (order.status !== 'DELIVERED') return { state: 'undelivered' } as const;
+  const deliveredAt = recordedDelivery(
+    order.shipping?.history,
+    order.createdAt,
+    now
+  );
+  const day = 86_400_000;
+  const end =
+    deliveredAt === null
+      ? order.updatedAt.getTime() + 91 * day
+      : deliveredAt + 90 * day;
+  return now >= end
+    ? ({ state: 'expired', end: new Date(end) } as const)
+    : ({ state: 'open' } as const);
+}

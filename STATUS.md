@@ -28,12 +28,13 @@ Updated 2 January 2027 by Claude Code. Target: a presentable product with the ma
 - Selling, sign-up, sign-in and password recovery: every shop gets its own address, and a new account and its shop are created together (#384).
 - One shop details page for makers, replacing the separate profile and settings pages (#385).
 - Product facts: makers can state material, technique, place, size and care; they are reviewed before buyers see them (#386).
-- AI drafts: a maker can ask for suggested Persian text and use it field by field. Off until the owner sets a spending limit.
+- AI drafts: a maker can ask for suggested Persian text and use it field by field. Off until the owner sets a spending limit (#387).
+- After the purchase: returns, reviews and saved items in the finished look, with text stored exactly as the buyer wrote it (#388).
+- Operator orders: one list and one page for payment and delivery, one way to confirm a transfer, and stock returned when a paid order is cancelled.
 
 ## Next
 
-1. Buyer return, review and saved-items pages.
-2. Operator pages in the new look.
+1. The remaining operator pages in the new look: start page, makers, products, reviews and returns.
 
 **Waiting on the owner:** whether sellers' phone numbers may be public; which payment ways to offer (the buyer's choice is shown but not stored today); confirmation of the 30-day return promise and the delivery prices; the real phone number and email address in the footer; a native reader for the Persian wording.
 

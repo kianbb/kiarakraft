@@ -33,6 +33,7 @@ type Handler = (
 async function run() {
   const suffix = randomUUID();
   const orders: string[] = [];
+  let otherBuyerId: string | undefined;
   let userId: string | undefined;
   let addressId: string | undefined;
   let sellerId: string | undefined;
@@ -118,6 +119,7 @@ async function run() {
       prisma.orderShipping.findUniqueOrThrow({ where: { id } });
 
     let role = 'ADMIN';
+    let actorId = user.id;
     async function notifications() {
       const jobs = await prisma.job.findMany({
         where: {
@@ -173,10 +175,11 @@ async function run() {
       '@/lib/offline-payment-order': orderClaim,
       'next/server': { NextResponse },
       '@/lib/auth': {
-        auth: async () => ({ user: { id: user.id, email: user.email, role } }),
+        auth: async () => ({ user: { id: actorId, email: user.email, role } }),
       },
       '@/lib/events': events,
       '@/lib/prisma': { prisma },
+      '@/lib/db': { prisma },
       '@/lib/return-eligibility': returnEligibility,
       '@/lib/csrf': { withCSRF },
       '@/lib/json-input': jsonInput,
@@ -233,8 +236,16 @@ async function run() {
       'app/api/seller/orders/[id]/status/route.ts',
       dependencies
     );
-    const buyer = loadRoute<{ POST: Handler }>(
+    const buyer = loadRoute<{ POST: Handler; GET: Handler }>(
       'app/api/returns/route.ts',
+      dependencies
+    );
+    const review = loadRoute<{ POST: Handler }>(
+      'app/api/reviews/route.ts',
+      dependencies
+    );
+    const checkReviews = loadRoute<{ GET: Handler }>(
+      'app/api/reviews/check/route.ts',
       dependencies
     );
     const request = (
@@ -414,26 +425,134 @@ async function run() {
     ]);
 
     role = 'BUYER';
-    const returned = await request(buyer.POST, order.id, 'POST', {
-      orderId: order.id,
-      orderItemId: order.items[0].id,
-      reason: 'A synthetic return request',
+    const literal = `It's "blue" / <b>handmade</b> & glazed`;
+    const returnItem = (target = order, fields: object = {}) =>
+      request(buyer.POST, target.id, 'POST', {
+        orderId: target.id,
+        orderItemId: target.items[0].id,
+        reason: `  ${literal}  `,
+        ...fields,
+      });
+    const reviewItem = (target = order, fields: object = {}) =>
+      request(review.POST, target.id, 'POST', {
+        orderId: target.id,
+        productId: product.id,
+        rating: 4,
+        title: ` ${literal} `,
+        body: `  ${literal}  `,
+        ...fields,
+      });
+    const readBack = (handler: Handler) =>
+      handler(
+        new NextRequest(
+          `http://127.0.0.1/api/synthetic?orderId=${order.id}&orderItemId=${order.items[0].id}`
+        ),
+        { params: Promise.resolve({ id: order.id }) }
+      );
+    otherBuyerId = (
+      await prisma.user.create({
+        data: {
+          email: `other-${suffix}@example.invalid`,
+          password: 'synthetic-only',
+          role: 'BUYER',
+        },
+      })
+    ).id;
+    actorId = otherBuyerId;
+    assert.equal((await returnItem()).status, 404);
+    assert.equal((await reviewItem()).status, 404);
+    actorId = user.id;
+    const notDelivered = await createOrder('SHIPPED');
+    assert.equal((await returnItem(notDelivered)).status, 400);
+    assert.equal((await reviewItem(notDelivered)).status, 404);
+    const expired = await createOrder('DELIVERED');
+    const past = Date.now() - 95 * 86400000;
+    await prisma.order.update({
+      where: { id: expired.id },
+      data: {
+        createdAt: new Date(past - 1000),
+        updatedAt: new Date(),
+        shipping: {
+          update: {
+            history: {
+              events: [
+                {
+                  kind: 'transition',
+                  status: 'DELIVERED',
+                  timestamp: new Date(past).toISOString(),
+                },
+              ],
+            },
+          },
+        },
+      },
     });
+    for (const response of [
+      await returnItem(expired),
+      await reviewItem(expired),
+    ]) {
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).code, 'expired');
+    }
     assert.equal(
-      returned.status,
-      201,
-      'Admin shipping delivery must enable buyer returns'
+      (await returnItem(order, { orderItemId: notDelivered.items[0].id }))
+        .status,
+      404
     );
-    const duplicate = await request(buyer.POST, order.id, 'POST', {
-      orderId: order.id,
-      orderItemId: order.items[0].id,
-      reason: 'Another synthetic return request',
-    });
-    assert.equal(duplicate.status, 400);
     assert.equal(
-      (await duplicate.json()).error,
-      'Return request already exists for this item'
+      (await reviewItem(order, { productId: 'unknown' })).status,
+      404
     );
+    for (const rating of [0, 6, 4.5])
+      assert.equal((await reviewItem(order, { rating })).status, 400);
+    for (const reason of ['    short    ', 'a'.repeat(1001)])
+      assert.equal((await returnItem(order, { reason })).status, 400);
+
+    for (const [send, code] of [
+      [returnItem, 'already_requested'],
+      [reviewItem, 'already_reviewed'],
+    ] as const) {
+      const responses = await Promise.all([send(), send()]);
+      assert.deepEqual(
+        responses.map(r => r.status).sort(),
+        [201, 409],
+        'Admin delivery permits exactly one buyer submission'
+      );
+      const conflict = responses.find(r => r.status === 409)!;
+      assert.equal((await conflict.json()).code, code);
+      const repeat = await send(order, {
+        reason: 'Another synthetic return request',
+        title: 'Another review',
+      });
+      assert.equal(repeat.status, 409);
+      assert.equal((await repeat.json()).code, code);
+    }
+    assert.deepEqual(
+      await prisma.returnRequest.findMany({
+        where: { orderId: order.id },
+        select: { reason: true },
+      }),
+      [{ reason: literal }]
+    );
+    assert.deepEqual(
+      await prisma.review.findMany({
+        where: { productId: product.id },
+        select: { rating: true, title: true, body: true, status: true },
+      }),
+      [{ rating: 4, title: literal, body: literal, status: 'PENDING' }]
+    );
+    assert.equal(
+      (await (await readBack(buyer.GET)).json()).returns[0].reason,
+      literal
+    );
+    assert.equal(
+      (await (await readBack(checkReviews.GET)).json()).reviews[0].body,
+      literal
+    );
+    actorId = otherBuyerId;
+    assert.deepEqual((await (await readBack(buyer.GET)).json()).returns, []);
+    assert.equal((await readBack(checkReviews.GET)).status, 404);
+    actorId = user.id;
     role = 'ADMIN';
     assert.ok(delivered.shipping);
     assert.equal(
@@ -997,9 +1116,11 @@ async function run() {
     await prisma.order.deleteMany({ where: { id: { in: orders } } });
     if (addressId) await prisma.address.delete({ where: { id: addressId } });
     if (sellerId) {
+      await prisma.review.deleteMany({ where: { product: { sellerId } } });
       await prisma.product.deleteMany({ where: { sellerId } });
       await prisma.sellerProfile.delete({ where: { id: sellerId } });
     }
+    if (otherBuyerId) await prisma.user.delete({ where: { id: otherBuyerId } });
     if (userId) await prisma.user.delete({ where: { id: userId } });
     await prisma.$disconnect();
   }
