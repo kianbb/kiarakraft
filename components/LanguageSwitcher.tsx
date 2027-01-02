@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { requestNavigation } from '@/components/useUnsavedChanges';
+import { requestNavigation } from '@/lib/navigation';
 
 export default function LanguageSwitcher({
   onChange,

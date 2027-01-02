@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import sanitizeHtml from 'sanitize-html';
+import { checkPageWeight } from './helpers/page-weight.mjs';
 import { localDir, safeEnvironment } from '../scripts/dev/environment.mjs';
 import { connectLocal, verifyIdentity } from '../scripts/dev/database.mjs';
 
@@ -701,6 +702,7 @@ async function run() {
       !missingPrivateCartHeader,
       'Authenticated cart response must be private/no-store'
     );
+    await checkPageWeight(browser());
   } finally {
     try {
       if (modified) {

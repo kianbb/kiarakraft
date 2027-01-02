@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import * as Sentry from '@sentry/nextjs';
+import { reportClientError } from '@/lib/client-telemetry';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
@@ -57,7 +57,7 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error) {
     console.error('Client error boundary caught a render error');
-    if (Sentry.isEnabled()) Sentry.captureException(error);
+    reportClientError(error);
   }
 
   resetError = () => {

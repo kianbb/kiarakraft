@@ -18,7 +18,7 @@ import fa from '../locales/fa.json';
 import { loadRoute } from './helpers/load-route';
 import { escapeHtml } from '../lib/input-sanitization';
 import type { EmailMessage } from '../lib/email/adapter';
-import * as validation from '../lib/validation';
+import { isValidFormEmail } from '../lib/valid-email';
 import * as jsonInput from '../lib/json-input';
 import type { PageProps } from '../components/InfoPage';
 
@@ -203,7 +203,7 @@ test('contact validates both encodings, sends unmodified text once and never ret
     {
       '@/lib/json-input': jsonInput,
       '@/lib/input-sanitization': { escapeHtml },
-      '@/lib/validation': validation,
+      '@/lib/valid-email': { isValidFormEmail },
       '@/lib/email': {
         sendEmail: async (message: EmailMessage) => {
           sent.push(message);

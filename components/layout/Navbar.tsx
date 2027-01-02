@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { requestNavigation } from '@/components/useUnsavedChanges';
+import { requestNavigation } from '@/lib/navigation';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 
 function SearchQuerySync({
@@ -106,13 +106,12 @@ function CartBadge() {
   );
 }
 
-export default function Navbar() {
+export default function Navbar({ shopDetails }: { shopDetails: string }) {
   const { data: session } = useSession();
   const pathname = usePathname();
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations('navigation');
-  const seller = useTranslations('seller');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   // A confirmed leave goes through the router without replaying the click.
@@ -380,7 +379,7 @@ export default function Navbar() {
                   onClick={closeUserMenu}
                 >
                   <Settings className="size-4" aria-hidden="true" />
-                  {isSeller ? seller('shopDetails') : t('profile')}
+                  {isSeller ? shopDetails : t('profile')}
                 </Link>
                 <button
                   type="button"

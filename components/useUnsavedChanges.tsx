@@ -9,14 +9,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
-
-// Search and language changes use router.push directly, without a link.
-const navigation = 'site:before-navigation';
-
-export function requestNavigation(go: () => void) {
-  const event = new CustomEvent(navigation, { cancelable: true, detail: go });
-  if (window.dispatchEvent(event)) go();
-}
+import { beforeNavigation } from '@/lib/navigation';
 
 export function useUnsavedChanges(
   dirty: boolean,
@@ -73,11 +66,11 @@ export function useUnsavedChanges(
     }
     window.addEventListener('beforeunload', warn);
     document.addEventListener('click', follow, true);
-    window.addEventListener(navigation, push);
+    window.addEventListener(beforeNavigation, push);
     return () => {
       window.removeEventListener('beforeunload', warn);
       document.removeEventListener('click', follow, true);
-      window.removeEventListener(navigation, push);
+      window.removeEventListener(beforeNavigation, push);
     };
   }, [dirty, navigate]);
 

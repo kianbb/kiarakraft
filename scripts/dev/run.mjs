@@ -71,6 +71,9 @@ async function main() {
     case 'test':
       for (const file of [
         'chooseLocale',
+        'client-messages',
+        'client-telemetry',
+        'valid-email',
         'info-pages',
         'class-merge',
         'content-lang',
@@ -127,7 +130,7 @@ async function main() {
       );
       await run(
         process.execPath,
-        ['--test', 'test/service-worker.test.mjs'],
+        ['--test', 'test/service-worker.test.mjs', 'test/page-weight.test.mjs'],
         env
       );
       break;

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import * as Sentry from '@sentry/nextjs';
+import { reportClientError } from '@/lib/client-telemetry';
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ export default function Error({
   const shop = useTranslations('shop');
   useEffect(() => {
     console.error('Localized route error boundary caught a render error');
-    if (Sentry.isEnabled()) Sentry.captureException(error);
+    reportClientError(error);
   }, [error]);
 
   return (

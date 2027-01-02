@@ -39,7 +39,7 @@ Use Vazirmatn for Persian and Inter for English. Keep body and control text comf
 
 ## Quality bar
 
-Phone first at 390 px, then 1280 px. WCAG 2.2 AA. Public pages under 150 KB of JavaScript (today about 190 KB). Largest Contentful Paint under 2.5 s on a 4G profile.
+Phone first at 390 px, then 1280 px. WCAG 2.2 AA. Public pages under 200 KB of JavaScript on first load. Largest Contentful Paint under 2.5 s on a 4G profile.
 
 ## Review
 

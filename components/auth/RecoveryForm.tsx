@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
-import { Notice } from '@/components/checkout/PurchasePage';
+import { Notice } from '@/components/Notice';
 import {
   AccountPage,
   AccountForm,
