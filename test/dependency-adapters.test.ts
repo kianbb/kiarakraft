@@ -242,7 +242,11 @@ function testClientBoundaries() {
   const dependencies = {
     react: { ...React, useEffect: (effect: () => void) => effect() },
     'react/jsx-runtime': jsxRuntime,
-    'next-intl': { useTranslations: () => (key: string) => key },
+    'next-intl': {
+      useLocale: () => 'fa',
+      useTranslations: () => (key: string) => key,
+    },
+    'next/link': 'a',
     'lucide-react': { AlertTriangle: 'svg', RefreshCw: 'svg' },
     '@/components/ui/button': { Button: 'button' },
     '@sentry/nextjs': {
@@ -262,7 +266,8 @@ function testClientBoundaries() {
   const boundary = new ErrorBoundary({ children: null });
   const renderFailures = () => {
     boundary.componentDidCatch(error);
-    LocaleError({ error, reset: () => {} });
+    const fallback = LocaleError({ error, retry: () => {} });
+    assert.doesNotMatch(JSON.stringify(fallback), /buyer@example.invalid/);
   };
   renderFailures();
   assert.deepEqual(captured, []);

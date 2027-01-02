@@ -38,7 +38,30 @@ export default async function proxy(req: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
 
+  // Serve the same public, self-contained shell for direct visits and offline
+  // navigations. The visible URL determines the language and retry destination.
+  if (/^\/(?:fa\/|en\/)?offline\/?$/.test(pathname)) {
+    return NextResponse.rewrite(new URL('/offline.html', req.url));
+  }
+
+  // The global 404 has no route params. Derive its language from the URL only.
+  const headers = new Headers(req.headers);
+  headers.set('x-kk-locale', pathSegments[0] === 'en' ? 'en' : 'fa');
+
   if (isLocalePrefixed && isProtectedPath) {
+    // Never pass an unrecognized seller path through to a protected handler.
+    // Rewrite it out of that tree entirely, even if a new route is added.
+    if (
+      pathSegments[1] === 'seller' &&
+      !/^\/(fa|en)\/seller(?:\/(?:onboarding|orders|profile|settings|products(?:\/(?:new|[^/]+\/edit))?))?\/?$/.test(
+        pathname
+      )
+    ) {
+      return NextResponse.rewrite(new URL('/_missing/seller-page', req.url), {
+        request: { headers },
+      });
+    }
+
     // Check authentication for protected paths
     const session = await auth();
 
@@ -83,10 +106,10 @@ export default async function proxy(req: NextRequest) {
     return intlMiddleware(req);
   }
 
-  return NextResponse.next();
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {
-  // exclude static assets and ALL APIs from locale handling
-  matcher: ['/((?!_next|.*\\..*|api).*)'],
+  // Localized page paths can contain dots. Leave root assets and APIs alone.
+  matcher: ['/((?!_next|.*\\..*|api).*)', '/en/:path*', '/fa/:path*'],
 };

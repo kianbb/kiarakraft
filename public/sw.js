@@ -1,6 +1,6 @@
 // Cache only immutable framework assets and the public offline shell.
 // API responses, HTML/RSC, uploads and external images can contain personal data.
-const CACHE_NAME = 'kiarakraft-static-v3';
+const CACHE_NAME = 'kiarakraft-static-v4';
 const STATIC_PATHS = new Set([
   '/offline.html',
   '/manifest.webmanifest',
@@ -83,9 +83,12 @@ self.addEventListener('fetch', event => {
         const cache = await caches.open(CACHE_NAME);
         return (
           (await cache.match('/offline.html')) ||
-          new Response('Offline - Please check your connection', {
-            status: 503,
-          })
+          new Response(
+            new URL(request.url).pathname.split('/')[1] === 'en'
+              ? 'You’re offline. Check your internet connection.'
+              : 'اتصال اینترنت را بررسی کنید.',
+            { status: 503 }
+          )
         );
       })
     );

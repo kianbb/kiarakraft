@@ -2,140 +2,92 @@
 <html lang="fa" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>آفلاین - کیارا کرفت</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>اتصال اینترنت برقرار نیست | کیارا کرفت</title>
     <style>
       * {
-        margin: 0;
-        padding: 0;
         box-sizing: border-box;
       }
-
       body {
-        font-family: Tahoma, Arial, sans-serif;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        margin: 0;
+        padding: 1.25rem;
         min-height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: white;
+        display: grid;
+        place-items: center;
+        font:
+          1rem/1.85 Tahoma,
+          Arial,
+          sans-serif;
+        color: #17211f;
+        background: #fff;
         text-align: center;
-        padding: 20px;
+        overflow-wrap: anywhere;
       }
-
-      .container {
-        max-width: 400px;
-        background: rgba(255, 255, 255, 0.1);
-        padding: 40px 30px;
-        border-radius: 20px;
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255, 255, 255, 0.2);
+      main {
+        width: min(100%, 38rem);
+        min-width: 0;
       }
-
-      .logo {
-        width: 80px;
-        height: 80px;
-        background: white;
-        border-radius: 20px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 30px;
-        font-size: 40px;
-        font-weight: bold;
-        color: #667eea;
+      strong {
+        color: #007a75;
+        font-size: 1.125rem;
       }
-
       h1 {
-        font-size: 24px;
-        margin-bottom: 20px;
-        font-weight: 600;
+        margin: 1.5rem 0 0;
+        font-size: clamp(2rem, 1.45rem + 2.4vw, 3.5rem);
+        line-height: 1.4;
       }
-
       p {
-        font-size: 16px;
-        line-height: 1.6;
-        margin-bottom: 30px;
-        opacity: 0.9;
+        font-size: 1.125rem;
+        color: #5d6966;
       }
-
-      .retry-btn {
-        background: white;
-        color: #667eea;
+      button {
+        background: #007a75;
+        color: #fff;
+        font: inherit;
+        font-weight: bold;
         border: none;
-        padding: 12px 30px;
-        border-radius: 25px;
-        font-size: 16px;
-        font-weight: 600;
+        border-radius: 0.875rem;
+        min-height: 2.75rem;
+        max-width: 100%;
+        padding: 0.5rem 1rem;
         cursor: pointer;
-        transition: all 0.3s ease;
       }
-
-      .retry-btn:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+      button:hover {
+        background: #00605c;
       }
-
-      .status {
-        margin-top: 20px;
-        font-size: 14px;
-        opacity: 0.7;
-      }
-
-      @media (max-width: 480px) {
-        .container {
-          padding: 30px 20px;
-        }
-
-        h1 {
-          font-size: 20px;
-        }
-
-        p {
-          font-size: 14px;
-        }
+      button:focus-visible {
+        outline: 3px solid #007a75;
+        outline-offset: 3px;
       }
     </style>
   </head>
   <body>
-    <div class="container">
-      <div class="logo">K</div>
-      <h1>شما آفلاین هستید</h1>
-      <p>
-        اتصال اینترنت شما قطع شده است. لطفاً اتصال خود را بررسی کنید و دوباره
-        تلاش کنید.
-      </p>
-      <button class="retry-btn" onclick="window.location.reload()">
-        تلاش مجدد
-      </button>
-      <div class="status" id="status">در حال بررسی اتصال...</div>
-    </div>
-
+    <main>
+      <strong>کیارا کرفت</strong>
+      <h1>اتصال اینترنت برقرار نیست</h1>
+      <p>اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</p>
+      <button type="button">دوباره تلاش کنید</button>
+    </main>
     <script>
-      // Check connection status
-      function updateConnectionStatus() {
-        const status = document.getElementById('status');
-        if (navigator.onLine) {
-          status.textContent = 'اتصال برقرار شد - می‌توانید تلاش مجدد کنید';
-          status.style.color = '#4ade80';
-        } else {
-          status.textContent = 'هنوز آفلاین هستید';
-          status.style.color = '#f87171';
-        }
+      const english = /^\/en(?:\/|$)/.test(location.pathname);
+      const retry = document.querySelector('button');
+      if (english) {
+        document.documentElement.lang = 'en';
+        document.documentElement.dir = 'ltr';
+        document.title = 'You’re offline | Kiara Kraft';
+        document.querySelector('strong').textContent = 'Kiara Kraft';
+        document.querySelector('h1').textContent = 'You’re offline';
+        document.querySelector('p').textContent =
+          'Check your internet connection and try again.';
+        retry.textContent = 'Try again';
       }
-
-      // Listen for connection changes
-      window.addEventListener('online', updateConnectionStatus);
-      window.addEventListener('offline', updateConnectionStatus);
-
-      // Initial check
-      setTimeout(updateConnectionStatus, 1000);
-
-      // Auto-retry when back online
-      window.addEventListener('online', () => {
-        setTimeout(() => {
-          window.location.reload();
-        }, 2000);
+      retry.addEventListener('click', () => {
+        if (/^\/(?:fa\/|en\/)?offline(?:\.html)?\/?$/.test(location.pathname)) {
+          location.replace(english ? '/en' : '/fa');
+        } else {
+          location.reload();
+        }
       });
     </script>
   </body>

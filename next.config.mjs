@@ -91,6 +91,8 @@ const nextConfig = {
   poweredByHeader: false,
   reactCompiler: true,
   experimental: {
+    // Resolve unmatched URLs before a localized loading boundary can stream a 200.
+    globalNotFound: true,
     serverActions: {
       bodySizeLimit: '2mb', // Limit server action body size
     },

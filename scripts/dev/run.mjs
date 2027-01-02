@@ -71,6 +71,7 @@ async function main() {
     case 'test':
       for (const file of [
         'chooseLocale',
+        'info-pages',
         'class-merge',
         'content-lang',
         'admin.verifySeller',

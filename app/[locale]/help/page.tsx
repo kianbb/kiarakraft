@@ -1,54 +1,73 @@
-import { Metadata } from 'next';
-import { getTranslations, setRequestLocale } from 'next-intl/server';
+import Link from 'next/link';
+import {
+  InfoPage,
+  infoLink,
+  pageMetadata,
+  pageText,
+  type PageProps,
+} from '@/components/InfoPage';
 
-interface HelpPageProps {
-  params: Promise<{ locale: string }>;
-}
+export const generateMetadata = pageMetadata('help');
 
-export async function generateMetadata({
-  params,
-}: HelpPageProps): Promise<Metadata> {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  const t = await getTranslations({ locale, namespace: 'help' });
-
-  return {
-    title: `${t('title')} – Kiara Kraft`,
-    description: t('description'),
+export default async function HelpPage(props: PageProps) {
+  const { locale, t } = await pageText(props, 'help');
+  function link(path: string) {
+    return function renderLink(children: React.ReactNode) {
+      return (
+        <Link href={`/${locale}/${path}`} prefetch={false} className={infoLink}>
+          {children}
+        </Link>
+      );
+    };
+  }
+  const links = {
+    cart: link('cart'),
+    checkout: link('checkout'),
+    orders: link('account/orders'),
+    returns: link('legal/refunds'),
+    delivery: link('legal/shipping'),
+    saved: link('account/wishlist'),
+    sell: link('sell'),
+    products: link('seller/products'),
+    password: link('forgot-password'),
+    contact: link('contact'),
   };
-}
-
-export default async function HelpPage({ params }: HelpPageProps) {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  const t = await getTranslations({ locale, namespace: 'help' });
-
+  function group(id: string, questions: string[]) {
+    return {
+      id,
+      title: t(id),
+      body: (
+        <div className="space-y-6">
+          {questions.map(key => (
+            <div key={key} className="space-y-1">
+              <h3 className="text-intro font-semibold">
+                {t(`faq.${key}.question`)}
+              </h3>
+              <p>{t.rich(`faq.${key}.answer`, links)}</p>
+            </div>
+          ))}
+        </div>
+      ),
+    };
+  }
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-2">{t('title')}</h1>
-      <p className="text-muted-foreground mb-6">{t('subtitle')}</p>
-      <div className="space-y-4">
-        <details className="rounded-md border p-4">
-          <summary className="font-medium">
-            {t('faq.howToOrder.question')}
-          </summary>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t('faq.howToOrder.answer')}
-          </p>
-        </details>
-        <details className="rounded-md border p-4">
-          <summary className="font-medium">
-            {t('faq.paymentMethods.question')}
-          </summary>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t('faq.paymentMethods.answer')}
-          </p>
-        </details>
-      </div>
-      <p className="mt-8 text-xs text-muted-foreground">
-        {t('lastUpdated')}:{' '}
-        {locale === 'fa' ? '۲۰ آگوست ۲۰۲۵' : 'August 20, 2025'}
-      </p>
-    </div>
+    <InfoPage
+      title={t('title')}
+      intro={t('subtitle')}
+      sections={[
+        group('buyers', [
+          'howToOrder',
+          'transfer',
+          'tracking',
+          'returns',
+          'saving',
+          'password',
+          'language',
+        ]),
+        group('makers', ['openShop', 'visibility', 'photos']),
+      ]}
+    >
+      <p className="border-t pt-6">{t.rich('support', links)}</p>
+    </InfoPage>
   );
 }
