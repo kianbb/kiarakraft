@@ -149,6 +149,12 @@ for (const locale of locales) {
         })
       )
     );
+    // The shared style keeps a margin and rounded corners on phones.
+    const box = await dialog.boundingBox();
+    const width = page.viewportSize()!.width;
+    expect(box!.x).toBeGreaterThanOrEqual(8);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width - 8);
+    await expect(dialog).not.toHaveCSS('border-top-left-radius', '0px');
     await dialog.getByRole('button', { name: t.leave, exact: true }).click();
     await title.fill(scenario.title + ' edited');
     expect(

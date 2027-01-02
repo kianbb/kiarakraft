@@ -740,17 +740,11 @@ export function ProductPhotos({
           }
         }}
       >
-        <DialogContent
-          showCloseButton={false}
-          className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto rounded-panel p-4 wrap-anywhere sm:rounded-panel"
-          onCloseAutoFocus={onCloseAutoFocus}
-        >
+        <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
           {dialog && (
             <>
-              <DialogTitle className="text-intro leading-normal font-bold">
-                {t(dialog.action)}
-              </DialogTitle>
-              <DialogDescription className="text-reading text-foreground">
+              <DialogTitle>{t(dialog.action)}</DialogTitle>
+              <DialogDescription>
                 {dialogIndex >= 0 && (
                   <strong className="block">{photoName(dialogIndex)}</strong>
                 )}

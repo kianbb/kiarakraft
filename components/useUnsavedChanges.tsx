@@ -82,14 +82,13 @@ export function useUnsavedChanges(
       }}
     >
       <DialogContent
-        showCloseButton={false}
-        className="max-h-[90dvh] max-w-md grid-cols-1 overflow-y-auto text-start wrap-anywhere"
+        className="max-w-md"
         onCloseAutoFocus={event => {
           event.preventDefault();
           trigger.current?.focus();
         }}
       >
-        <DialogTitle className="text-intro">{t('leaveQuestion')}</DialogTitle>
+        <DialogTitle>{t('leaveQuestion')}</DialogTitle>
         <DialogDescription>{t('unsaved')}</DialogDescription>
         <div className="flex flex-wrap gap-3">
           <Button type="button" onClick={() => setDestination(null)}>

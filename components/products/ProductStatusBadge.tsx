@@ -125,16 +125,9 @@ export function ProductStatusBadge({
         >
           {t(label)}
         </DialogTrigger>
-        <DialogContent
-          showCloseButton={false}
-          className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto rounded-panel p-4 wrap-anywhere sm:rounded-panel"
-        >
-          <DialogTitle className="text-intro leading-normal font-bold">
-            {t('productReviewStatus')}
-          </DialogTitle>
-          <DialogDescription className="text-reading text-foreground">
-            {description}
-          </DialogDescription>
+        <DialogContent>
+          <DialogTitle>{t('productReviewStatus')}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
           {noteList}
           <DialogClose asChild>
             <Button variant="outline">{t('close')}</Button>

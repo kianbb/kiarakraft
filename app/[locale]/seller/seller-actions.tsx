@@ -180,8 +180,6 @@ export function SellerActions({ children }: { children: ReactNode }) {
         }}
       >
         <DialogContent
-          showCloseButton={false}
-          className="max-h-[90dvh] w-[calc(100%-2rem)] grid-cols-1 overflow-y-auto rounded-panel p-4 wrap-anywhere sm:rounded-panel"
           onCloseAutoFocus={event => {
             event.preventDefault();
             writing.current = false;
@@ -190,10 +188,8 @@ export function SellerActions({ children }: { children: ReactNode }) {
         >
           {target && (
             <>
-              <DialogTitle className="text-intro leading-normal font-bold">
-                {t(actionLabel(target.action))}
-              </DialogTitle>
-              <DialogDescription className="text-reading text-foreground">
+              <DialogTitle>{t(actionLabel(target.action))}</DialogTitle>
+              <DialogDescription>
                 <strong className="mb-2 block">
                   <Subject target={target} />
                 </strong>
