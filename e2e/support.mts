@@ -290,10 +290,13 @@ export const test = base.extend<{ scenario: Scenario }>({
             return search;
           },
           addTransfer: async (productId, legacy) => {
+            // Prisma reads these columns as UTC. A plain now() uses the
+            // database time zone and can date the order in the future.
             await db.query(
               `WITH placed AS (
-                INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","updatedAt")
-                VALUES ($1,$2,'kk_local_address','PENDING',100000,now()) RETURNING id
+                INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","createdAt","updatedAt")
+                VALUES ($1,$2,'kk_local_address','PENDING',100000,
+                  now() AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC') RETURNING id
               ), line AS (
                 INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman")
                 SELECT id,id,$3,1,100000 FROM placed
