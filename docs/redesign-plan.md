@@ -26,7 +26,7 @@ There are no deadlines. Work proceeds as fast as quality allows, in the order gi
 | Seller   | Share of AI draft fields accepted without major edits                | 70% or more                                                           |
 | Buyer    | Largest Contentful Paint, p75, mid-range Android on a 4G profile     | Under 2.5 s                                                           |
 | Buyer    | Interaction to Next Paint / Cumulative Layout Shift                  | Under 200 ms / under 0.1                                              |
-| Buyer    | JavaScript sent on public pages                                      | Under 150 KB gzipped                                                  |
+| Buyer    | JavaScript sent on public pages                                      | Under 200 KB gzipped on first load (was 150; see review of 2 January) |
 | Cost     | Fixed monthly infrastructure                                         | Within the owner's cap (section 4)                                    |
 | Cost     | AI cost per listing draft                                            | Under USD 0.05                                                        |
 | Currency | Framework and dependency lag                                         | Patch updates within 1 week, minor within 30 days                     |
@@ -207,6 +207,22 @@ Changes:
 - **Try the feature as a user before planning it,** and let the result decide the order.
 - **Fix a test fault in the shared helper** when other tests can have the same fault.
 - **After a small late change, rerun only what it touches** and let GitHub run the whole suite. A merge still needs every check green.
+
+### Workflow review (2 January 2027, fourth)
+
+Sixth regular review, after three more merged PRs (#392 to #394).
+
+What works: each of the three was ready after one or two fix rounds. Running new tests against the old code is now one command, and so is running only the tests that matter. What does not:
+
+- The plan set targets for page weight and load time in November, and nobody measured them. Public pages send about 250 KB of JavaScript against a target of 150. One shared import added the dialog library to every page, and no check noticed.
+- GitHub's security scan found two faults in test files after the full local run had passed. The fix cost a second browser run there.
+- That browser run took 18 minutes instead of 9. Every step was slower, including the build, so the cause was the machine.
+
+Changes:
+
+- **A target needs a check.** Page weight gets one in the application tests. Load time is measured by hand before the presentation, on pages with real photos.
+- **The JavaScript target is now 200 KB.** React and Next.js alone are about 170 KB, so 150 was never possible with this stack. The load time target stays at 2.5 seconds.
+- **Open the PR as a draft when the last full local run starts,** so the quick GitHub scans report while it runs.
 
 ### Status
 
