@@ -393,6 +393,7 @@ async function generateEmailContent(
         `,
       };
 
+    // sanitizeNotificationData already HTML-escaped the buyer’s review title.
     case 'review_approved':
       return {
         subject: isRTL
@@ -417,7 +418,7 @@ async function generateEmailContent(
                     ? `
                   <div class="order-details">
                     <h3>${isRTL ? 'جزئیات نظر:' : 'Review Details:'}</h3>
-                    ${data.reviewTitle ? `<p><strong>${isRTL ? 'عنوان نظر:' : 'Review Title:'}</strong> ${sanitizeText(data.reviewTitle)}</p>` : ''}
+                    ${data.reviewTitle ? `<p><strong>${isRTL ? 'عنوان نظر:' : 'Review Title:'}</strong> ${data.reviewTitle}</p>` : ''}
                     ${data.productTitle ? `<p><strong>${isRTL ? 'محصول:' : 'Product:'}</strong> ${sanitizeText(data.productTitle)}</p>` : ''}
                   </div>
                 `

@@ -171,6 +171,24 @@ Changes:
 - **Start each test run with an empty log,** so an old result cannot be read as a new one.
 - **Check what is stored, not what the page says.** Every form gets a test that reads each field back after saving.
 
+### Workflow review (2 January 2027, second)
+
+Fourth regular review, after four more merged PRs (#383 to #386).
+
+What works: making one page out of two (the shop details) removed faults instead of moving them, and the operator order pages follow the same idea. Reading the old code before writing the brief keeps finding faults that nobody had reported. Building one page while another is tested keeps the work moving. What does not:
+
+- Two PRs failed their first GitHub run on one browser test each, although the full local run had passed. In both, focus moved later than usual. One was a fault in the test; the other was a real fault that swallowed a maker's typing.
+- The first three attempts to reproduce these used the wrong timing. A guess had looked convincing each time.
+- A test run stopped halfway left its data behind, and a stopped database looked like a code fault.
+- A new test for one cart fault found a second fault behind it.
+
+Changes:
+
+- **Delay focus on purpose.** A page that moves focus gets one run in which focus arrives at the worst moment.
+- **Reproduce before fixing.** A suspected cause counts only when it makes the test fail every time, and the fix makes it pass every time.
+- **Never stop a browser run halfway,** and the full run starts the database itself.
+- **Look for two pages doing one job** before redesigning either of them.
+
 ### Status
 
 - `STATUS.md` at the repo root, at most one page: current phase, done, in progress, blocked, next.

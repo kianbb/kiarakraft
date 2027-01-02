@@ -47,6 +47,7 @@ type Scenario = {
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
   addTransfer: (productId: string, legacy?: 'sent' | 'broken') => Promise<void>;
+  addPurchase: (products?: 1 | 2) => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
   addShop: (populated: boolean) => Promise<{
@@ -311,6 +312,49 @@ export const test = base.extend<{ scenario: Scenario }>({
                 );
             }
           },
+          addPurchase: async (products = 1) => {
+            // Two units in total, either two plates or one plate and one cup.
+            // Both listings are withdrawn and have purchase-time snapshots.
+            await db.query(
+              `WITH product AS (
+                 INSERT INTO "Product" (id,"sellerId",title,slug,description,"priceToman","updatedAt")
+                 SELECT id,$2,$3,id,'Synthetic',40000,now()
+                 FROM (VALUES ($1 || '-hidden'), ($1 || '-cup')) AS listings(id)
+                 WHERE id=$1 || '-hidden' OR $6::int=2 RETURNING id
+               ), receipt AS (
+                 INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","createdAt","updatedAt")
+                 VALUES ($1,$4,'kk_local_address','DELIVERED',80000,now()-interval '3 days',now()) RETURNING id
+               ), paid AS (
+                 INSERT INTO "Payment" (id,"orderId",gateway,status,"amountToman","updatedAt")
+                 SELECT id,id,'OFFLINE','PAID',80000,now() FROM receipt
+               ), delivered AS (
+                 INSERT INTO "OrderShipping" (id,"orderId",method,status,"priceToman",history,"updatedAt")
+                 SELECT id,id,'PICKUP','DELIVERED',0,
+                    jsonb_build_object('events',jsonb_build_array(jsonb_build_object(
+                      'kind','transition','status','DELIVERED','timestamp',$5::text))),now() FROM receipt
+               )
+               INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman","snapshotTitle","snapshotTitleEn","snapshotImageUrl")
+               SELECT p.id,r.id,p.id,2/$6::int,40000,
+                 CASE WHEN p.id=$1 || '-hidden' THEN 'بشقاب سفالی' ELSE 'فنجان' END,
+                 CASE WHEN p.id=$1 || '-hidden' THEN 'Ceramic plate' ELSE 'Cup' END,
+                 '/categories/ceramics.webp'
+               FROM receipt r CROSS JOIN product p`,
+              [
+                search,
+                seller,
+                title,
+                buyer,
+                new Date(Date.now() - 86400000).toISOString(),
+                products,
+              ]
+            );
+            await db.query(
+              `INSERT INTO "WishlistItem" (id,"userId","productId","snapshotTitle","snapshotTitleEn","snapshotImageUrl")
+               VALUES ($1,$2,$1,'کاسه','Bowl',null),
+                      ($1 || '-hidden',$2,$1 || '-hidden','بشقاب سفالی','Ceramic plate','/categories/ceramics.webp')`,
+              [search, buyer]
+            );
+          },
           addSellerOrders: async productId => {
             // The scenario cleanup owns this synthetic second shop by email.
             await db.query(
@@ -497,12 +541,21 @@ export const test = base.extend<{ scenario: Scenario }>({
             'DELETE FROM "NotificationLog" WHERE "userId"=$1 AND data->>\'orderId\'=ANY($2::text[])',
             [buyer, orders]
           );
-          for (const table of ['Payment', 'OrderShipping', 'OrderItem']) {
+          for (const table of [
+            'ReturnRequest',
+            'Payment',
+            'OrderShipping',
+            'OrderItem',
+          ]) {
             await db.query(
               `DELETE FROM "${table}" WHERE "orderId"=ANY($1::text[])`,
               [orders]
             );
           }
+          await db.query(
+            'DELETE FROM "Event" WHERE "orderId"=ANY($1::text[]) AND type=$2',
+            [orders, 'RETURN_REQUESTED']
+          );
           await db.query('DELETE FROM "Order" WHERE id=ANY($1::text[])', [
             orders,
           ]);

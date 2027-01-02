@@ -545,7 +545,7 @@ for (const locale of locales) {
         await expect(saved.locator('img')).toHaveCount(1);
         await expect(saved.getByRole('link')).toHaveCount(0);
         await saved
-          .getByRole('button', { name: t.cart.remove, exact: true })
+          .getByRole('button', { name: t.wishlist.remove, exact: true })
           .click();
         await expect(saved).toHaveCount(0);
         await openPage(buyer, locale, '/cart');
