@@ -7,11 +7,18 @@ import Link from 'next/link';
 import * as runtime from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  getRewrittenUrl,
+  unstable_doesMiddlewareMatch,
+  unstable_getResponseFromNextConfig,
+} from 'next/experimental/testing/server';
+import nextConfig from '../next.config.mjs';
 import en from '../locales/en.json';
 import fa from '../locales/fa.json';
 import { loadRoute } from './helpers/load-route';
 import { escapeHtml } from '../lib/input-sanitization';
 import type { EmailMessage } from '../lib/email/adapter';
+import * as validation from '../lib/validation';
 import * as jsonInput from '../lib/json-input';
 import type { PageProps } from '../components/InfoPage';
 
@@ -188,11 +195,6 @@ for (const locale of ['fa', 'en'] as const) {
 }
 
 test('contact validates both encodings, sends unmodified text once and never returns provider details', async () => {
-  const { isValidEmail } = loadRoute<typeof import('../lib/email')>(
-    'lib/email.ts',
-    { './email/adapter': {} },
-    { globals: { setInterval: () => {} } }
-  );
   const sent: EmailMessage[] = [];
   let fault = 'none';
   let limited = false;
@@ -201,8 +203,8 @@ test('contact validates both encodings, sends unmodified text once and never ret
     {
       '@/lib/json-input': jsonInput,
       '@/lib/input-sanitization': { escapeHtml },
+      '@/lib/validation': validation,
       '@/lib/email': {
-        isValidEmail,
         sendEmail: async (message: EmailMessage) => {
           sent.push(message);
           if (fault === 'throw') throw new Error('PRIVATE PROVIDER TEXT');
@@ -265,6 +267,17 @@ test('contact validates both encodings, sends unmodified text once and never ret
     assert.ok(mail.html?.includes(escapeHtml(input.name)));
     assert.doesNotMatch(mail.html!, /<tag>/);
   }
+  for (const email of [
+    'buyer@example..com',
+    'x'.repeat(244) + '@example.com',
+  ]) {
+    const response = await contact(JSON.stringify({ ...input, email }));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: 'INVALID_FIELDS',
+      fields: ['email'],
+    });
+  }
   for (const invalid of [
     {},
     { name: 'a'.repeat(101), email: 'bad', message: 'x'.repeat(2001) },
@@ -297,9 +310,30 @@ test('contact validates both encodings, sends unmodified text once and never ret
   }
 });
 
-test('the missing-page rewrite never bypasses an existing seller page', async () => {
+test('unsupported locale prefixes cannot reach localized pages', async () => {
+  for (const path of [
+    '/example.com/legal/terms',
+    '/example.com/contact',
+    '/en/legal/terms',
+    '/fa/contact',
+    '/api/auth/session',
+  ]) {
+    const response = await unstable_getResponseFromNextConfig({
+      url: 'http://127.0.0.1' + path,
+      nextConfig: { rewrites: nextConfig.rewrites },
+    });
+    const target = getRewrittenUrl(response);
+    if (path.startsWith('/example.com/')) {
+      assert.equal(new URL(target!).pathname, '/fa/404', path);
+    } else {
+      assert.equal(target, null, path);
+    }
+  }
+});
+
+test('seller and admin paths require login and the correct role regardless of case', async () => {
   let role: string | undefined;
-  const { default: proxy } = loadRoute<typeof import('../proxy')>(
+  const { default: proxy, config } = loadRoute<typeof import('../proxy')>(
     'proxy.ts',
     {
       'next-intl/middleware': () => () =>
@@ -312,44 +346,73 @@ test('the missing-page rewrite never bypasses an existing seller page', async ()
     },
     { globals: { Headers } }
   );
-  const pages = readdirSync('app/[locale]/seller', {
-    recursive: true,
-    encoding: 'utf8',
-  }).filter(name => name.endsWith('page.tsx'));
-  assert.ok(pages.length > 0);
-  for (const locale of ['fa', 'en']) {
-    const url = (path: string) =>
-      new NextRequest(`http://127.0.0.1/${locale}/${path}`);
-    for (const page of pages) {
-      const path =
-        'seller' +
-        ('/' + page).replace('/page.tsx', '').replace('[id]', 'example');
-      role = undefined;
-      const login = await proxy(url(path));
-      assert.equal(login.status, 307, path);
-      assert.equal(
-        new URL(login.headers.get('location')!).pathname,
-        `/${locale}/auth/login`
-      );
-      role = 'BUYER';
-      assert.equal((await proxy(url(path))).status, 403, path);
-      role = 'SELLER';
-      assert.equal(
-        (await proxy(url(path))).headers.get('x-middleware-next'),
-        '1',
-        path
-      );
-    }
-    for (role of [undefined, 'BUYER', 'SELLER']) {
-      const response = await proxy(url('seller/nothing'));
-      assert.equal(
-        new URL(response.headers.get('x-middleware-rewrite')!).pathname,
-        '/_missing/seller-page'
-      );
-      assert.equal(
-        response.headers.get('x-middleware-request-x-kk-locale'),
-        locale
-      );
+  for (const path of [
+    '/en/nothing-here',
+    '/en/legal/nothing',
+    '/fa/legal/nothing',
+  ]) {
+    const response = await proxy(new NextRequest('http://127.0.0.1' + path));
+    assert.equal(
+      response.headers.get('x-middleware-request-x-kk-locale'),
+      path.split('/')[1],
+      path
+    );
+  }
+  for (const section of ['seller', 'admin']) {
+    const pages = readdirSync('app/[locale]/' + section, {
+      recursive: true,
+      encoding: 'utf8',
+    }).filter(name => name.endsWith('page.tsx'));
+    assert.ok(pages.length > 0);
+    const routes = pages.map(page =>
+      ('/' + page)
+        .replace('/page.tsx', '')
+        .replace('[id]', 'example')
+        .replace('[queue]', 'reviews')
+    );
+    assert.ok(
+      unstable_doesMiddlewareMatch({
+        config,
+        url: '/' + section.toUpperCase() + '/unknown.path',
+      })
+    );
+    for (const locale of ['fa', 'en']) {
+      for (const prefix of [
+        `/${locale}/${section}`,
+        `/${locale.toUpperCase()}/${section.toUpperCase()}`,
+        `/${locale}/${section.toUpperCase()}`,
+      ]) {
+        assert.ok(
+          unstable_doesMiddlewareMatch({
+            config,
+            url: prefix + '/unknown.path',
+          }),
+          prefix
+        );
+        for (const suffix of [...routes, '/nothing']) {
+          const path = prefix + suffix;
+          const url = () => new NextRequest('http://127.0.0.1' + path);
+          role = undefined;
+          const login = await proxy(url());
+          assert.equal(login.status, 307, path);
+          const redirect = new URL(login.headers.get('location')!);
+          assert.equal(redirect.pathname, `/${locale}/auth/login`, path);
+          assert.equal(redirect.searchParams.get('callbackUrl'), path);
+          for (role of ['BUYER', section === 'seller' ? 'ADMIN' : 'SELLER']) {
+            assert.equal((await proxy(url())).status, 403, path);
+          }
+          if (prefix === `/${locale}/${section}`) {
+            role = section.toUpperCase();
+            const response = await proxy(url());
+            assert.equal(response.headers.get('x-middleware-next'), '1', path);
+            assert.equal(
+              response.headers.get('x-middleware-request-x-kk-locale'),
+              locale,
+              path
+            );
+          }
+        }
+      }
     }
   }
 });

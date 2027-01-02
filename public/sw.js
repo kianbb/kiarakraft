@@ -49,6 +49,9 @@ self.addEventListener('install', event => {
         new URL('/offline.html', self.location.origin)
       );
       await fetchStatic(request);
+      const cache = await caches.open(CACHE_NAME);
+      if (!(await cache.match(request)))
+        throw new Error('Offline shell was not cached');
       await self.skipWaiting();
     })()
   );

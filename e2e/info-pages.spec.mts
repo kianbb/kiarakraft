@@ -1,5 +1,12 @@
 import { checkLayout } from './layout.mjs';
-import { expect, locales, messages, openPage, test } from './support.mjs';
+import {
+  expect,
+  locales,
+  messages,
+  openPage,
+  signIn,
+  test,
+} from './support.mjs';
 
 for (const locale of locales) {
   const t = messages[locale];
@@ -57,14 +64,11 @@ for (const locale of locales) {
     isMobile,
   }) => {
     const page = await scenario.newPage();
-    for (const path of [
-      `/${locale}/nothing-here`,
-      `/${locale}/legal/nothing`,
-      `/${locale}/seller/nothing`,
-      ...(locale === 'fa' ? ['/nothing-here'] : []),
-    ]) {
+    async function checkMissing(path: string) {
       expect((await page.goto(path))?.status(), path).toBe(404);
-      await expect(page.locator('html')).toHaveAttribute('lang', locale);
+      if (path !== '/nothing-here')
+        expect(new URL(page.url()).pathname).toBe(path);
+      await expect(page.locator('html'), path).toHaveAttribute('lang', locale);
       await expect(page.locator('html')).toHaveAttribute(
         'dir',
         locale === 'fa' ? 'rtl' : 'ltr'
@@ -80,8 +84,16 @@ for (const locale of locales) {
           page.locator(`main a[href="/${locale}${suffix}"]`)
         ).toBeVisible();
     }
+    await checkMissing(`/${locale}/nothing-here`);
+    await checkMissing(`/${locale}/legal/nothing`);
+    if (locale === 'fa') {
+      await checkMissing('/example.com/legal/terms');
+      await checkMissing('/nothing-here');
+    }
     await checkLayout(page, isMobile);
     for (const section of [
+      'seller/nothing',
+      'admin/nothing',
       'seller/products/new',
       'seller/profile',
       'seller/orders',
@@ -90,6 +102,29 @@ for (const locale of locales) {
       await page.goto(`/${locale}/${section}`);
       expect(new URL(page.url()).pathname).toBe(`/${locale}/auth/login`);
     }
+    await signIn(page, locale, 'seller', `/${locale}/seller`);
+    await checkMissing(`/${locale}/seller/nothing`);
+    await checkLayout(page, isMobile);
+  });
+
+  test(`${locale} contact rejects a malformed domain before sending`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    let requests = 0;
+    await page.route('**/api/contact', route => {
+      requests++;
+      return route.fulfill({ json: { ok: true } });
+    });
+    await openPage(page, locale, '/contact');
+    const main = page.locator('main');
+    await main.locator('#name').fill('Sam');
+    await main.locator('#email').fill('buyer@example..com');
+    await main.locator('#message').fill('Delivery question');
+    await main.locator('button[type=submit]').click();
+    await expect(main.locator('#email-error')).toHaveText(t.auth.invalidEmail);
+    await expect(main.locator('#email')).toBeFocused();
+    expect(requests).toBe(0);
   });
 
   test(`${locale} contact keeps typed text and sends once per attempt`, async ({
@@ -99,6 +134,7 @@ for (const locale of locales) {
     const page = await scenario.newPage();
     const message = 'سؤال دربارهٔ "رنگ" < ۵\nhttps://example.invalid/?a=b&c=d';
     const payload = { name: 'Sam', email: 'buyer@example.invalid', message };
+    const release = Promise.withResolvers<void>();
     let requests = 0;
     await page.route('**/api/contact', async route => {
       expect(route.request().postDataJSON()).toEqual(payload);
@@ -111,6 +147,7 @@ for (const locale of locales) {
           status: 500,
           json: { error: 'private error text' },
         });
+      await release.promise;
       return route.fulfill({ json: { ok: true } });
     });
     await openPage(page, locale, '/contact');
@@ -125,6 +162,7 @@ for (const locale of locales) {
     expect(requests).toBe(0);
     for (const [key, value] of Object.entries(payload))
       await main.locator('#' + key).fill(value);
+    const email = main.locator('#email');
     for (const error of [
       t.contact.noAnswer,
       t.auth.tooManyAttempts,
@@ -135,9 +173,24 @@ for (const locale of locales) {
       for (const [key, value] of Object.entries(payload))
         await expect(main.locator('#' + key)).toHaveValue(value);
     }
-    await submit.click();
+    try {
+      await email.press('Enter');
+      await expect.poll(() => requests).toBe(4);
+      for (const key of Object.keys(payload)) {
+        const field = main.locator('#' + key);
+        await expect(field).toBeEnabled();
+        await expect(field).toHaveJSProperty('readOnly', true);
+      }
+      await expect(email).toBeFocused();
+      await page.keyboard.type('extra');
+      await expect(email).toHaveValue(payload.email);
+    } finally {
+      release.resolve();
+    }
     await expect(main.getByRole('status')).toHaveText(t.contact.successMessage);
     await expect(main.locator('#message')).toHaveValue('');
+    for (const key of Object.keys(payload))
+      await expect(main.locator('#' + key)).toBeEditable();
     expect(requests).toBe(4);
   });
 

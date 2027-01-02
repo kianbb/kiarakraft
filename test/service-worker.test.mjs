@@ -10,6 +10,7 @@ const source = readFileSync(
 const origin = 'https://marketplace.invalid';
 
 function worker() {
+  let skipped = false;
   const handlers = new Map();
   const stores = new Map();
   let network = async () => new Response('public asset');
@@ -32,7 +33,9 @@ function worker() {
     self: {
       location: { origin },
       addEventListener: (name, handler) => handlers.set(name, handler),
-      skipWaiting: async () => {},
+      skipWaiting: async () => {
+        skipped = true;
+      },
       clients: { claim: async () => {} },
     },
     caches,
@@ -45,6 +48,7 @@ function worker() {
   return {
     caches,
     stores,
+    skipped: () => skipped,
     network: fn => {
       network = fn;
     },
@@ -63,6 +67,26 @@ function worker() {
     },
   };
 }
+
+test('installation requires a stored offline shell before replacing v3', async () => {
+  for (const response of [
+    new Response('unavailable', { status: 503 }),
+    new Response('private', { headers: { 'Cache-Control': 'no-store' } }),
+    Response.redirect(origin + '/login'),
+  ]) {
+    const sw = worker();
+    const previous = await sw.caches.open('kiarakraft-static-v3');
+    await previous.put('/offline.html', new Response('previous shell'));
+    sw.network(async () => response);
+    await assert.rejects(sw.dispatch('install'));
+    assert.equal(sw.skipped(), false);
+    assert.equal(
+      await (await previous.match('/offline.html')).text(),
+      'previous shell'
+    );
+    assert.ok((await sw.caches.keys()).includes('kiarakraft-static-v3'));
+  }
+});
 
 test('activation deletes legacy private caches while preserving unrelated caches', async () => {
   const sw = worker();
@@ -159,6 +183,7 @@ test('only allowed static responses are cached, honoring privacy directives', as
 test('offline navigation gets the public offline shell, never a cached signed-in page', async () => {
   const sw = worker();
   await sw.dispatch('install');
+  assert.equal(sw.skipped(), true);
   sw.network(async () => {
     throw new Error('offline');
   });

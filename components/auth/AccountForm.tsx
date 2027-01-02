@@ -7,7 +7,7 @@ import {
   type UseFormReturn,
   type UseFormRegisterReturn,
 } from 'react-hook-form';
-import { z } from 'zod';
+import { emailSchema } from '@/lib/validation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/checkout/PurchasePage';
@@ -100,6 +100,7 @@ export function Field({
   autoComplete,
   help,
   optional = false,
+  readOnly,
 }: {
   label: string;
   field: UseFormRegisterReturn;
@@ -108,6 +109,7 @@ export function Field({
   autoComplete?: string;
   help?: string;
   optional?: boolean;
+  readOnly?: boolean;
 }) {
   const id = field.name;
   const props = {
@@ -115,6 +117,7 @@ export function Field({
     id,
     autoComplete,
     required: !optional,
+    readOnly,
     'aria-invalid': !!error,
     'aria-describedby':
       [error && id + '-error', help].filter(Boolean).join(' ') || undefined,
@@ -168,8 +171,7 @@ export function EmailField({ form }: { form: Form }) {
       field={form.register('email', {
         setValueAs: (value: string) => value.trim(),
         validate: value =>
-          z.string().max(254).email().safeParse(value).success ||
-          t('invalidEmail'),
+          emailSchema.safeParse(value).success || t('invalidEmail'),
       })}
       error={errors.email?.message}
     />

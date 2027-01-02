@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Field } from '@/components/auth/AccountForm';
 import { Notice } from '@/components/checkout/PurchasePage';
 import { Button } from '@/components/ui/button';
+import { emailSchema } from '@/lib/validation';
 import { useHydrated } from '@/lib/use-hydrated';
 
 type Message = { name: string; email: string; message: string };
@@ -22,7 +23,6 @@ export default function ContactForm() {
     handleSubmit,
     setError,
     reset,
-    getValues,
     formState: { errors, isSubmitting },
   } = useForm<Message>();
   const invalid = {
@@ -43,13 +43,7 @@ export default function ContactForm() {
       if (response.status === 429) return setFailure(auth('tooManyAttempts'));
       const result = await response.json();
       if (response.ok && result?.ok === true) {
-        const current = getValues();
-        if (
-          current.name === values.name &&
-          current.email === values.email &&
-          current.message === values.message
-        )
-          reset();
+        reset();
         setSent(true);
         return;
       }
@@ -90,6 +84,7 @@ export default function ContactForm() {
     >
       <fieldset disabled={!hydrated} className="min-w-0 space-y-5">
         <Field
+          readOnly={isSubmitting}
           label={t('name')}
           autoComplete="name"
           field={register('name', {
@@ -99,12 +94,13 @@ export default function ContactForm() {
           error={errors.name?.message}
         />
         <Field
+          readOnly={isSubmitting}
           label={t('email')}
           type="email"
           autoComplete="email"
           field={register('email', {
             validate: value =>
-              /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) || invalid.email,
+              emailSchema.safeParse(value).success || invalid.email,
           })}
           error={errors.email?.message}
         />
@@ -120,6 +116,7 @@ export default function ContactForm() {
                   value.length <= 2000) ||
                 invalid.message,
             })}
+            readOnly={isSubmitting}
             id="message"
             dir="auto"
             required
@@ -141,7 +138,8 @@ export default function ContactForm() {
         {failure && <Notice>{failure}</Notice>}
         <Button
           type="submit"
-          disabled={!hydrated || isSubmitting}
+          disabled={!hydrated}
+          aria-disabled={isSubmitting}
           className="w-full sm:w-auto"
         >
           {isSubmitting ? t('sending') : t('send')}

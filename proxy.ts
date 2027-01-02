@@ -48,26 +48,12 @@ export default async function proxy(req: NextRequest) {
   const headers = new Headers(req.headers);
   headers.set('x-kk-locale', pathSegments[0] === 'en' ? 'en' : 'fa');
 
-  if (isLocalePrefixed && isProtectedPath) {
-    // Never pass an unrecognized seller path through to a protected handler.
-    // Rewrite it out of that tree entirely, even if a new route is added.
-    if (
-      pathSegments[1] === 'seller' &&
-      !/^\/(fa|en)\/seller(?:\/(?:onboarding|orders|profile|settings|products(?:\/(?:new|[^/]+\/edit))?))?\/?$/.test(
-        pathname
-      )
-    ) {
-      return NextResponse.rewrite(new URL('/_missing/seller-page', req.url), {
-        request: { headers },
-      });
-    }
-
-    // Check authentication for protected paths
+  if (isProtectedPath) {
+    const locale = pathSegments[0].toLowerCase();
     const session = await auth();
 
     if (!session?.user) {
       // Redirect to login with callback
-      const locale = pathSegments[0];
       const loginUrl = new URL(`/${locale}/auth/login`, req.url);
       // Relative path: req.url's host can differ from the browser's
       // (for example localhost versus 127.0.0.1), which made the login
@@ -87,11 +73,11 @@ export default async function proxy(req: NextRequest) {
       // Browser navigation to the seller's daily pages has a way home.
       // Keep the JSON denial for other clients and protected routes.
       if (
-        /^\/(fa|en)\/seller(?:\/(products|orders))?\/?$/.test(pathname) &&
+        /^\/(fa|en)\/seller(?:\/(products|orders))?\/?$/i.test(pathname) &&
         (req.headers.get('accept')?.includes('text/html') ||
           req.headers.get('rsc') === '1')
       ) {
-        return NextResponse.redirect(new URL(`/${pathSegments[0]}`, req.url));
+        return NextResponse.redirect(new URL(`/${locale}`, req.url));
       }
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
@@ -110,6 +96,10 @@ export default async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Localized page paths can contain dots. Leave root assets and APIs alone.
-  matcher: ['/((?!_next|.*\\..*|api).*)', '/en/:path*', '/fa/:path*'],
+  // Include dotted localized and protected paths, even before locale selection.
+  matcher: [
+    '/((?!_next|.*\\..*|api).*)',
+    '/:locale([eE][nN]|[fF][aA])/:path*',
+    '/:section([sS][eE][lL][lL][eE][rR]|[aA][dD][mM][iI][nN])/:path*',
+  ],
 };

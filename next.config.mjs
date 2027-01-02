@@ -97,6 +97,16 @@ const nextConfig = {
       bodySizeLimit: '2mb', // Limit server action body size
     },
   },
+  // Dotted URLs can skip the locale proxy. After serving real files, keep
+  // unsupported prefixes out of [locale] and let the global 404 render.
+  rewrites: async () => ({
+    afterFiles: [
+      {
+        source: '/:prefix((?!fa/|en/|api/|_next/)[^/]+)/:path+',
+        destination: '/fa/404',
+      },
+    ],
+  }),
   headers: async () => [
     ...(isStaging
       ? [
