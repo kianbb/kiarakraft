@@ -234,9 +234,23 @@ function testRedaction() {
   assert.equal(JSON.parse(info[0]).fields.message, scrubbed);
 }
 
-function testClientBoundaries() {
-  let enabled = false;
+async function testClientBoundaries() {
   const error = new Error('Synthetic render failure for buyer@example.invalid');
+  const pageError = new Error(error.message);
+  const idle: (() => Promise<void>)[] = [];
+  const telemetry = loadRoute<typeof import('../lib/client-telemetry')>(
+    'lib/client-telemetry.ts',
+    {},
+    {
+      globals: {
+        window: Object.assign(new EventTarget(), {
+          requestIdleCallback: (callback: () => Promise<void>) =>
+            idle.push(callback),
+        }),
+        document: { readyState: 'complete' },
+      },
+    }
+  );
   const captured: unknown[] = [];
   const logs: unknown[][] = [];
   const dependencies = {
@@ -249,10 +263,7 @@ function testClientBoundaries() {
     'next/link': 'a',
     'lucide-react': { AlertTriangle: 'svg', RefreshCw: 'svg' },
     '@/components/ui/button': { Button: 'button' },
-    '@sentry/nextjs': {
-      isEnabled: () => enabled,
-      captureException: (exception: unknown) => captured.push(exception),
-    },
+    '@/lib/client-telemetry': telemetry,
   };
   const options = {
     console: { ...console, error: (...args: unknown[]) => logs.push(args) },
@@ -266,14 +277,23 @@ function testClientBoundaries() {
   const boundary = new ErrorBoundary({ children: null });
   const renderFailures = () => {
     boundary.componentDidCatch(error);
-    const fallback = LocaleError({ error, retry: () => {} });
+    const fallback = LocaleError({ error: pageError, retry: () => {} });
     assert.doesNotMatch(JSON.stringify(fallback), /buyer@example.invalid/);
   };
   renderFailures();
-  assert.deepEqual(captured, []);
-  enabled = true;
+  assert.equal(captured.length, 0);
+  telemetry.startClientTelemetry(async () => ({
+    captureException(exception) {
+      captured.push(exception);
+      return 'event-id';
+    },
+    captureRouterTransitionStart() {},
+  }));
+  await idle[0]();
   renderFailures();
-  assert.deepEqual(captured, [error, error]);
+  assert.equal(captured.length, 2);
+  assert.equal(captured[0], error);
+  assert.equal(captured[1], pageError);
   assert.equal(logs.length, 4);
   assert.ok(!JSON.stringify(logs).includes('buyer@example.invalid'));
 }
@@ -472,7 +492,7 @@ async function run() {
   await testMalformedAddress();
   await testAuthJsonBoundary();
   testRedaction();
-  testClientBoundaries();
+  await testClientBoundaries();
   await testRequestHook();
   await testEmailAdapter();
   for (const [locale, direction, resetTitle, sellerInstruction] of [
@@ -513,6 +533,7 @@ async function run() {
     }).outputText;
     for (const mode of ['missing', 'server', 'public', 'staging', 'preview']) {
       const recorded: Parameters<typeof Sentry.init>[0][] = [];
+      let browserLoad: (() => Promise<unknown>) | undefined;
       const env = {
         NODE_ENV: 'production',
         ...(mode === 'server' ? { SENTRY_DSN: dsn } : {}),
@@ -545,12 +566,19 @@ async function run() {
               withStaticSpan: Sentry.withStaticSpan,
               httpIntegration: (options: object) => ({ name: 'Http', options }),
             };
+          if (id === './lib/client-telemetry')
+            return {
+              startClientTelemetry(load: () => Promise<unknown>) {
+                browserLoad = load;
+              },
+            };
           if (id === './lib/telemetry-policy') return telemetryPolicy;
           if (id === './lib/deployment-policy')
             return { isStagingDeployment: () => isStagingDeployment(env) };
           throw new Error('Unexpected dependency in telemetry configuration');
         },
       });
+      if (browserLoad) await browserLoad();
       assert.equal(
         recorded.length,
         Number(mode === 'public' || (mode === 'server' && !isBrowser)),

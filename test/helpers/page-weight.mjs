@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import sanitizeHtml from 'sanitize-html';
 
-const limitsKB = { default: 215, '/fa/auth/login': 225 };
+// Target: 200. Raise a limit only with a reason in the commit message.
+const limitsKB = { default: 205, '/fa/contact': 212, '/fa/auth/login': 212 };
 const pages = [
   '/fa',
   '/fa/explore',

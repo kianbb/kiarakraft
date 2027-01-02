@@ -17,6 +17,10 @@ Public pages should send less to the phone. Nothing a visitor sees or can do may
    A missing group shows "[Missing: ...]" to the visitor, so add a unit test that follows the imports of each page and its layouts, collects the groups used by client components, including computed names such as `useTranslations(kind)`, and fails when a page does not provide one. Error and not-found pages count too. Move no texts between groups.
 4. **Keep it that way.** Add a check to `npm run test:application` that loads the public pages from the built site, adds up the gzip size of their first-load scripts (ignore `nomodule`), and fails above the limit. Cover home, explore, product, shop, sell, help, contact, login and cart in Persian. Put the limits in one place. Claude sets the final numbers after measuring; start with 215 KB, and 225 KB for login.
 
+## Added after the first round
+
+5. **Sentry after the page is ready.** It added 39 KB to every page, even without a DSN. It now loads when the page has loaded and the browser is idle. Up to 10 earlier errors are kept and reported then. The trace of the first page load is lost. Without a DSN nothing is downloaded.
+
 ## Limits
 
 - No new dependency, no visual change, no change to texts, routes, tests' meaning or the order of providers.

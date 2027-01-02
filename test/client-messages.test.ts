@@ -13,7 +13,7 @@ const entries = readdirSync('app', { recursive: true, encoding: 'utf8' })
     )
   )
   .map(file => join('app', file));
-const program = ts.createProgram(entries, {
+const program = ts.createProgram([...entries, 'instrumentation-client.ts'], {
   jsx: ts.JsxEmit.Preserve,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -30,7 +30,7 @@ function entry(path: string) {
   return source;
 }
 
-function dependencies(source: ts.SourceFile) {
+function dependencies(source: ts.SourceFile, staticOnly = false) {
   const files: ts.SourceFile[] = [];
   const hooks = new Set<string>();
   const imports: string[] = [];
@@ -69,7 +69,9 @@ function dependencies(source: ts.SourceFile) {
       add(node.moduleSpecifier);
     } else if (
       ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword
+      ((!staticOnly && node.expression.kind === ts.SyntaxKind.ImportKeyword) ||
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === 'require'))
     ) {
       add(node.arguments[0]);
     }
@@ -79,7 +81,7 @@ function dependencies(source: ts.SourceFile) {
   return { files, imports, hooks };
 }
 
-function graph(root: ts.SourceFile) {
+function graph(root: ts.SourceFile, staticOnly = false) {
   const seen = new Set<ts.SourceFile>();
   const clients = new Set<ts.SourceFile>();
   const imports = new Set<string>();
@@ -97,7 +99,7 @@ function graph(root: ts.SourceFile) {
     if ((client ? clients : seen).has(source)) return;
     seen.add(source);
     if (client) clients.add(source);
-    const deps = dependencies(source);
+    const deps = dependencies(source, staticOnly);
     for (const name of deps.imports) imports.add(name);
     for (const file of deps.files) walk(file, client);
   }
@@ -185,6 +187,22 @@ test('shared layout imports stay free of dialogs, selects and Zod', () => {
     assert.doesNotMatch(file.fileName, /ui\/(dialog|select)\.tsx$/);
   for (const name of imports)
     assert.doesNotMatch(name, /^(zod(\/|$)|@radix-ui\/react-(dialog|select)$)/);
+});
+
+test('Sentry stays out of client instrumentation, the shared layout and client components', () => {
+  const checked = new Set<ts.SourceFile>();
+  for (const path of ['instrumentation-client.ts', ...entries]) {
+    const { seen, clients } = graph(entry(path), true);
+    const shared =
+      path === 'instrumentation-client.ts' ||
+      path === 'app/[locale]/layout.tsx';
+    for (const file of shared ? seen : clients) {
+      if (checked.has(file)) continue;
+      checked.add(file);
+      for (const name of dependencies(file, true).imports)
+        assert.doesNotMatch(name, /^@sentry\//, file.fileName);
+    }
+  }
 });
 
 test('each client translation group is supplied by an enclosing layout', () => {

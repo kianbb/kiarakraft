@@ -39,6 +39,9 @@ function load<T>(
   const modules = {
     ...dependencies,
     './lib/telemetry-policy': telemetryPolicy,
+    './lib/client-telemetry': {
+      startClientTelemetry: () => assert.fail('Unexpected browser telemetry'),
+    },
     './deployment-policy': policy,
     '@/lib/deployment-policy': policy,
     './lib/deployment-policy': policy,

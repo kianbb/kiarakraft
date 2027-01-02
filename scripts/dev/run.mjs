@@ -72,6 +72,7 @@ async function main() {
       for (const file of [
         'chooseLocale',
         'client-messages',
+        'client-telemetry',
         'valid-email',
         'info-pages',
         'class-merge',
