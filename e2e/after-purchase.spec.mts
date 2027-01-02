@@ -31,6 +31,10 @@ for (const locale of locales) {
       const page = await scenario.newPage();
       const path = `/${locale}/account/orders`;
       await signIn(page, locale, 'buyer', path);
+      await openPage(page, locale, '/account/orders');
+      // next-auth reads the session twice on loading. A late good answer
+      // would undo the failure simulated below.
+      await page.waitForLoadState('networkidle');
       const order = page.locator(`a[href="${path}/${scenario.search}"]`);
       const menu = page.locator('#site-user-menu');
       await expect(order).toBeVisible();

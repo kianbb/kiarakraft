@@ -45,6 +45,9 @@ export function useConfirmedUser(expected?: string) {
     (result.session === data || (!data && result.state === 'changed'))
       ? result.state
       : 'pending';
+  // A result counts once. Without this, an earlier failure would match again
+  // at the next sign-out and hide it.
+  if (result && check === 'pending') setResult(undefined);
 
   useEffect(() => {
     if (status === 'loading' || check === 'changed') return;
