@@ -180,13 +180,15 @@ function Maker({
               <div key={key} className="flex flex-wrap gap-x-4 py-2">
                 <dt className="basis-44 font-semibold">{t(key)}</dt>
                 <dd className="min-w-0 grow basis-52">
-                  <Original
-                    text={
-                      key === 'phone' || key === 'location'
+                  {key === 'bio' ? (
+                    <Original text={value} />
+                  ) : (
+                    <bdi lang={contentLang(value, locale)}>
+                      {key === 'phone' || key === 'location'
                         ? displayDigits(value, locale)
-                        : value
-                    }
-                  />
+                        : value}
+                    </bdi>
+                  )}
                 </dd>
               </div>
             )

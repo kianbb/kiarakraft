@@ -758,6 +758,9 @@ export async function openPage(page: Page, locale: Locale, route = '') {
       name: new RegExp(messages[locale].navigation.cart),
     })
   ).toBeVisible();
+  // React streams late content into hidden containers before moving it into
+  // place. Until then a field can be in the document twice.
+  await expect(page.locator('div[hidden][id^="S:"]')).toHaveCount(0);
 }
 
 export async function signIn(
