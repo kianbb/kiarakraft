@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Notice } from '@/components/checkout/PurchasePage';
@@ -81,6 +81,9 @@ function requestFor(order: OperatorOrder, action: Action, draft: Draft) {
             : 'cancel',
       expectedStatus: order.status,
       expectedShipping: shipping?.updatedAt ?? null,
+      ...(action === 'cancel' && {
+        expectedPayment: order.payment?.status ?? null,
+      }),
       ...(action === 'send' && { trackingNo, notes }),
       ...(!shipping && action !== 'cancel' && { method }),
     },
@@ -92,11 +95,18 @@ async function write(order: OperatorOrder, action: Action, draft: Draft) {
     const { url, method, body } = requestFor(order, action, draft);
     const response = await fetch(url, {
       method,
+      signal: AbortSignal.timeout(20_000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     if (response.status === 403 || response.status === 401) return 'denied';
     if (response.status === 429) return 'later';
+    if (response.status === 409 && action === 'confirm') {
+      const conflict = await response.json();
+      return conflict.error === 'STOCK_UNAVAILABLE'
+        ? 'stockUnavailable'
+        : 'changed';
+    }
     if (response.status === 409 || response.status === 404) return 'changed';
     if (response.status === 400 && action === 'confirm')
       return (await response.json()).error === 'AMOUNT_MISMATCH'
@@ -135,6 +145,7 @@ export function OrderActions({
 }) {
   const t = useTranslations('operatorOrders');
   const checkout = useTranslations('checkout');
+  const seller = useTranslations('seller');
   const locale = useLocale();
   const router = useRouter();
   const [draft, setDraft] = useState(blank);
@@ -149,7 +160,7 @@ export function OrderActions({
   const writing = useRef(false);
   const { next, status, shipping } = order;
   const editable =
-    shipping &&
+    shipping?.historyReadable &&
     (status === 'SHIPPED' || status === 'DELIVERED') &&
     shipping.status !== 'RETURNED';
   const missingShipment =
@@ -164,10 +175,16 @@ export function OrderActions({
   const canCancel =
     (status === 'PENDING' || status === 'PAID') &&
     (!shipping || shipping.status === 'PROCESSING');
+  const pickup = (shipping?.method ?? draft.method) === 'PICKUP';
   const email =
     target === 'confirm' ||
     (order.payment?.status === 'PAID' &&
-      (target === 'send' || target === 'deliver'));
+      ((target === 'send' && !pickup) || target === 'deliver'));
+
+  // Tracking saves and retry reads have no dialog to restore focus.
+  useEffect(() => {
+    if (message === 'saved') feedback.current?.focus();
+  }, [message]);
 
   async function save(action: Action | null) {
     if (writing.current) return;
@@ -179,7 +196,7 @@ export function OrderActions({
       try {
         const response = await fetch(
           `/api/admin/orders/${encodeURIComponent(order.id)}?locale=${locale}`,
-          { cache: 'no-store' }
+          { cache: 'no-store', signal: AbortSignal.timeout(10_000) }
         );
         if (!response.ok) throw new Error();
         const current: OperatorOrder = await response.json();
@@ -203,7 +220,7 @@ export function OrderActions({
 
   function input(name: keyof Draft) {
     return {
-      disabled: pending,
+      disabled: pending || retry === 'saved',
       value: draft[name],
       onChange: (
         event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -221,11 +238,13 @@ export function OrderActions({
     <section className="space-y-4 rounded-panel border bg-card p-4 sm:p-6">
       <h2 className="text-intro font-bold">{t('next')}</h2>
       {message && (
-        <div ref={feedback} tabIndex={-1}>
+        <div
+          ref={feedback}
+          tabIndex={-1}
+          role={message === 'saved' ? 'status' : undefined}
+        >
           {message === 'saved' ? (
-            <p role="status" className="font-semibold text-success">
-              {t(message)}
-            </p>
+            <p className="font-semibold text-success">{t(message)}</p>
           ) : (
             <Notice>
               <p>{t(message)}</p>
@@ -267,7 +286,13 @@ export function OrderActions({
         </div>
       )}
       {!main && (
-        <p className={next === 'moneyHeld' ? 'font-bold text-warning' : ''}>
+        <p
+          className={
+            next === 'moneyHeld' || next === 'repair'
+              ? 'font-bold text-warning'
+              : ''
+          }
+        >
           {t(next)}
         </p>
       )}
@@ -422,6 +447,9 @@ export function OrderActions({
                   amount: formatPrice(order.totalToman, locale),
                   id: displayOrderNumber(order.id, locale),
                 })}
+                {target === 'send' && pickup && (
+                  <span className="mt-2 block">{seller('confirmPickup')}</span>
+                )}
                 {email && <span className="mt-2 block">{t('email')}</span>}
                 {target === 'cancel' && status === 'PAID' && (
                   <span className="mt-2 block font-bold text-warning">

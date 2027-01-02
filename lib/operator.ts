@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
@@ -9,7 +10,9 @@ export async function currentOperator() {
     where: { id: user.id },
     select: { id: true, role: true, name: true, email: true },
   });
-  return account?.role === 'ADMIN' ? account : null;
+  if (account?.role !== 'ADMIN') return null;
+  scheduleDueJobs();
+  return account;
 }
 
 export async function requireOperator(locale: string) {

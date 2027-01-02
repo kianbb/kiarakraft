@@ -100,36 +100,48 @@ export function OrderDetails({ initial }: { initial: OperatorOrder }) {
                   )}
                 </p>
                 <h3 className="font-semibold">{t('history')}</h3>
-                <ol role="list" className="space-y-4 border-s-2 ps-4">
-                  <li>
-                    {t('created')}
-                    <p className="text-caption text-muted-foreground">
-                      <OrderDate date={new Date(shipping.createdAt)} showTime />
-                    </p>
-                  </li>
-                  {shipping.history.map((event, i) => (
-                    <li key={i} className="space-y-1">
-                      {event.metadata ? (
-                        t('edited')
-                      ) : (
-                        <OrderStatus status={event.status} />
-                      )}
+                {!shipping.historyReadable ? (
+                  <p className="font-semibold text-warning">
+                    {t(order.next === 'repair' ? 'noHistory' : 'repair')}
+                  </p>
+                ) : (
+                  <ol role="list" className="space-y-4 border-s-2 ps-4">
+                    <li>
+                      {t('created')}
                       <p className="text-caption text-muted-foreground">
-                        <OrderDate date={new Date(event.timestamp)} showTime />
+                        <OrderDate
+                          date={new Date(shipping.createdAt)}
+                          showTime
+                        />
                       </p>
-                      {event.trackingNo && (
-                        <p>
-                          <Text value={event.trackingNo} />
-                        </p>
-                      )}
-                      {event.notes && (
-                        <p className="whitespace-pre-wrap">
-                          <Text value={event.notes} />
-                        </p>
-                      )}
                     </li>
-                  ))}
-                </ol>
+                    {shipping.history.map((event, i) => (
+                      <li key={i} className="space-y-1">
+                        {event.metadata ? (
+                          t('edited')
+                        ) : (
+                          <OrderStatus status={event.status} />
+                        )}
+                        <p className="text-caption text-muted-foreground">
+                          <OrderDate
+                            date={new Date(event.timestamp)}
+                            showTime
+                          />
+                        </p>
+                        {event.trackingNo && (
+                          <p>
+                            <Text value={event.trackingNo} />
+                          </p>
+                        )}
+                        {event.notes && (
+                          <p className="whitespace-pre-wrap">
+                            <Text value={event.notes} />
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </>
             )}
           </section>

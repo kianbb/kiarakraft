@@ -1,5 +1,6 @@
 import * as listingTitle from '../lib/listing-title';
 import * as jsonInput from '../lib/json-input';
+import * as fulfillment from '../lib/fulfillment';
 import assert from 'node:assert/strict';
 import { NextRequest, NextResponse } from 'next/server';
 import * as orderPreflight from '../lib/orderPreflight';
@@ -129,6 +130,7 @@ async function main() {
   let configuredAdapter: typeof OfflineAdapter | null = OfflineAdapter;
   let checkoutReads = 0;
   let checkoutWrites = 0;
+  let checkoutStatus = 'PENDING';
   const product = {
     title: 'Synthetic craft',
     active: true,
@@ -141,6 +143,7 @@ async function main() {
     'app/api/payments/create/route.ts',
     {
       '@/lib/json-input': jsonInput,
+      '@/lib/fulfillment': fulfillment,
       '@/lib/listing-title': listingTitle,
       'next/server': { NextResponse },
       '@/lib/auth': {
@@ -155,7 +158,10 @@ async function main() {
             },
           },
           order: {
-            findFirst: async () => ({ totalToman: 2000 }),
+            findFirst: async () => ({
+              status: checkoutStatus,
+              totalToman: 2000,
+            }),
             findUnique: async () => ({ status: 'PENDING' }),
           },
           orderItem: { findMany: async () => [{ ...item, product }] },
@@ -230,6 +236,10 @@ async function main() {
   };
   const offOrigin = await POST(checkoutRequest());
   assert.equal(offOrigin.status, 500);
+  configuredAdapter = OfflineAdapter;
+  for (checkoutStatus of ['PAID', 'CANCELED']) {
+    assert.equal((await POST(checkoutRequest())).status, 409);
+  }
   assert.equal(checkoutWrites, 1);
   console.log(
     '✓ Offline initiation and owned redirects pass while external payment paths stay closed'

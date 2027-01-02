@@ -792,9 +792,16 @@
       "PAID": "To send",
       "SHIPPED": "On the way",
       "DELIVERED": "Delivered",
+      "RETURNED": "Returned to sender",
       "CANCELED": "Cancelled",
       "ALL": "All"
-    }
+    },
+    "otherTabs": "No matches in this tab. Other tabs have matching orders.",
+    "allResults": "Show all matches",
+    "recordFirst": "Record the existing shipment before marking this order as delivered.",
+    "stockUnavailable": "The money arrived, but an item is unavailable or there isn’t enough stock. Nothing was recorded. Make your own note of the transfer. You can cancel the order and return the money to the buyer outside the site.",
+    "repair": "The shipment history is unreadable. Contact support to repair the record.",
+    "noHistory": "Shipment history is unavailable."
   },
   "admin": {
     "dashboard": "Admin Dashboard",

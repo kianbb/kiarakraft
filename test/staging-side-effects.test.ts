@@ -730,6 +730,8 @@ async function run() {
     ['fa', 'order_paid', /پرداخت سفارش شما با موفقیت انجام شد/, /تأیید شد/],
     ['en', 'order_shipped', /order was shipped/, /order was shipped/],
     ['fa', 'order_shipped', /ارسال شد/, /ارسال شد/],
+    ['en', 'order_delivered', /successfully delivered/, /delivered/],
+    ['fa', 'order_delivered', /تحویل داده شده/, /تحویل داده شده/],
   ] as const) {
     const results = await normalPush.module.sendNotification(
       { ...notice, type, data: { ...notice.data, locale } },
@@ -739,6 +741,11 @@ async function run() {
     assert.ok(results.every(result => result.success));
     assert.match(normalPush.content.email, email);
     assert.match(normalPush.content.push, push);
+    if (type === 'order_delivered')
+      assert.doesNotMatch(
+        normalPush.content.email + normalPush.content.push,
+        /to your address|به نشانی|به آدرس/i
+      );
     assert.equal(
       normalPush.content.idempotencyKey,
       'notification/synthetic-job'

@@ -109,3 +109,149 @@ for (const locale of locales) {
     await checkLayout(page, isMobile);
   });
 }
+
+for (const locale of locales) {
+  const t = messages[locale].operatorOrders;
+
+  test(`${locale} unavailable stock leaves the transfer for manual follow-up`, async ({
+    scenario,
+  }) => {
+    await scenario.addTransfer(await scenario.addBowlListing(0));
+    const page = await scenario.newPage();
+    await signIn(
+      page,
+      locale,
+      'admin',
+      `/${locale}/admin/orders/${scenario.search}`
+    );
+    const main = page.getByRole('main');
+    const amount = main.getByLabel(t.amount);
+    const reference = main.getByLabel(t.reference);
+    await amount.fill('۱۰۰٬۰۰۰');
+    await reference.fill('Manual record');
+    await main.getByRole('button', { name: t.confirm, exact: true }).click();
+    const accept = page
+      .getByRole('dialog')
+      .getByRole('button', { name: t.accept });
+    await accept.click();
+    await expect(main.getByRole('alert')).toContainText(t.stockUnavailable);
+    await expect(amount).toHaveValue('۱۰۰٬۰۰۰');
+    await expect(reference).toHaveValue('Manual record');
+    await main.getByRole('button', { name: t.cancel, exact: true }).click();
+    await accept.click();
+    await expect(main.getByText(t.cancelled, { exact: true })).toBeVisible();
+    await expect(main.getByText(t.moneyHeld)).toHaveCount(0);
+  });
+
+  for (const kind of ['sent', 'broken'] as const) {
+    test(`${locale} legacy shipment • ${kind}`, async ({ scenario }) => {
+      await scenario.addTransfer(await scenario.addBowlListing(1), kind);
+      const page = await scenario.newPage();
+      await signIn(
+        page,
+        locale,
+        'admin',
+        `/${locale}/admin/orders/${scenario.search}`
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByText(kind === 'sent' ? t.recordFirst : t.repair)
+      ).toBeVisible();
+      await expect(
+        main.getByRole('button', { name: t.deliver, exact: true })
+      ).toHaveCount(0);
+      if (kind === 'broken') {
+        await expect(main.getByRole('button')).toHaveCount(0);
+      } else {
+        await main.getByRole('combobox').selectOption('STANDARD');
+        await main.getByRole('button', { name: t.sync }).click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).not.toContainText(t.email);
+        await dialog.getByRole('button', { name: t.accept }).click();
+        await expect(
+          main.getByRole('button', { name: t.deliver, exact: true })
+        ).toBeVisible();
+      }
+    });
+  }
+
+  test(`${locale} timeouts, pickup, tracking focus and returned search`, async ({
+    scenario,
+  }) => {
+    await scenario.addTransfer(await scenario.addBowlListing(2));
+    const page = await scenario.newPage();
+    const path = `/${locale}/admin/orders`;
+    const id = scenario.search;
+    await signIn(page, locale, 'admin', path + '/' + id);
+    const main = page.getByRole('main');
+    const dialog = page.getByRole('dialog');
+    const accept = dialog.getByRole('button', { name: t.accept });
+    const button = (name: string) =>
+      main.getByRole('button', { name, exact: true });
+    const amount = main.getByLabel(t.amount);
+    const reference = main.getByLabel(t.reference);
+    await amount.fill('100000');
+    await reference.fill('Bank transfer');
+    // Expire just the requested deadline, without waiting for a real timeout.
+    const expire = (deadline: number) =>
+      page.evaluate(ms => {
+        const timeout = AbortSignal.timeout;
+        AbortSignal.timeout = delay => {
+          if (delay !== ms) return timeout.call(AbortSignal, delay);
+          AbortSignal.timeout = timeout;
+          return AbortSignal.abort(new DOMException('Expired', 'TimeoutError'));
+        };
+      }, deadline);
+    await button(t.confirm).click();
+    await expire(20_000);
+    await accept.click();
+    await expect(main.getByText(t.unchanged)).toBeVisible();
+    await expect(reference).toHaveValue('Bank transfer');
+    await button(t.confirm).click();
+    await expire(10_000);
+    await accept.click();
+    await expect(main.getByText(t.loadFailed)).toBeVisible();
+    await expect(reference).toBeDisabled();
+    await expect(amount).toBeDisabled();
+    await button(t.retry).click();
+    await main.getByRole('combobox').selectOption('PICKUP');
+    await button(t.send).click();
+    await expect(dialog).not.toContainText(t.email);
+    await expect(dialog).toContainText(messages[locale].seller.confirmPickup);
+    await accept.click();
+    const code = id + 'A۱۲٣Z';
+    await main.getByLabel(t.newTracking).fill(code);
+    await button(t.tracking).click();
+    await expect(
+      main.getByText(id + 'A123Z', { exact: true }).first()
+    ).toBeVisible();
+    await expect(
+      main.getByRole('status').filter({ hasText: t.saved })
+    ).toBeFocused();
+    await button(t.return).click();
+    await accept.click();
+    await expect(main.getByText(t.returned, { exact: true })).toBeVisible();
+    await openPage(
+      page,
+      locale,
+      '/admin/orders?status=SHIPPED&q=' + encodeURIComponent(code)
+    );
+    await expect(main.getByText(t.otherTabs, { exact: false })).toBeVisible();
+    await main.getByRole('link', { name: t.allResults }).click();
+    await expect(page).toHaveURL(
+      url =>
+        url.searchParams.get('status') === 'ALL' &&
+        url.searchParams.get('q') === code
+    );
+    await main
+      .getByRole('navigation', { name: t.filter })
+      .getByRole('link', { name: new RegExp(t.tabs.RETURNED) })
+      .click();
+    await expect(page).toHaveURL(
+      url => url.searchParams.get('status') === 'RETURNED'
+    );
+    await expect(main.locator(`a[href="${path}/${id}"]`)).toContainText(
+      t.returned
+    );
+  });
+}

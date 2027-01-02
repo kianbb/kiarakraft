@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import '../scripts/dev/guard-test.mjs';
 import * as jsonInput from '../lib/json-input';
+import * as fulfillment from '../lib/fulfillment';
 import { prisma } from '../lib/prisma';
 import * as orderStock from '../lib/orderStock';
 import * as orderClaim from '../lib/offline-payment-order';
@@ -39,6 +40,7 @@ async function checkGallerySettlement(
   const dependencies = {
     'next/server': { NextResponse },
     '@/lib/json-input': jsonInput,
+    '@/lib/fulfillment': fulfillment,
     '@/lib/auth': { auth: async () => ({ user: admin }) },
     '@/lib/prisma': {
       prisma: {
@@ -181,6 +183,7 @@ async function checkReturnTransitions(
       '@/lib/auth': { auth: async () => ({ user: { id: userId, role } }) },
       '@/lib/csrf': { withCSRF: (handler: ReturnHandler) => handler },
       '@/lib/json-input': jsonInput,
+      '@/lib/fulfillment': fulfillment,
       '@/lib/prisma': {
         prisma: {
           returnRequest: prisma.returnRequest,

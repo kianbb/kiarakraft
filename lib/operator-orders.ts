@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
+import { readableHistory } from './fulfillment';
 import { latinDigits, displayDigits } from './digits';
 import { listingTitleTranslations, translatedTitle } from './listing-title';
 import { allowedShippingStatuses, shippingStatuses } from './orderStatus';
@@ -9,6 +10,7 @@ export const tabs = [
   'PAID',
   'SHIPPED',
   'DELIVERED',
+  'RETURNED',
   'CANCELED',
   'ALL',
 ] as const;
@@ -31,21 +33,40 @@ const statuses = {
   CANCELED: ['CANCELED', 'CANCELLED'],
 };
 
+// Legacy orders can have a return on the order itself. Current returns
+// preserve the order status and only change the shipment.
+const returned: Prisma.OrderWhereInput = {
+  OR: [
+    { status: 'RETURNED' },
+    {
+      status: { in: Object.values(statuses).flat() },
+      shipping: { is: { status: 'RETURNED' } },
+    },
+  ],
+};
+function tabWhere(tab: Tab): Prisma.OrderWhereInput {
+  if (tab === 'ALL') return {};
+  if (tab === 'RETURNED') return returned;
+  return { status: { in: statuses[tab] }, NOT: returned };
+}
+
 export async function countsByTab(
   tx: Prisma.TransactionClient,
   where: Prisma.OrderWhereInput = {}
 ) {
   const groups = await tx.order.groupBy({
     by: ['status'],
-    where,
+    where: { AND: [where, { NOT: returned }] },
     _count: true,
   });
+  const returns = await tx.order.count({ where: { AND: [where, returned] } });
   function count(tab: Tab) {
+    if (tab === 'RETURNED') return returns;
     return groups.reduce(
       (sum, row) =>
         sum +
         (tab === 'ALL' || statuses[tab].includes(row.status) ? row._count : 0),
-      0
+      tab === 'ALL' ? returns : 0
     );
   }
   return Object.fromEntries(tabs.map(tab => [tab, count(tab)])) as Record<
@@ -61,7 +82,7 @@ const summary = {
   totalToman: true,
   user: { select: { name: true, email: true } },
   payment: { select: { status: true, gateway: true } },
-  shipping: { select: { status: true } },
+  shipping: { select: { status: true, history: true } },
 } satisfies Prisma.OrderSelect;
 
 function nextStep({
@@ -71,10 +92,18 @@ function nextStep({
 }: Prisma.OrderGetPayload<{ select: typeof summary }>) {
   if (status === 'CANCELED' || status === 'CANCELLED')
     return payment?.status === 'PAID' ? 'moneyHeld' : 'cancelled';
-  if (shipping?.status === 'RETURNED') return 'returned';
+  if (status === 'RETURNED' || shipping?.status === 'RETURNED')
+    return 'returned';
+  if (status === 'SHIPPED' && !shipping) return 'recordFirst';
+  if (
+    shipping &&
+    !readableHistory(shipping.history ?? {}) &&
+    status !== 'PENDING'
+  )
+    return 'repair';
   if (status === 'DELIVERED') return 'delivered';
   if (status === 'SHIPPED')
-    return !shipping || ['SHIPPED', 'PROCESSING'].includes(shipping.status)
+    return shipping && ['SHIPPED', 'PROCESSING'].includes(shipping.status)
       ? 'deliver'
       : 'review';
   if (shipping && shipping.status !== 'PROCESSING') return 'review';
@@ -107,25 +136,38 @@ function title(
   );
 }
 
-function search(q: string): Prisma.OrderWhereInput {
+async function search(
+  tx: Prisma.TransactionClient,
+  q: string
+): Promise<Prisma.OrderWhereInput> {
   if (!q) return {};
   const latin = latinDigits(q);
+  // Older tracking codes can mix all three scripts within one code.
+  // Normalize only legacy matches, without rewriting shipment history.
+  const legacy = /\d/.test(latin)
+    ? await tx.$queryRaw<{ orderId: string }[]>`
+    SELECT "orderId" FROM "OrderShipping"
+    WHERE "trackingNo" ~ '[۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩]'
+      AND strpos(lower(translate("trackingNo",'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789')), lower(${latin})) > 0
+  `
+    : [];
   const terms = new Set([q, latin, displayDigits(latin, 'fa')]);
-  return {
-    OR: [...terms].flatMap(term => {
-      const match = {
-        contains: term.replace(/[\\%_]/g, '\\$&'),
-        mode: 'insensitive' as const,
-      };
-      return [
-        { id: match },
-        { user: { name: match } },
-        { user: { email: match } },
-        { address: { fullName: match } },
-        { shipping: { trackingNo: match } },
-      ];
-    }),
-  };
+  const matches: Prisma.OrderWhereInput[] = [...terms].flatMap(term => {
+    const match = {
+      contains: term.replace(/[\\%_]/g, '\\$&'),
+      mode: 'insensitive' as const,
+    };
+    return [
+      { id: match },
+      { user: { name: match } },
+      { user: { email: match } },
+      { address: { fullName: match } },
+      { shipping: { trackingNo: match } },
+    ];
+  });
+  if (legacy.length)
+    matches.push({ id: { in: legacy.map(row => row.orderId) } });
+  return { OR: matches };
 }
 
 export async function readOrders(
@@ -134,16 +176,13 @@ export async function readOrders(
 ) {
   return prisma.$transaction(
     async tx => {
-      const where = search(q);
+      const where = await search(tx, q);
       const counts = await countsByTab(tx, where);
       const take = 20;
       const last = Math.max(1, Math.ceil(counts[status] / take));
       const current = Math.min(last, page);
       const rows = await tx.order.findMany({
-        where: {
-          ...where,
-          ...(status !== 'ALL' && { status: { in: statuses[status] } }),
-        },
+        where: { AND: [where, tabWhere(status)] },
         take,
         skip: (current - 1) * take,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -280,6 +319,7 @@ export async function readOrder(id: string, locale: string) {
       ...shipping,
       createdAt: shipping.createdAt.toISOString(),
       updatedAt: shipping.updatedAt.toISOString(),
+      historyReadable: readableHistory(shipping.history ?? {}),
       history: history(shipping.history),
       allowed: allowedShippingStatuses(order.status, shipping.status),
     },

@@ -28,7 +28,9 @@ export default async function AdminDashboard({
         verified: false,
       },
     }),
-    countsByTab(prisma),
+    prisma.$transaction(tx => countsByTab(tx), {
+      isolationLevel: 'RepeatableRead',
+    }),
     prisma.returnRequest.count({
       where: {
         status: {

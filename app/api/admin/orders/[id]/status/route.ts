@@ -8,6 +8,7 @@ import { JsonInputError, readJsonInput } from '@/lib/json-input';
 import { nextStatusForAdmin } from '@/lib/orderStatus';
 import {
   FulfillmentConflict,
+  isConcurrentChange,
   recordLegacyShipment,
   updateOrderFulfillment,
 } from '@/lib/fulfillment';
@@ -20,7 +21,15 @@ const change = z.discriminatedUnion('action', [
     method,
   }),
   z.strictObject({
-    action: z.enum(['mark_shipped', 'mark_delivered', 'cancel']),
+    action: z.literal('cancel'),
+    expectedStatus: z.enum(['PENDING', 'PAID']),
+    expectedShipping: z.iso.datetime().nullable(),
+    expectedPayment: z
+      .enum(['INITIATED', 'PENDING', 'PAID', 'FAILED', 'REFUNDED'])
+      .nullable(),
+  }),
+  z.strictObject({
+    action: z.enum(['mark_shipped', 'mark_delivered']),
     expectedStatus: z.enum(['PENDING', 'PAID', 'SHIPPED']),
     expectedShipping: z.iso.datetime().nullable(),
     method: method.optional(),
@@ -48,7 +57,11 @@ export const PATCH = withRateLimit(
         return NextResponse.json({ ok: true });
       }
       const { action, expectedStatus, ...options } = input;
-      if (action !== 'cancel' && !options.expectedShipping && !options.method)
+      if (
+        input.action === 'mark_shipped' &&
+        !input.expectedShipping &&
+        !input.method
+      )
         return NextResponse.json({ error: 'INVALID' }, { status: 400 });
       const status = nextStatusForAdmin(expectedStatus, action);
       if (!status)
@@ -73,10 +86,7 @@ export const PATCH = withRateLimit(
       }
       if (
         error instanceof FulfillmentConflict ||
-        (error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          (error.code === 'P2025' || error.code === 'P2034'))
+        isConcurrentChange(error, { conditionalWrite: true })
       ) {
         return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
       }

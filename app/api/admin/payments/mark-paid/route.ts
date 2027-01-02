@@ -1,3 +1,4 @@
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { currentOperator } from '@/lib/operator';
@@ -8,7 +9,10 @@ import { JsonInputError, readJsonInput } from '@/lib/json-input';
 import { latinDigits } from '@/lib/digits';
 import { scheduleJobs } from '@/lib/jobs/schedule';
 import { enqueueNotification } from '@/lib/jobs/notification-enqueue';
-import { decrementOrderedStock } from '@/lib/orderStock';
+import {
+  decrementOrderedStock,
+  OrderedStockUnavailable,
+} from '@/lib/orderStock';
 import {
   claimOfflinePaymentOrder,
   OfflinePaymentOrderConflict,
@@ -47,10 +51,13 @@ export const POST = withRateLimit(
         select: { id: true },
       });
       if (!payment)
-        return NextResponse.json({ error: 'MISSING' }, { status: 404 });
+        return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
 
       const result = await prisma.$transaction(
         async tx => {
+          // Match payment creation and cancellation: Order, then Payment,
+          // then products in product-id order. Recheck after waiting.
+          await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
           await tx.$queryRaw`SELECT id, status FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`;
           const fresh = await tx.payment.findUnique({
             where: { id: payment.id },
@@ -99,6 +106,12 @@ export const POST = withRateLimit(
       scheduleJobs();
       return NextResponse.json({ ok: true });
     } catch (error) {
+      if (error instanceof OrderedStockUnavailable) {
+        return NextResponse.json(
+          { error: 'STOCK_UNAVAILABLE' },
+          { status: 409 }
+        );
+      }
       if (error instanceof JsonInputError) {
         return NextResponse.json(
           { error: 'INVALID' },
@@ -107,13 +120,7 @@ export const POST = withRateLimit(
       }
       if (
         error instanceof OfflinePaymentOrderConflict ||
-        (error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          (error.code === 'P2034' ||
-            (error.code === 'P2010' &&
-              'meta' in error &&
-              (error.meta as { code?: string })?.code === '40001')))
+        isConcurrentChange(error)
       ) {
         return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
       }

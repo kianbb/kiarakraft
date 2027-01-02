@@ -304,6 +304,7 @@ async function verifyJobWriters(guarded) {
             { './enqueue': queue }
           ),
           '@/lib/orderStock': library('orderStock'),
+          '@/lib/fulfillment': library('fulfillment'),
           '@/lib/offline-payment-order': library('offline-payment-order'),
         });
         const response = await post(capture.POST, {

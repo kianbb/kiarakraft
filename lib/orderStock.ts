@@ -46,6 +46,8 @@ type StockTransaction = {
   };
 };
 
+export class OrderedStockUnavailable extends Error {}
+
 // Run inside the payment transaction so any unavailable item rolls back the
 // entire capture. The quantity guard and decrement must be a single write.
 export async function decrementOrderedStock(
@@ -62,7 +64,7 @@ export async function decrementOrderedStock(
       data: { stock: { decrement: item.quantity } },
     });
     if (updated.count !== 1) {
-      throw new Error(
+      throw new OrderedStockUnavailable(
         'Product unavailable or insufficient stock while finalizing order'
       );
     }

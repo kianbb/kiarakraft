@@ -1,3 +1,4 @@
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { NextRequest, NextResponse } from 'next/server';
 import { currentOperator } from '@/lib/operator';
 import { readOrder } from '@/lib/operator-orders';
@@ -18,7 +19,9 @@ export async function GET(
     return NextResponse.json(order, {
       headers: { 'Cache-Control': 'private, no-store' },
     });
-  } catch {
+  } catch (error) {
+    if (isConcurrentChange(error))
+      return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
     return NextResponse.json({ error: 'UNAVAILABLE' }, { status: 500 });
   }
 }

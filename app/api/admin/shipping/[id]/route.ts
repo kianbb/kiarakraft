@@ -9,7 +9,9 @@ import { JsonInputError, readJsonInput } from '@/lib/json-input';
 import {
   legacyOrderStatusTime,
   FulfillmentConflict,
+  isConcurrentChange,
   lockFulfillmentOrder,
+  shouldNotifyFulfillment,
   transitionFulfillmentOrder,
   writeShipment,
 } from '@/lib/fulfillment';
@@ -101,7 +103,9 @@ export const PUT = withCSRF(async function (
         legacyInferred: !!action && !nextStatus,
       });
 
-      const notify = nextStatus === 'SHIPPED' || nextStatus === 'DELIVERED';
+      const notify =
+        (nextStatus === 'SHIPPED' || nextStatus === 'DELIVERED') &&
+        shouldNotifyFulfillment(nextStatus, shipping.method);
       if (notify) {
         await enqueueFulfillmentNotification(tx, order.id, nextStatus);
       }
@@ -114,14 +118,9 @@ export const PUT = withCSRF(async function (
     if (error instanceof JsonInputError) {
       return NextResponse.json({ error: 'INVALID' }, { status: error.status });
     }
-    if (error instanceof FulfillmentConflict) {
-      return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
-    }
     if (
-      error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      (error.code === 'P2025' || error.code === 'P2034')
+      error instanceof FulfillmentConflict ||
+      isConcurrentChange(error, { conditionalWrite: true })
     ) {
       return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
     }

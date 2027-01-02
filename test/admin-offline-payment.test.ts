@@ -26,11 +26,14 @@ function setup(
     observedOrderStatus?: string;
     role?: string;
     createdAt?: Date;
-    conflict?: boolean;
+    transactionError?: unknown;
+    noStock?: boolean;
   } = {}
 ) {
   const events: string[] = [];
   let audit: unknown;
+  let wakes = 0;
+  let orderLocked = false;
   const order = {
     id: orderId,
     status: options.orderStatus ?? 'PENDING',
@@ -49,14 +52,22 @@ function setup(
     $queryRaw: async (parts: TemplateStringsArray, value: string) => {
       if (parts.join('?').includes('FROM "Order"')) {
         assert.equal(value, orderId);
+        orderLocked = true;
         return [order];
       }
+      assert.ok(orderLocked, 'Lock the order before the payment');
       assert.match(parts.join('?'), /FROM "Payment" WHERE id = \? FOR UPDATE/);
       assert.equal(value, paymentId);
       events.push('lock');
     },
     payment: {
-      findUnique: async () => payment,
+      findUnique: async () => {
+        assert.ok(
+          orderLocked,
+          'Only compare payment state under the order lock'
+        );
+        return payment;
+      },
       update: async ({ data }: { data: { status: string } }) => {
         events.push('payment');
         payment.status = data.status;
@@ -104,7 +115,7 @@ function setup(
     product: {
       updateMany: async () => {
         events.push('stock');
-        return { count: 1 };
+        return { count: options.noStock ? 0 : 1 };
       },
     },
   };
@@ -129,7 +140,12 @@ function setup(
       adminRateLimit: {},
       withRateLimit: (_: unknown, handler: Handler) => handler,
     },
-    '@/lib/jobs/schedule': { scheduleDueJobs() {}, scheduleJobs() {} },
+    '@/lib/jobs/schedule': {
+      scheduleDueJobs() {
+        wakes++;
+      },
+      scheduleJobs() {},
+    },
     '@/lib/jobs/notification-enqueue': {
       enqueueNotification: async (
         client: unknown,
@@ -156,10 +172,11 @@ function setup(
       prisma: {
         user: { findUnique: async () => admin },
         payment: { findUnique: async () => payment },
+        orderShipping: { findUnique: async () => ({ orderId }) },
         $transaction: async (
           callback: (client: typeof tx) => Promise<unknown>
         ) => {
-          if (options.conflict) throw { code: 'P2034' };
+          if (options.transactionError) throw options.transactionError;
           return callback(tx);
         },
       },
@@ -181,6 +198,10 @@ function setup(
     'app/api/admin/orders/[id]/status/route.ts',
     routes
   );
+  const { PUT: shippingPut } = loadRoute<{ PUT: Handler }>(
+    'app/api/admin/shipping/[id]/route.ts',
+    routes
+  );
   const request = (body: object) =>
     new Request('http://local.invalid', {
       method: 'POST',
@@ -189,6 +210,7 @@ function setup(
     });
   return {
     events,
+    wakes: () => wakes,
     order,
     payment,
     audit: () =>
@@ -205,12 +227,21 @@ function setup(
       amountToman: string | number = payment.amountToman,
       reference = '  رسید ۱  '
     ) => POST(request({ orderId, amountToman, reference })),
-    cancel: () =>
+    ship: () =>
+      shippingPut(
+        request({
+          status: 'SHIPPED',
+          expectedUpdatedAt: new Date().toISOString(),
+        }),
+        context
+      ),
+    cancel: (expectedPayment: string | null = payment.status) =>
       orderPatch(
         request({
           action: 'cancel',
           expectedStatus: options.observedOrderStatus ?? order.status,
           expectedShipping: null,
+          expectedPayment,
         }),
         context
       ),
@@ -237,9 +268,47 @@ async function run() {
   const denied = setup({ role: 'SELLER' });
   assert.equal((await denied.mark()).status, 403);
   assert.deepEqual(denied.events, []);
-  const conflict = setup({ conflict: true });
-  assert.equal((await conflict.mark()).status, 409);
-  assert.deepEqual(conflict.events, []);
+  assert.equal(denied.wakes(), 0);
+  const unavailable = setup({ noStock: true });
+  const blocked = await unavailable.mark();
+  assert.equal(blocked.status, 409);
+  assert.equal((blocked.data as { error: string }).error, 'STOCK_UNAVAILABLE');
+  assert.ok(!unavailable.events.includes('notification'));
+  assert.equal(unavailable.wakes(), 1);
+  const rawFailure = (originalCode: string) => ({
+    code: 'P2010',
+    meta: { driverAdapterError: { cause: { originalCode } } },
+  });
+  for (const transactionError of [
+    { code: 'P2034' },
+    rawFailure('40001'),
+    rawFailure('40P01'),
+    { code: 'P2025' },
+  ]) {
+    const conflict = setup({ transactionError });
+    const writes: Array<() => Promise<Response>> = [
+      conflict.cancel,
+      conflict.ship,
+    ];
+    if (transactionError.code !== 'P2025') writes.push(conflict.mark);
+    for (const write of writes) {
+      const response = await write();
+      assert.equal(response.status, 409);
+      assert.equal((response.data as { error: string }).error, 'CHANGED');
+    }
+    assert.deepEqual(conflict.events, []);
+  }
+  for (const error of [
+    null,
+    new Error('40001'),
+    { code: 'P2025' },
+    { code: 'P2010' },
+    { code: 'P2010', meta: { driverAdapterError: null } },
+    rawFailure('23505'),
+    { ...rawFailure('40001'), code: 'P2002' },
+  ]) {
+    assert.equal(fulfillment.isConcurrentChange(error), false);
+  }
   const first = setup();
   assert.equal((await first.mark(amount, '  ')).status, 400);
   assert.deepEqual(first.events, []);
@@ -292,6 +361,12 @@ async function run() {
   assert.equal((await staleCancel.cancel()).status, 409);
   assert.equal(staleCancel.order.status, 'PAID');
   assert.deepEqual(staleCancel.events, []);
+  for (const seen of [null, 'INITIATED', 'FAILED']) {
+    const stalePayment = setup();
+    assert.equal((await stalePayment.cancel(seen)).status, 409);
+    assert.deepEqual(stalePayment.events, []);
+    assert.equal(stalePayment.order.status, 'PENDING');
+  }
   const validCancel = setup();
   assert.equal((await validCancel.cancel()).status, 200);
   assert.equal(validCancel.order.status, 'CANCELED');

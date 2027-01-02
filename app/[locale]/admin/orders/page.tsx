@@ -99,7 +99,16 @@ export default async function AdminOrdersPage({
             </nav>
             {result.orders.length === 0 ? (
               <p className="rounded-panel bg-muted p-6 text-center">
-                {t('empty')}
+                {q && result.counts.ALL > 0 ? (
+                  <>
+                    {t('otherTabs')}{' '}
+                    <Link className={link} href={href('ALL')}>
+                      {t('allResults')}
+                    </Link>
+                  </>
+                ) : (
+                  t('empty')
+                )}
               </p>
             ) : (
               <ul role="list" className="divide-y rounded-panel border bg-card">

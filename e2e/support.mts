@@ -46,7 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
-  addTransfer: (productId: string) => Promise<void>;
+  addTransfer: (productId: string, legacy?: 'sent' | 'broken') => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
   addShop: (populated: boolean) => Promise<{
@@ -96,6 +96,8 @@ export const test = base.extend<{ scenario: Scenario }>({
       ]),
       'user:kk_local_seller:/api/seller/products',
       'jobs:opportunistic',
+      'user:kk_local_admin:/api/admin/payments/mark-paid',
+      `user:kk_local_admin:/api/admin/orders/${search}/status`,
       `user:kk_local_seller:/api/seller/orders/${search}/status`,
       ...[
         '',
@@ -274,7 +276,7 @@ export const test = base.extend<{ scenario: Scenario }>({
             );
             return search;
           },
-          addTransfer: async productId => {
+          addTransfer: async (productId, legacy) => {
             await db.query(
               `WITH placed AS (
                 INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","updatedAt")
@@ -287,6 +289,22 @@ export const test = base.extend<{ scenario: Scenario }>({
               SELECT id,id,'OFFLINE','INITIATED',100000,now() FROM placed`,
               [search, buyer, productId]
             );
+            if (legacy) {
+              await db.query(
+                `UPDATE "Order" SET status='SHIPPED' WHERE id=$1`,
+                [search]
+              );
+              await db.query(
+                `UPDATE "Payment" SET status='PAID' WHERE "orderId"=$1`,
+                [search]
+              );
+              if (legacy === 'broken')
+                await db.query(
+                  `INSERT INTO "OrderShipping" (id,"orderId",status,method,"priceToman",history,"updatedAt")
+                VALUES ($1,$1,'SHIPPED','STANDARD',0,'{"events":"unreadable"}',now())`,
+                  [search]
+                );
+            }
           },
           addSellerOrders: async productId => {
             // The scenario cleanup owns this synthetic second shop by email.
