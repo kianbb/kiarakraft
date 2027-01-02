@@ -1,6 +1,8 @@
 import { scheduleJobs } from '@/lib/jobs/schedule';
+import { latinDigits } from './digits';
 import type {
   Order,
+  PaymentStatus,
   OrderShipping,
   Prisma,
   PrismaClient,
@@ -25,6 +27,24 @@ type ShippingChange = {
 };
 
 export class FulfillmentConflict extends Error {}
+
+export function isConcurrentChange(
+  error: unknown,
+  { conditionalWrite = false } = {}
+): boolean {
+  if (!error || typeof error !== 'object' || !('code' in error)) return false;
+  if (error.code === 'P2034') return true;
+  // A conditional update can miss when another writer changed the status.
+  if (error.code === 'P2025') return conditionalWrite;
+  if (error.code !== 'P2010' || !('meta' in error)) return false;
+
+  // Prisma 7's pg adapter nests the SQLSTATE for raw queries (FOR UPDATE).
+  const meta = error.meta as {
+    driverAdapterError?: { cause?: { originalCode?: unknown } };
+  } | null;
+  const state = meta?.driverAdapterError?.cause?.originalCode;
+  return state === '40001' || state === '40P01';
+}
 
 export async function lockFulfillmentOrder(
   tx: Prisma.TransactionClient,
@@ -66,10 +86,10 @@ export async function writeShipment(
   shipping: OrderShipping,
   change: ShippingChange
 ) {
-  const trackingNo = change.trackingNo || shipping.trackingNo;
+  const supplied = change.trackingNo && latinDigits(change.trackingNo);
   if (
     change.status === shipping.status &&
-    trackingNo === shipping.trackingNo &&
+    (!supplied || supplied === shipping.trackingNo) &&
     !change.notes
   ) {
     return shipping;
@@ -96,7 +116,7 @@ export async function writeShipment(
     where: { id: shipping.id },
     data: {
       status: change.status,
-      trackingNo,
+      ...(supplied && { trackingNo: supplied }),
       updatedAt,
       history: {
         ...history,
@@ -107,7 +127,7 @@ export async function writeShipment(
             timestamp: (change.occurredAt ?? updatedAt).toISOString(),
             kind,
             updatedBy: change.actor,
-            ...(change.trackingNo && { trackingNo: change.trackingNo }),
+            ...(supplied && { trackingNo: supplied }),
             ...(change.notes && { notes: change.notes }),
           },
         ],
@@ -116,11 +136,60 @@ export async function writeShipment(
   });
 }
 
+// No charge was recorded separately on orders that predate shipments.
+// Keep the original total and never infer a new charge from today's rates.
+async function createShipment(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  method: OrderShipping['method']
+) {
+  return tx.orderShipping.create({ data: { orderId, method, priceToman: 0 } });
+}
+
+export async function recordLegacyShipment(
+  tx: Prisma.TransactionClient,
+  id: string,
+  status: 'SHIPPED' | 'DELIVERED',
+  method: OrderShipping['method']
+) {
+  const order = await lockFulfillmentOrder(tx, id);
+  if (
+    !order ||
+    order.status !== status ||
+    (await tx.orderShipping.findUnique({ where: { orderId: id } }))
+  ) {
+    throw new FulfillmentConflict('Order or shipment changed');
+  }
+  const occurredAt = legacyOrderStatusTime(order);
+  const shipping = await createShipment(tx, id, method);
+  // Like a catch-up on an existing record, this is not a new delivery.
+  await writeShipment(tx, shipping, {
+    status,
+    actor: 'ADMIN',
+    occurredAt,
+    legacyInferred: true,
+  });
+}
+
+export function shouldNotifyFulfillment(
+  status: 'SHIPPED' | 'DELIVERED',
+  method?: OrderShipping['method']
+) {
+  return status !== 'SHIPPED' || method !== 'PICKUP';
+}
+
 export async function updateOrderFulfillment(
   db: Pick<PrismaClient, '$transaction'>,
   observed: Pick<Order, 'id' | 'status'>,
   status: OrderStatus,
-  actor: FulfillmentActor
+  actor: FulfillmentActor,
+  options?: {
+    expectedShipping: string | null;
+    expectedPayment?: PaymentStatus | null;
+    method?: OrderShipping['method'];
+    trackingNo?: string;
+    notes?: string;
+  }
 ) {
   const result = await db.$transaction(async tx => {
     const order = await lockFulfillmentOrder(tx, observed.id);
@@ -128,9 +197,26 @@ export async function updateOrderFulfillment(
       throw new FulfillmentConflict('Order status changed; refresh and retry');
     }
 
-    const shipping = await tx.orderShipping.findUnique({
+    if (status === 'CANCELED') {
+      // Separate statement after the order lock so a concurrent payment
+      // creation that committed while we waited is visible here.
+      const payment = await tx.payment.findUnique({
+        where: { orderId: order.id },
+        select: { status: true },
+      });
+      if ((payment?.status ?? null) !== options?.expectedPayment) {
+        throw new FulfillmentConflict('Payment changed');
+      }
+    }
+    let shipping = await tx.orderShipping.findUnique({
       where: { orderId: order.id },
     });
+    if (
+      options &&
+      options.expectedShipping !== (shipping?.updatedAt.toISOString() ?? null)
+    ) {
+      throw new FulfillmentConflict('Shipping record changed');
+    }
     const fulfillmentStatus = status === 'SHIPPED' || status === 'DELIVERED';
     if (
       shipping &&
@@ -142,16 +228,42 @@ export async function updateOrderFulfillment(
       throw new FulfillmentConflict('Shipping status needs review');
     }
 
+    if (actor.actorRole === 'ADMIN' && status === 'DELIVERED' && !shipping) {
+      throw new FulfillmentConflict('Record the existing shipment first');
+    }
+    if (status === 'SHIPPED' && !shipping && options?.method) {
+      shipping = await createShipment(tx, order.id, options.method);
+    }
     const updated = await transitionFulfillmentOrder(tx, order, status, actor);
+    if (status === 'CANCELED' && order.status === 'PAID') {
+      // The locked PAID -> CANCELED transition owns the stock reversal.
+      // Visibility and review state must never prevent or change it.
+      const items = await tx.orderItem.findMany({
+        where: { orderId: order.id },
+        select: { productId: true, quantity: true },
+        orderBy: { productId: 'asc' },
+      });
+      for (const item of items) {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: { stock: { increment: item.quantity } },
+        });
+      }
+    }
     const shipment =
       fulfillmentStatus && shipping
         ? await writeShipment(tx, shipping, {
             status,
             actor: actor.actorRole,
             occurredAt: updated.updatedAt,
+            trackingNo: options?.trackingNo,
+            notes: options?.notes,
           })
         : shipping;
-    const notify = fulfillmentStatus && shipping?.status !== status;
+    const notify =
+      fulfillmentStatus &&
+      shipping?.status !== status &&
+      shouldNotifyFulfillment(status, shipping?.method);
     if (notify) {
       await enqueueFulfillmentNotification(tx, updated.id, status);
     }

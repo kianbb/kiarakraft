@@ -1,6 +1,6 @@
-import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
+import { scheduleJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { currentOperator } from '@/lib/operator';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { enqueueFulfillmentNotification } from '@/lib/jobs/notification-enqueue';
@@ -9,7 +9,9 @@ import { JsonInputError, readJsonInput } from '@/lib/json-input';
 import {
   legacyOrderStatusTime,
   FulfillmentConflict,
+  isConcurrentChange,
   lockFulfillmentOrder,
+  shouldNotifyFulfillment,
   transitionFulfillmentOrder,
   writeShipment,
 } from '@/lib/fulfillment';
@@ -33,11 +35,9 @@ export const PUT = withCSRF(async function (
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (session?.user?.role === 'ADMIN') scheduleDueJobs();
-    if (!session?.user?.email || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const operator = await currentOperator();
+    if (!operator)
+      return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
 
     const { expectedUpdatedAt, ...change } = await readJsonInput(
       request,
@@ -50,10 +50,7 @@ export const PUT = withCSRF(async function (
       select: { orderId: true },
     });
     if (!record) {
-      return NextResponse.json(
-        { error: 'Shipping record not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: 'MISSING' }, { status: 404 });
     }
 
     const result = await prisma.$transaction(async tx => {
@@ -65,9 +62,7 @@ export const PUT = withCSRF(async function (
         shipping.orderId !== order.id ||
         shipping.updatedAt.toISOString() !== expectedUpdatedAt
       ) {
-        throw new FulfillmentConflict(
-          'Shipping record changed; refresh and retry'
-        );
+        throw new FulfillmentConflict('CHANGED');
       }
       if (
         !allowedShippingStatuses(order.status, shipping.status).includes(
@@ -90,7 +85,7 @@ export const PUT = withCSRF(async function (
       const currentOrder = nextStatus
         ? await transitionFulfillmentOrder(tx, order, nextStatus, {
             actorRole: 'ADMIN',
-            actorId: session.user.id,
+            actorId: operator.id,
           })
         : order;
       // Catch-up uses a legacy order timestamp for the timeline only.
@@ -108,106 +103,28 @@ export const PUT = withCSRF(async function (
         legacyInferred: !!action && !nextStatus,
       });
 
-      const updated = await tx.orderShipping.findUniqueOrThrow({
-        where: { id },
-        include: {
-          order: {
-            include: {
-              user: { select: { id: true, email: true, name: true } },
-              address: true,
-            },
-          },
-        },
-      });
-      const notify = nextStatus === 'SHIPPED' || nextStatus === 'DELIVERED';
+      const notify =
+        (nextStatus === 'SHIPPED' || nextStatus === 'DELIVERED') &&
+        shouldNotifyFulfillment(nextStatus, shipping.method);
       if (notify) {
         await enqueueFulfillmentNotification(tx, order.id, nextStatus);
       }
-      return { updated, notify };
+      return { notify };
     });
     if (result.notify) scheduleJobs();
 
-    return NextResponse.json({
-      message: 'Shipping status updated successfully',
-      shipping: result.updated,
-    });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof JsonInputError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.status }
-      );
-    }
-    if (error instanceof FulfillmentConflict) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json({ error: 'INVALID' }, { status: error.status });
     }
     if (
-      error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      (error.code === 'P2025' || error.code === 'P2034')
+      error instanceof FulfillmentConflict ||
+      isConcurrentChange(error, { conditionalWrite: true })
     ) {
-      return NextResponse.json(
-        { error: 'Shipping record changed; refresh and retry' },
-        { status: 409 }
-      );
+      return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
     }
     console.error('Error updating shipping status');
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'UNAVAILABLE' }, { status: 500 });
   }
 });
-
-// GET /api/admin/shipping/[id] - Get shipping details
-export async function GET(
-  _request: NextRequest,
-  { params: routeParams }: { params: Promise<{ id: string }> }
-) {
-  const params = await routeParams;
-  try {
-    const session = await auth();
-    if (session?.user?.role === 'ADMIN') scheduleDueJobs();
-
-    if (!session?.user?.email || session.user.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const shipping = await prisma.orderShipping.findUnique({
-      where: { id: params.id },
-      include: {
-        order: {
-          include: {
-            user: {
-              select: { id: true, email: true, name: true },
-            },
-            address: true,
-            items: {
-              include: {
-                product: {
-                  select: { title: true, slug: true },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!shipping) {
-      return NextResponse.json(
-        { error: 'Shipping record not found' },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json(shipping);
-  } catch (error) {
-    console.error('Error fetching shipping details:', error);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
-  }
-}

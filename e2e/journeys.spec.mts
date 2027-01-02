@@ -776,60 +776,73 @@ for (const locale of locales) {
       { timeout: 25_000 }
     );
 
-    const order = operator.getByRole('row').filter({
-      has: operator.getByText(orderId, { exact: true }),
-    });
+    const number =
+      locale === 'fa'
+        ? orderId.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])
+        : orderId;
+    const admin = t.operatorOrders;
+    const orders = operator.getByRole('main');
+    const orderLink = orders.locator(
+      `a[href="/${locale}/admin/orders/${orderId}"]`
+    );
+    const dialog = operator.getByRole('dialog');
+    const confirmChange = async (name: string) => {
+      await orders.getByRole('button', { name, exact: true }).click();
+      await expect(dialog).toContainText(number);
+      await expect(dialog).toContainText(admin.email);
+      await dialog.getByRole('button', { name: admin.accept }).click();
+      await expect(orders.getByText(admin.saved)).toBeVisible();
+    };
+    const findInTab = async (status: 'PAID' | 'SHIPPED' | 'DELIVERED') => {
+      await openPage(
+        operator,
+        locale,
+        `/admin/orders?status=${status}&q=${orderId.slice(-8)}`
+      );
+      await expect(orderLink).toBeVisible();
+      await orderLink.click();
+      await expect(operator).toHaveURL(`/${locale}/admin/orders/${orderId}`);
+    };
     await test.step(
-      'Record offline payment',
+      'Find the transfer by the end of the number and record the amount',
       async () => {
         await openPage(operator, locale, '/admin/orders');
-        await expect(order.getByText('OFFLINE:PENDING')).toBeVisible();
-        operator.once('dialog', dialog => dialog.accept());
-        await order.getByRole('button', { name: t.admin.markAsPaid }).click();
-        await expect(order.getByText('OFFLINE:PAID')).toBeVisible();
+        const search = orders.getByRole('searchbox', {
+          name: admin.searchLabel,
+        });
+        await search.fill(number.slice(-8));
+        await search.press('Enter');
+        await expect(operator).toHaveURL(
+          url => url.searchParams.get('q') === number.slice(-8)
+        );
+        await expect(orderLink).toContainText(admin.confirm);
+        await orderLink.click();
+        await orders.getByLabel(admin.amount).fill('۱۵۰٬۰۰۰');
+        await orders.getByLabel(admin.reference).fill('رسید ۱۲۳');
+        await confirmChange(admin.confirm);
+        await expect(
+          orders.getByText(t.orders.paid, { exact: true })
+        ).toBeVisible();
         await scenario.expectNotification(orderId, 'order_paid');
+        await findInTab('PAID');
       },
-      { timeout: 15_000 }
+      { timeout: 25_000 }
     );
 
     await test.step(
       'Ship and deliver the order',
       async () => {
-        await order.getByRole('link', { name: orderId, exact: true }).click();
-        await expect(operator).toHaveURL(
-          url =>
-            url.pathname === `/${locale}/admin/shipping` &&
-            url.searchParams.get('order') === orderId
-        );
-        const shipment = operator.locator('div.rounded-lg.border').filter({
-          has: operator.getByText(orderId.slice(-8), { exact: true }),
-        });
         const tracking = `SYNTHETIC-${scenario.search}`;
-        for (const status of ['SHIPPED', 'DELIVERED'] as const) {
-          await shipment
-            .getByRole('button', { name: t.admin.editShipment, exact: true })
-            .click();
-          await shipment.getByLabel(t.admin.status, { exact: true }).click();
-          await operator
-            .getByRole('option', {
-              name: t.admin.shippingStatus[status],
-              exact: true,
-            })
-            .click();
-          await shipment
-            .getByLabel(t.admin.trackingNumber, { exact: true })
-            .fill(tracking);
-          await shipment
-            .getByRole('button', { name: t.admin.save, exact: true })
-            .click();
-          await expect(
-            shipment.getByText(t.admin.shippingStatus[status], { exact: true })
-          ).toBeVisible();
-          await scenario.expectNotification(
-            orderId,
-            `order_${status.toLowerCase()}`
-          );
-        }
+        await orders.getByLabel(admin.trackingOptional).fill(tracking);
+        await orders.getByLabel(admin.notes).fill('Internal packing note');
+        await confirmChange(admin.send);
+        await scenario.expectNotification(orderId, 'order_shipped');
+        await findInTab('SHIPPED');
+        await expect(orders.getByText('Internal packing note')).toBeVisible();
+        await confirmChange(admin.deliver);
+        await scenario.expectNotification(orderId, 'order_delivered');
+        await findInTab('DELIVERED');
+        await expect(orders.getByText(admin.delivered)).toBeVisible();
         await openPage(buyer, locale, `/order/${orderId}`);
         await expect(
           buyer.getByText(t.orders.delivered, { exact: true }).first()

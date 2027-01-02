@@ -46,6 +46,7 @@ type Scenario = {
   search: string;
   sellerEmail: string;
   addEarlierReviews: () => Promise<void>;
+  addTransfer: (productId: string, legacy?: 'sent' | 'broken') => Promise<void>;
   addPurchase: (products?: 1 | 2) => Promise<void>;
   addSellerOrders: (productId: string) => Promise<void>;
   addBowlListing: (stock: number) => Promise<string>;
@@ -101,6 +102,8 @@ export const test = base.extend<{ scenario: Scenario }>({
       ]),
       'user:kk_local_seller:/api/seller/products',
       'jobs:opportunistic',
+      'user:kk_local_admin:/api/admin/payments/mark-paid',
+      `user:kk_local_admin:/api/admin/orders/${search}/status`,
       `user:kk_local_seller:/api/seller/orders/${search}/status`,
       ...[
         '',
@@ -278,6 +281,39 @@ export const test = base.extend<{ scenario: Scenario }>({
               [search, buyer, 'kk_local_admin']
             );
             return search;
+          },
+          addTransfer: async (productId, legacy) => {
+            // Prisma reads these columns as UTC. A plain now() uses the
+            // database time zone and can date the order in the future.
+            await db.query(
+              `WITH placed AS (
+                INSERT INTO "Order" (id,"userId","addressId",status,"totalToman","createdAt","updatedAt")
+                VALUES ($1,$2,'kk_local_address','PENDING',100000,
+                  now() AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC') RETURNING id
+              ), line AS (
+                INSERT INTO "OrderItem" (id,"orderId","productId",quantity,"unitPriceToman")
+                SELECT id,id,$3,1,100000 FROM placed
+              )
+              INSERT INTO "Payment" (id,"orderId",gateway,status,"amountToman","updatedAt")
+              SELECT id,id,'OFFLINE','INITIATED',100000,now() FROM placed`,
+              [search, buyer, productId]
+            );
+            if (legacy) {
+              await db.query(
+                `UPDATE "Order" SET status='SHIPPED' WHERE id=$1`,
+                [search]
+              );
+              await db.query(
+                `UPDATE "Payment" SET status='PAID' WHERE "orderId"=$1`,
+                [search]
+              );
+              if (legacy === 'broken')
+                await db.query(
+                  `INSERT INTO "OrderShipping" (id,"orderId",status,method,"priceToman",history,"updatedAt")
+                VALUES ($1,$1,'SHIPPED','STANDARD',0,'{"events":"unreadable"}',now())`,
+                  [search]
+                );
+            }
           },
           addPurchase: async (products = 1) => {
             // Two units in total, either two plates or one plate and one cup.

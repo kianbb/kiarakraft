@@ -11,7 +11,11 @@ import {
   type SellerAction,
 } from '@/lib/orderStatus';
 import * as Sentry from '@sentry/nextjs';
-import { FulfillmentConflict, updateOrderFulfillment } from '@/lib/fulfillment';
+import {
+  FulfillmentConflict,
+  isConcurrentChange,
+  updateOrderFulfillment,
+} from '@/lib/fulfillment';
 
 // Allowed transitions for sellers (whole-order level only when the order is single-seller)
 // - PAID -> SHIPPED
@@ -119,12 +123,7 @@ export const PATCH = withRateLimit(
       if (error instanceof FulfillmentConflict) {
         return NextResponse.json({ error: error.message }, { status: 409 });
       }
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        (error.code === 'P2025' || error.code === 'P2034')
-      ) {
+      if (isConcurrentChange(error, { conditionalWrite: true })) {
         return NextResponse.json(
           { error: 'Order status changed; refresh and retry' },
           { status: 409 }

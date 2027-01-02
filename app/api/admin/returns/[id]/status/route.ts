@@ -1,3 +1,4 @@
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
@@ -107,12 +108,7 @@ export const PATCH = withCSRF(async function (
         { status: error.status }
       );
     }
-    if (
-      error &&
-      typeof error === 'object' &&
-      'code' in error &&
-      (error.code === 'P2025' || error.code === 'P2034')
-    ) {
+    if (isConcurrentChange(error, { conditionalWrite: true })) {
       return NextResponse.json(
         { error: 'Return status changed; refresh and retry' },
         { status: 409 }

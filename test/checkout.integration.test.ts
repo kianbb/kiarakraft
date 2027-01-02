@@ -13,6 +13,7 @@ import * as sellerProfileRead from '../lib/seller-profile-read';
 import * as returnEligibility from '../lib/return-eligibility';
 import * as cart from '../lib/cart';
 import * as jsonInput from '../lib/json-input';
+import * as fulfillment from '../lib/fulfillment';
 import { log } from '../lib/log';
 import * as orderStock from '../lib/orderStock';
 import * as moderation from '../lib/product-moderation';
@@ -40,6 +41,7 @@ async function run() {
     '@/lib/public-product': publicProduct,
     '@/lib/return-eligibility': returnEligibility,
     '@/lib/json-input': jsonInput,
+    '@/lib/fulfillment': fulfillment,
     '@/lib/log': { log },
     '@/lib/orderStock': orderStock,
     '@/lib/product-moderation': moderation,

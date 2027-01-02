@@ -1,97 +1,95 @@
-import { readJsonObject } from '@/lib/json-input';
-import { scheduleDueJobs, scheduleJobs } from '@/lib/jobs/schedule';
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { z } from 'zod';
+import { currentOperator } from '@/lib/operator';
 import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
-import * as Sentry from '@sentry/nextjs';
-import { parseOrderId } from '@/lib/validation';
+import { JsonInputError, readJsonInput } from '@/lib/json-input';
+import { latinDigits } from '@/lib/digits';
+import { scheduleJobs } from '@/lib/jobs/schedule';
 import { enqueueNotification } from '@/lib/jobs/notification-enqueue';
-import { decrementOrderedStock } from '@/lib/orderStock';
+import {
+  decrementOrderedStock,
+  OrderedStockUnavailable,
+} from '@/lib/orderStock';
 import {
   claimOfflinePaymentOrder,
   OfflinePaymentOrderConflict,
 } from '@/lib/offline-payment-order';
 
-export const dynamic = 'force-dynamic';
+const confirmation = z.strictObject({
+  orderId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  amountToman: z.union([
+    z.int32().positive(),
+    z
+      .string()
+      .trim()
+      .max(32)
+      .transform(latinDigits)
+      .pipe(z.string().regex(/^(?:\d+|\d{1,3}(?:[,٬،\s]\d{3})+)$/))
+      .transform(value => Number(value.replace(/[,٬،\s]/g, '')))
+      .pipe(z.int32().positive()),
+  ]),
+  reference: z.string().trim().min(1).max(500),
+});
 
 export const POST = withRateLimit(
   adminRateLimit,
   withCSRF(async function (request: NextRequest) {
     try {
-      const session = await auth();
-      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
-      if (!session?.user?.role || session.user.role !== 'ADMIN') {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-      }
-
-      const json = await readJsonObject(request);
-      if (!json.ok) return json.response;
-      const { orderId: rawOrderId } = json.data;
-      const orderId = parseOrderId(rawOrderId);
-
+      const operator = await currentOperator();
+      if (!operator)
+        return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+      const { orderId, amountToman, reference } = await readJsonInput(
+        request,
+        confirmation,
+        4096
+      );
       const payment = await prisma.payment.findUnique({
         where: { orderId },
+        select: { id: true },
       });
-      if (!payment) {
-        return NextResponse.json(
-          { error: 'Payment not found' },
-          { status: 404 }
-        );
-      }
+      if (!payment)
+        return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
 
-      if (payment.gateway !== 'OFFLINE') {
-        return NextResponse.json(
-          { error: 'Only OFFLINE payments can be manually marked as paid' },
-          { status: 400 }
-        );
-      }
-
-      if (payment.status === 'PAID') {
-        return NextResponse.json({ ok: true, already: true });
-      }
-
-      const captured = await prisma.$transaction(
+      const result = await prisma.$transaction(
         async tx => {
-          // Lock to prevent races
+          // Match payment creation and cancellation: Order, then Payment,
+          // then products in product-id order. Recheck after waiting.
+          await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
           await tx.$queryRaw`SELECT id, status FROM "Payment" WHERE id = ${payment.id} FOR UPDATE`;
           const fresh = await tx.payment.findUnique({
             where: { id: payment.id },
           });
           if (
             !fresh ||
+            fresh.orderId !== orderId ||
             fresh.gateway !== 'OFFLINE' ||
-            fresh.orderId !== orderId
+            !['INITIATED', 'PENDING', 'FAILED'].includes(fresh.status)
           ) {
             throw new OfflinePaymentOrderConflict();
           }
-          if (fresh.status === 'PAID') return false;
-          if (
-            fresh.status !== 'INITIATED' &&
-            fresh.status !== 'PENDING' &&
-            fresh.status !== 'FAILED'
-          ) {
-            throw new OfflinePaymentOrderConflict();
-          }
-
-          await claimOfflinePaymentOrder(tx, fresh, session.user.id);
+          if (amountToman !== fresh.amountToman) return 'AMOUNT_MISMATCH';
+          await claimOfflinePaymentOrder(tx, fresh, operator.id);
           await tx.payment.update({
-            where: { id: payment.id },
+            where: { id: fresh.id },
             data: {
               status: 'PAID',
-              refId: `OFFLINE-MANUAL-${Date.now()}`,
+              refId: reference,
               raw: {
                 manual: true,
-                markedBy: session.user.email ?? 'admin',
-                at: new Date().toISOString(),
+                amountToman,
+                reference,
+                adminId: operator.id,
+                markedAt: new Date().toISOString(),
               },
             },
           });
-
-          // Decrement stock atomically per item
           const items = await tx.orderItem.findMany({
-            where: { orderId: fresh.orderId },
+            where: { orderId },
+            select: { productId: true, quantity: true },
+            orderBy: { productId: 'asc' },
           });
           await decrementOrderedStock(tx, items);
           await enqueueNotification(
@@ -99,36 +97,35 @@ export const POST = withRateLimit(
             { event: 'order_paid', orderId },
             `order_paid:${orderId}`
           );
-          return true;
+          return 'PAID';
         },
         { isolationLevel: 'Serializable' }
       );
-
-      if (!captured) return NextResponse.json({ ok: true, already: true });
+      if (result === 'AMOUNT_MISMATCH')
+        return NextResponse.json({ error: result }, { status: 400 });
       scheduleJobs();
-
       return NextResponse.json({ ok: true });
     } catch (error) {
-      if (
-        error instanceof OfflinePaymentOrderConflict ||
-        (error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          error.code === 'P2034')
-      ) {
+      if (error instanceof OrderedStockUnavailable) {
         return NextResponse.json(
-          {
-            error: 'Order or payment changed. Refresh and verify the payment.',
-          },
+          { error: 'STOCK_UNAVAILABLE' },
           { status: 409 }
         );
       }
-      console.error('Admin mark-paid error:', error);
-      Sentry.captureException(error);
-      return NextResponse.json(
-        { error: 'Failed to mark as paid' },
-        { status: 500 }
-      );
+      if (error instanceof JsonInputError) {
+        return NextResponse.json(
+          { error: 'INVALID' },
+          { status: error.status }
+        );
+      }
+      if (
+        error instanceof OfflinePaymentOrderConflict ||
+        isConcurrentChange(error)
+      ) {
+        return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
+      }
+      console.error('Operator payment confirmation unavailable');
+      return NextResponse.json({ error: 'UNAVAILABLE' }, { status: 500 });
     }
   })
 );

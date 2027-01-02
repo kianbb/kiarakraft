@@ -1,3 +1,4 @@
+import { isConcurrentChange } from '@/lib/fulfillment';
 import { listingLocale } from '@/lib/listing-title';
 import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
@@ -28,6 +29,8 @@ let __testOverrides: TestOverrides | undefined;
 export function __setTestOverrides(overrides?: TestOverrides) {
   __testOverrides = overrides;
 }
+
+const changed = { error: 'Order or payment changed' };
 
 export const POST = withRateLimit(
   paymentRateLimit,
@@ -68,8 +71,8 @@ export const POST = withRateLimit(
         where: {
           id: orderId,
           userId: user.id,
-          status: 'PENDING',
         },
+        select: { status: true, totalToman: true },
       });
 
       if (!order) {
@@ -77,6 +80,10 @@ export const POST = withRateLimit(
           { error: 'Order not found or not pending' },
           { status: 404 }
         );
+      }
+
+      if (order.status !== 'PENDING') {
+        return NextResponse.json(changed, { status: 409 });
       }
 
       // Preflight: re-check stock and product activity before initiating payment
@@ -157,7 +164,6 @@ export const POST = withRateLimit(
 
       const conflict = await prisma.$transaction(async tx => {
         const locked = await lockPendingOrder(tx, user.id, orderId);
-        const changed = { error: 'Order or payment changed' };
         if (!locked || locked.totalToman !== order.totalToman) return changed;
         if (
           await tx.payment.findUnique({
@@ -195,7 +201,10 @@ export const POST = withRateLimit(
       }
 
       return NextResponse.json({ redirectUrl: result.redirectUrl });
-    } catch {
+    } catch (error) {
+      if (isConcurrentChange(error)) {
+        return NextResponse.json(changed, { status: 409 });
+      }
       log.error('payment_create_failed');
       Sentry.captureException(new Error('Payment creation failed'));
       return NextResponse.json(

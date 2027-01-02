@@ -12,3 +12,10 @@ export function displayDigits(text: string, locale: string) {
     digits.replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])
   );
 }
+
+// Order numbers are searchable in either script, including mixed codes.
+export function displayOrderNumber(id: string, locale: string) {
+  return locale === 'fa'
+    ? id.replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])
+    : id;
+}

@@ -1,98 +1,97 @@
-import { readJsonObject } from '@/lib/json-input';
-import { scheduleDueJobs } from '@/lib/jobs/schedule';
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
+import { z } from 'zod';
+import { currentOperator } from '@/lib/operator';
 import { prisma } from '@/lib/prisma';
 import { withCSRF } from '@/lib/csrf';
 import { withRateLimit, adminRateLimit } from '@/lib/rateLimit';
+import { JsonInputError, readJsonInput } from '@/lib/json-input';
+import { nextStatusForAdmin } from '@/lib/orderStatus';
 import {
-  nextStatusForAdmin,
-  type OrderStatus,
-  type AdminAction,
-} from '@/lib/orderStatus';
-import * as Sentry from '@sentry/nextjs';
-import { FulfillmentConflict, updateOrderFulfillment } from '@/lib/fulfillment';
+  FulfillmentConflict,
+  isConcurrentChange,
+  recordLegacyShipment,
+  updateOrderFulfillment,
+} from '@/lib/fulfillment';
 
-// Admin can set status to SHIPPED, DELIVERED, or CANCELED, with guards
+const method = z.enum(['STANDARD', 'EXPRESS', 'PICKUP']);
+const change = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('record_shipment'),
+    expectedStatus: z.enum(['SHIPPED', 'DELIVERED']),
+    method,
+  }),
+  z.strictObject({
+    action: z.literal('cancel'),
+    expectedStatus: z.enum(['PENDING', 'PAID']),
+    expectedShipping: z.iso.datetime().nullable(),
+    expectedPayment: z
+      .enum(['INITIATED', 'PENDING', 'PAID', 'FAILED', 'REFUNDED'])
+      .nullable(),
+  }),
+  z.strictObject({
+    action: z.enum(['mark_shipped', 'mark_delivered']),
+    expectedStatus: z.enum(['PENDING', 'PAID', 'SHIPPED']),
+    expectedShipping: z.iso.datetime().nullable(),
+    method: method.optional(),
+    trackingNo: z.string().trim().max(150).optional(),
+    notes: z.string().trim().max(1000).optional(),
+  }),
+]);
+
 export const PATCH = withRateLimit(
   adminRateLimit,
   withCSRF(async function (
     request: NextRequest,
-    { params: routeParams }: { params: Promise<{ id: string }> }
+    { params }: { params: Promise<{ id: string }> }
   ) {
-    const params = await routeParams;
     try {
-      const session = await auth();
-      if (session?.user?.role === 'ADMIN') scheduleDueJobs();
-      if (!session?.user?.email || session.user.role !== 'ADMIN') {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-      }
-      Sentry.setUser({ email: session.user.email });
-
-      const { id } = params;
-      const json = await readJsonObject(request);
-      if (!json.ok) return json.response;
-      const body = json.data;
-      const action =
-        typeof body?.action === 'string' ? body.action.toLowerCase() : null;
-
-      if (
-        !action ||
-        !['mark_shipped', 'mark_delivered', 'cancel'].includes(action)
-      ) {
-        return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
-      }
-
-      const order = await prisma.order.findUnique({
-        where: { id },
-        include: { user: { select: { id: true, email: true } } },
-      });
-      if (!order) {
-        return NextResponse.json({ error: 'Order not found' }, { status: 404 });
-      }
-
-      const nextStatus = nextStatusForAdmin(
-        order.status as OrderStatus,
-        action as AdminAction
-      );
-      if (!nextStatus) {
-        return NextResponse.json(
-          { error: 'Unsupported transition' },
-          { status: 400 }
+      const operator = await currentOperator();
+      if (!operator)
+        return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+      const { id } = await params;
+      const input = await readJsonInput(request, change, 8192);
+      if (input.action === 'record_shipment') {
+        await prisma.$transaction(tx =>
+          recordLegacyShipment(tx, id, input.expectedStatus, input.method)
         );
+        return NextResponse.json({ ok: true });
       }
-
-      const updated = await updateOrderFulfillment(prisma, order, nextStatus, {
-        actorRole: 'ADMIN',
-        actorId: session.user.id,
-      });
-
-      return NextResponse.json({
-        ...updated.order,
-        user: order.user,
-        shipping: updated.shipment,
-      });
+      const { action, expectedStatus, ...options } = input;
+      if (
+        input.action === 'mark_shipped' &&
+        !input.expectedShipping &&
+        !input.method
+      )
+        return NextResponse.json({ error: 'INVALID' }, { status: 400 });
+      const status = nextStatusForAdmin(expectedStatus, action);
+      if (!status)
+        return NextResponse.json({ error: 'INVALID' }, { status: 400 });
+      await updateOrderFulfillment(
+        prisma,
+        { id, status: expectedStatus },
+        status,
+        {
+          actorRole: 'ADMIN',
+          actorId: operator.id,
+        },
+        options
+      );
+      return NextResponse.json({ ok: true });
     } catch (error) {
-      if (error instanceof FulfillmentConflict) {
-        return NextResponse.json({ error: error.message }, { status: 409 });
-      }
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        (error.code === 'P2025' || error.code === 'P2034')
-      ) {
+      if (error instanceof JsonInputError) {
         return NextResponse.json(
-          { error: 'Order status changed; refresh and retry' },
-          { status: 409 }
+          { error: 'INVALID' },
+          { status: error.status }
         );
       }
-      console.error('Error updating order status (admin):', error);
-      Sentry.captureException(error);
-      return NextResponse.json(
-        { error: 'Failed to update order status' },
-        { status: 500 }
-      );
+      if (
+        error instanceof FulfillmentConflict ||
+        isConcurrentChange(error, { conditionalWrite: true })
+      ) {
+        return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
+      }
+      console.error('Operator order update unavailable');
+      return NextResponse.json({ error: 'UNAVAILABLE' }, { status: 500 });
     }
   })
 );

@@ -289,20 +289,30 @@ async function verifyJobWriters(guarded) {
         });
         const capture = loadRoute('app/api/admin/payments/mark-paid/route.ts', {
           ...dependencies,
-          '@/lib/auth': {
-            auth: async () => ({
-              user: { id: 'kk_local_admin', role: 'ADMIN' },
-            }),
-          },
+          '@/lib/operator': loadRoute('lib/operator.ts', {
+            ...dependencies,
+            'next/navigation': {},
+            '@/lib/auth': {
+              auth: async () => ({
+                user: { id: 'kk_local_admin', role: 'ADMIN' },
+              }),
+            },
+          }),
+          zod: { z },
+          '@/lib/digits': library('digits'),
           '@/lib/jobs/notification-enqueue': loadRoute(
             'lib/jobs/notification-enqueue.ts',
             { './enqueue': queue }
           ),
-          '@/lib/validation': library('validation'),
           '@/lib/orderStock': library('orderStock'),
+          '@/lib/fulfillment': library('fulfillment'),
           '@/lib/offline-payment-order': library('offline-payment-order'),
         });
-        const response = await post(capture.POST, { orderId });
+        const response = await post(capture.POST, {
+          orderId,
+          amountToman: order.totalToman,
+          reference: 'Synthetic transfer',
+        });
         assert.equal(response.status, 200);
         assert.equal(
           (await tx.payment.findUniqueOrThrow({ where: { orderId } })).status,
