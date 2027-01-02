@@ -260,6 +260,22 @@ for (const locale of locales) {
   }) => {
     const page = await scenario.newPage();
     scenario.useSeededCart();
+    // A maker's change and deletion must reach the related cards at once.
+    // This also clears cards cached from listings removed by test cleanup.
+    const maker = await scenario.newPage();
+    await signIn(maker, locale, 'seller', `/${locale}/seller`);
+    const api = `/api/seller/products/${await scenario.addBowlListing(1)}`;
+    const headers = { origin: new URL(maker.url()).origin };
+    const changed = await maker.request.put(api, {
+      data: { stock: 2 },
+      headers,
+    });
+    expect(changed.ok()).toBe(true);
+    await openPage(page, locale, `/product/${seededBowl}`);
+    const related = page.getByRole('region', { name: t.relatedProducts });
+    await expect(related).toContainText(scenario.title);
+    const deleted = await maker.request.delete(api, { headers });
+    expect(deleted.ok()).toBe(true);
     await signIn(page, locale, 'buyer', `/${locale}/product/${seededBowl}`);
     const buy = page.getByRole('button', { name: t.addToCart, exact: true });
     await expect(buy).toBeEnabled();
@@ -269,9 +285,7 @@ for (const locale of locales) {
       page.getByRole('img', { name: t.photoUnavailable })
     ).toBeVisible();
     await expect(page.getByRole('region', { name: t.reviews })).toHaveCount(0);
-    await expect(
-      page.getByRole('region', { name: t.relatedProducts })
-    ).toHaveCount(0);
+    await expect(related).toHaveCount(0);
     await quantity.fill('۲');
     await expect(quantity).toHaveValue(number.format(2));
     await quantity.fill('۲۲');
