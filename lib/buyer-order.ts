@@ -52,7 +52,14 @@ async function readOrder(id: string, userId: string, locale: string) {
               },
             },
           },
-          payment: { select: { status: true, updatedAt: true } },
+          payment: {
+            select: {
+              status: true,
+              gateway: true,
+              amountToman: true,
+              updatedAt: true,
+            },
+          },
           shipping: { select: buyerShippingSelect },
           address: {
             select: {

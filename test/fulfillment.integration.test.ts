@@ -9,7 +9,10 @@ import * as listingTitle from '../lib/listing-title';
 import * as orderPreflight from '../lib/orderPreflight';
 import * as paymentsPreflight from '../lib/paymentsPreflight';
 import * as validation from '../lib/validation';
+import { enqueue } from '../lib/jobs/enqueue';
+import * as methods from '../lib/payments/methods';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
+import * as shippingRates from '../lib/shipping';
 import * as digits from '../lib/digits';
 import * as orderStock from '../lib/orderStock';
 import * as orderClaim from '../lib/offline-payment-order';
@@ -174,6 +177,7 @@ async function run() {
       '@/lib/operator': operator,
       '@/lib/operator-orders': operatorOrders,
       '@/lib/digits': digits,
+      '@/lib/shipping': shippingRates,
       '@/lib/cache': {
         revalidateProductPublication() {
           refreshed++;
@@ -214,6 +218,8 @@ async function run() {
         '@/lib/payments': { getOfflinePaymentAdapter: () => OfflineAdapter },
         '@/lib/orderPreflight': orderPreflight,
         '@/lib/paymentsPreflight': paymentsPreflight,
+        '@/lib/jobs/enqueue': { enqueue },
+        '@/lib/payments/methods': methods,
         '@/lib/validation': validation,
         '@/lib/listing-title': listingTitle,
         '@/lib/payment-monitor': {

@@ -4,6 +4,7 @@ import * as fulfillment from '../lib/fulfillment';
 import * as orderClaim from '../lib/offline-payment-order';
 import * as orderStatus from '../lib/orderStatus';
 import * as orderStock from '../lib/orderStock';
+import * as shippingRates from '../lib/shipping';
 import * as digits from '../lib/digits';
 import { z } from 'zod';
 import { loadRoute } from './helpers/load-route';
@@ -172,6 +173,7 @@ function setup(
     '@/lib/orderStatus': orderStatus,
     '@/lib/orderStock': orderStock,
     '@/lib/digits': digits,
+    '@/lib/shipping': shippingRates,
     zod: { z },
     '@/lib/prisma': {
       prisma: {

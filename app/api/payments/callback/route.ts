@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { withRateLimit, paymentCallbackRateLimit } from '@/lib/rateLimit';
+import { bankTransfer, availablePaymentMethod } from '@/lib/payments/methods';
 import { orderIdSchema } from '@/lib/validation';
 
 async function resolveLocale(request: NextRequest): Promise<'fa' | 'en'> {
@@ -42,6 +43,11 @@ export const GET = withRateLimit(
 
     const { searchParams } = new URL(request.url);
     if (
+      searchParams
+        .getAll('paymentMethod')
+        .some(
+          id => availablePaymentMethod(id)?.gateway !== bankTransfer.gateway
+        ) ||
       searchParams.has('Authority') ||
       searchParams.has('Status') ||
       searchParams.has('provider') ||
@@ -61,7 +67,7 @@ export const GET = withRateLimit(
       const payment = await prisma.payment.findFirst({
         where: {
           orderId: parsed.data,
-          gateway: 'OFFLINE',
+          gateway: bankTransfer.gateway,
           order: { userId },
         },
         select: { status: true },

@@ -501,6 +501,14 @@ for (const locale of locales) {
       .innerText();
     await express.getByText(t.expressShipping, { exact: true }).click();
     await next.click();
+    await expect(
+      page.getByRole('radio', { name: t.bankTransfer, exact: true })
+    ).toBeChecked();
+    await expect(page.getByText(t.transferHint)).toBeVisible();
+    await expect(
+      page.getByRole('radio', { name: t.onlineSoon, exact: true })
+    ).toBeDisabled();
+    await expect(page.getByRole('radio')).toHaveCount(2);
     const summary = page.getByRole('region', { name: t.orderSummary });
     const total = summary.locator('dd').last();
     await expect(total).toHaveText(formatAmount(100000 + deliveryCost));
@@ -550,6 +558,21 @@ for (const locale of locales) {
     await expect(
       main.getByText(order.offlinePaymentInstructions)
     ).toBeVisible();
+    const transfer = main.getByRole('region', { name: order.transferHeading });
+    await expect(transfer).toContainText(formatAmount(135000 + deliveryCost));
+    await expect(transfer).toContainText('نمونه / Sample account');
+    await page
+      .context()
+      .grantPermissions(['clipboard-read', 'clipboard-write']);
+    for (const [name, expected] of [
+      [order.copyCard, '0000000000000018'],
+      [order.copyIban, 'IR220000000000000000000001'],
+    ]) {
+      await transfer.getByRole('button', { name }).click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(expected);
+    }
     await expect(main.getByText(orderId, { exact: true })).toHaveAttribute(
       'dir',
       'ltr'
@@ -575,6 +598,7 @@ for (const locale of locales) {
     await expect(viewOrder).toHaveAttribute('href', receiptPath);
     await viewOrder.click();
     await expect(page).toHaveURL(receiptPath);
+    await expect(transfer).toContainText('نمونه / Sample account');
     const receiptSummary = main.getByRole('region', {
       name: orderText.paymentSummary,
     });
@@ -800,7 +824,7 @@ for (const locale of locales) {
       exact: true,
     });
     await expect(
-      page.getByRole('radio', { name: t.cashOnDelivery, exact: true })
+      page.getByRole('radio', { name: t.bankTransfer, exact: true })
     ).toBeChecked();
     const [created] = await Promise.all([
       page.waitForResponse(
@@ -816,7 +840,9 @@ for (const locale of locales) {
     expect(created.ok()).toBe(true);
     const { id } = await created.json();
     expect(typeof id).toBe('string');
-    await expect.poll(() => payments).toEqual([{ orderId: id }]);
+    await expect
+      .poll(() => payments)
+      .toEqual([{ orderId: id, paymentMethod: 'bank_transfer' }]);
     // The committed order emptied the cart. Recovery must retain the lock
     // while the payment response is outstanding.
     try {

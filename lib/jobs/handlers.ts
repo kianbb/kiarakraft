@@ -9,6 +9,10 @@ export const handlers: JobHandlers = {
   PRODUCT_ENHANCEMENT: enhanceProduct,
   PRODUCT_ASSESSMENT: assessProduct,
   async NOTIFICATION(payload, { signal, jobId }) {
+    if (payload.event === 'order_transfer') {
+      const { sendTransferReceipt } = await import('./transfer-receipt');
+      return sendTransferReceipt(payload, jobId, signal);
+    }
     let notification: NotificationData;
 
     if (payload.event === 'review_approved') {

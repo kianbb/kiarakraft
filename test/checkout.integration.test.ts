@@ -23,6 +23,8 @@ import * as preflight from '../lib/orderPreflight';
 import * as payment from '../lib/paymentsPreflight';
 import * as productJobs from '../lib/jobs/product-enqueue';
 import * as photoId from '../lib/product-image-id';
+import { enqueue } from '../lib/jobs/enqueue';
+import * as methods from '../lib/payments/methods';
 import { OfflineAdapter } from '../lib/payments/adapters/offline';
 import { loadRoute } from './helpers/load-route';
 
@@ -46,6 +48,9 @@ async function run() {
     '@/lib/orderStock': orderStock,
     '@/lib/product-moderation': moderation,
     '@/lib/shipping': shipping,
+    '@/lib/jobs/schedule': { scheduleJobs() {} },
+    '@/lib/jobs/enqueue': { enqueue },
+    '@/lib/payments/methods': methods,
     '@/lib/validation': validation,
     '@/lib/orderPreflight': preflight,
     '@/lib/wishlist': wishlist,
@@ -817,6 +822,15 @@ async function run() {
       const [created, retry] = await Promise.all([insert, cancel]);
       assert.equal(created.status, 200);
       assert.equal(retry.status, 409);
+      const queued = await prisma.job.findUniqueOrThrow({
+        where: { dedupeKey: 'order_transfer:' + next.id + ':email' },
+      });
+      assert.deepEqual(queued.payload, {
+        channel: 'email',
+        event: 'order_transfer',
+        orderId: next.id,
+        locale: 'fa',
+      });
       assert.equal((await retry.json()).orderCanceled, false);
       assert.equal(
         (await prisma.order.findUniqueOrThrow({ where: { id: next.id } }))
@@ -1048,6 +1062,17 @@ async function run() {
       '✓ Gallery deletion removes owned photo pairs and preserves foreign photos, shared covers, and signed order snapshots'
     );
   } finally {
+    const owned = await prisma.order.findMany({
+      where: { userId: id },
+      select: { id: true },
+    });
+    await prisma.job.deleteMany({
+      where: {
+        dedupeKey: {
+          in: owned.map(({ id }) => 'order_transfer:' + id + ':email'),
+        },
+      },
+    });
     await prisma.event.deleteMany({ where: { actorId: id } });
     await prisma.payment.deleteMany({ where: orderFilter });
     await prisma.orderShipping.deleteMany({ where: orderFilter });

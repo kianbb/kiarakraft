@@ -6,6 +6,9 @@ import {
   purchasePage,
   summaryPanel,
 } from '@/components/checkout/PurchaseSummary';
+import { SameUser } from '@/components/SameUser';
+import { TransferPanel } from '@/components/order/TransferPanel';
+import { pendingTransfer } from '@/lib/payments/methods';
 import { OrderCode } from '@/components/order/OrderMeta';
 import { Button } from '@/components/ui/button';
 import { auth } from '@/lib/auth';
@@ -28,8 +31,10 @@ async function readOrder(candidate: unknown) {
     where: { id: id.data, userId },
     select: {
       id: true,
+      userId: true,
       status: true,
-      payment: { select: { status: true, gateway: true } },
+      totalToman: true,
+      payment: { select: { status: true, gateway: true, amountToman: true } },
     },
   });
 }
@@ -49,16 +54,7 @@ export default async function renderOrderResult({
   const receipt = order
     ? `/${locale}/account/orders/${encodeURIComponent(order.id)}`
     : null;
-  const awaitingPayment =
-    order?.payment?.status === 'PENDING' ||
-    order?.payment?.status === 'INITIATED';
-  const pending =
-    placed &&
-    awaitingPayment &&
-    // Staff confirm only offline payments; a gateway confirms its own.
-    order.payment?.gateway === 'OFFLINE' &&
-    order.status !== 'CANCELED' &&
-    order.status !== 'CANCELLED';
+  const pending = placed && order && pendingTransfer(order);
 
   // A bookmarked result can outlive the payment state it originally described.
   const settled =
@@ -73,7 +69,7 @@ export default async function renderOrderResult({
       ? failureMessages[reason as keyof typeof failureMessages]
       : 'paymentConfirmationUnavailable';
 
-  return (
+  const result = (
     <div className={purchasePage}>
       <div className="mx-auto max-w-xl space-y-6">
         <div className="space-y-3">
@@ -100,10 +96,10 @@ export default async function renderOrderResult({
                 <OrderCode value={order.id} />
               </dd>
             </dl>
-            {pending && <p>{t('offlinePaymentInstructions')}</p>}
           </div>
         )}
 
+        {pending && <TransferPanel order={order} locale={locale} t={t} />}
         <div className="flex flex-wrap gap-3">
           <Button asChild className="max-w-full text-center">
             <Link href={receipt ?? `/${locale}/cart`}>
@@ -123,4 +119,5 @@ export default async function renderOrderResult({
       </div>
     </div>
   );
+  return order ? <SameUser userId={order.userId}>{result}</SameUser> : result;
 }

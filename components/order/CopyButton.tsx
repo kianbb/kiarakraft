@@ -2,18 +2,26 @@
 
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
-import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 
-export function CopyOrderIdButton({ orderId }: { orderId: string }) {
-  const t = useTranslations('orders');
+export function CopyButton({
+  value,
+  label,
+  copied,
+  copyFailed,
+}: {
+  value: string;
+  label: string;
+  copied: string;
+  copyFailed: string;
+}) {
   const [feedback, setFeedback] = useState<'copied' | 'copyFailed' | null>(
     null
   );
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(orderId);
+      await navigator.clipboard.writeText(value);
       setFeedback('copied');
     } catch {
       setFeedback('copyFailed');
@@ -30,10 +38,10 @@ export function CopyOrderIdButton({ orderId }: { orderId: string }) {
         onClick={copy}
       >
         <Copy aria-hidden="true" className="size-4 shrink-0" />
-        {t('copyId')}
+        {label}
       </Button>
       <span role="status" className="text-caption text-muted-foreground">
-        {feedback && t(feedback)}
+        {feedback && (feedback === 'copied' ? copied : copyFailed)}
       </span>
     </div>
   );

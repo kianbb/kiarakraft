@@ -1,3 +1,4 @@
+import { SHIPPING_METHODS } from '@/lib/shipping';
 import { revalidateProductPublication } from '@/lib/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import {
   updateOrderFulfillment,
 } from '@/lib/fulfillment';
 
-const method = z.enum(['STANDARD', 'EXPRESS', 'PICKUP']);
+const method = z.enum(SHIPPING_METHODS);
 const change = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('record_shipment'),

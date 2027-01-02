@@ -4,6 +4,9 @@ import { readJsonObject } from '@/lib/json-input';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma as realPrisma } from '@/lib/prisma';
+import { enqueue } from '@/lib/jobs/enqueue';
+import { scheduleJobs } from '@/lib/jobs/schedule';
+import { availablePaymentMethod, bankTransfer } from '@/lib/payments/methods';
 import { getOfflinePaymentAdapter } from '@/lib/payments';
 import type { PaymentAdapter } from '@/lib/payments/adapter';
 import { withCSRF } from '@/lib/csrf';
@@ -44,13 +47,29 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
       const adapter = __testOverrides?.adapter ?? getOfflinePaymentAdapter();
-      if (!adapter || adapter.gateway !== 'OFFLINE') {
+      if (!adapter || adapter.gateway !== bankTransfer.gateway) {
         return NextResponse.json(
           { error: 'Configured payment gateway is unavailable' },
           { status: 503 }
         );
       }
 
+      const json = await readJsonObject(request);
+      if (!json.ok) return json.response;
+      // Older clients omitted the only supported method.
+      const { orderId: rawOrderId, paymentMethod = bankTransfer.id } =
+        json.data;
+      if (
+        availablePaymentMethod(paymentMethod)?.gateway !== adapter.gateway ||
+        Object.keys(json.data).some(
+          key => key !== 'orderId' && key !== 'paymentMethod'
+        )
+      ) {
+        return NextResponse.json(
+          { error: 'Unavailable payment method' },
+          { status: 400 }
+        );
+      }
       const user = await prisma.user.findUnique({
         where: { email: session.user.email },
       });
@@ -59,9 +78,6 @@ export const POST = withRateLimit(
         return NextResponse.json({ error: 'User not found' }, { status: 404 });
       }
 
-      const json = await readJsonObject(request);
-      if (!json.ok) return json.response;
-      const { orderId: rawOrderId } = json.data;
       const orderId = parseOrderId(rawOrderId);
 
       // Verify order belongs to user and is in PENDING status
@@ -193,12 +209,23 @@ export const POST = withRateLimit(
             authority: result.authority || null,
           },
         });
+        await enqueue(
+          'NOTIFICATION',
+          {
+            event: 'order_transfer',
+            channel: 'email',
+            orderId,
+            locale,
+          },
+          { tx, dedupeKey: `order_transfer:${orderId}:email` }
+        );
         return null;
       });
       if (conflict) {
         return NextResponse.json(conflict, { status: 409 });
       }
 
+      scheduleJobs();
       return NextResponse.json({ redirectUrl: result.redirectUrl });
     } catch (error) {
       if (isConcurrentChange(error)) {

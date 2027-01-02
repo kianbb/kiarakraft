@@ -97,13 +97,16 @@ for (const locale of locales) {
       await expect(listing).toHaveCount(0);
       await openPage(buyer, locale, '/product/' + slug);
       const main = buyer.getByRole('main');
-      await expect(
-        main.getByRole('heading', { name: labels.heading, exact: true })
-      ).toBeVisible();
-      await expect(main.locator('dl dt')).toHaveText(
+      const heading = main.getByRole('heading', {
+        name: labels.heading,
+        exact: true,
+      });
+      await expect(heading).toBeVisible();
+      const details = heading.locator('..').locator('dl');
+      await expect(details.locator('dt')).toHaveText(
         facts.map(([name]) => name)
       );
-      const values = main.locator('dl dd');
+      const values = details.locator('dd');
       await expect(values).toHaveText(expected);
       await expect(values.first()).toHaveAttribute('dir', 'auto');
       if (locale === 'en')

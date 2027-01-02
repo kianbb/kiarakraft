@@ -1,3 +1,4 @@
+import { isPickup } from '@/lib/shipping';
 import type { Prisma } from '@prisma/client';
 import {
   listingTitleTranslations,
@@ -213,7 +214,7 @@ export function toSellerOrder(order: SellerOrderRecord) {
   const contact =
     !sellerDeliveryStatuses.has(order.status) || shipping?.status === 'RETURNED'
       ? null
-      : shipping?.method === 'PICKUP'
+      : isPickup(shipping?.method)
         ? { fullName: address.fullName, phone: address.phone }
         : address;
   return {

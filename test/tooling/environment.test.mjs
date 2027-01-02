@@ -71,6 +71,10 @@ test('child environment excludes inherited credentials and preload hooks', () =>
 
 test('local launchers force mail capture and clear inherited and configured Resend credentials', () => {
   const externalMail = {
+    TRANSFER_ACCOUNT_HOLDER: 'external',
+    TRANSFER_BANK: 'external',
+    TRANSFER_CARD_NUMBER: 'external',
+    TRANSFER_IBAN: 'external',
     EMAIL_PROVIDER: 'resend',
     RESEND_API_KEY: 'test-provider-sentinel',
     RESEND_BASE_URL: 'https://remote.invalid',
@@ -88,6 +92,10 @@ test('local launchers force mail capture and clear inherited and configured Rese
       source: externalMail,
       config: externalMail,
     });
+    assert.equal(env.TRANSFER_ACCOUNT_HOLDER, 'نمونه / Sample account');
+    assert.equal(env.TRANSFER_BANK, 'بانک نمونه / Sample bank');
+    assert.equal(env.TRANSFER_CARD_NUMBER, '0000000000000018');
+    assert.equal(env.TRANSFER_IBAN, 'IR220000000000000000000001');
     assert.equal(env.EMAIL_PROVIDER, provider);
     assert.equal(env.RESEND_API_KEY, '');
     assert.equal(env.EMAIL_FROM, '');

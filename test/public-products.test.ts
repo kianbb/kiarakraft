@@ -198,7 +198,8 @@ async function checkSavedTranslations() {
     '@/components/wishlist/WishlistButton': {},
     '@/components/analytics/ProductViewTracker': {},
     '@/components/analytics/FirstPartyProductView': {},
-    '@/lib/shipping': await import('../lib/shipping'),
+    '@/components/checkout/ShippingOptions':
+      await import('../components/checkout/ShippingOptions'),
     '@/lib/return-eligibility': await import('../lib/return-eligibility'),
   });
   const props = {

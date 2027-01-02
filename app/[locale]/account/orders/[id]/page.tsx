@@ -1,3 +1,4 @@
+import { isPickup } from '@/lib/shipping';
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import {
@@ -18,7 +19,8 @@ import {
   Thumbnail,
   Totals,
 } from '@/components/checkout/PurchaseSummary';
-import { CopyOrderIdButton } from '@/components/order/CopyOrderIdButton';
+import { CopyButton } from '@/components/order/CopyButton';
+import { TransferPanel } from '@/components/order/TransferPanel';
 import {
   OrderCode,
   OrderDate,
@@ -88,10 +90,11 @@ function LocalizedText({ value, locale }: { value: string; locale: string }) {
 export default async function OrderDetailPage({ params }: OrderPageProps) {
   const { order, locale, userId, ordersPath, receiptPath } =
     await buyerOrder(params);
-  const [t, checkout, returns] = await Promise.all([
+  const [t, checkout, returns, transfer] = await Promise.all([
     getTranslations({ locale, namespace: 'orders' }),
     getTranslations({ locale, namespace: 'checkout' }),
     getTranslations({ locale, namespace: 'returns' }),
+    getTranslations({ locale, namespace: 'order' }),
   ]);
   const number = new Intl.NumberFormat(locale);
   const { address, shipping, payment } = order;
@@ -141,13 +144,21 @@ export default async function OrderDetailPage({ params }: OrderPageProps) {
                 <OrderCode value={order.id} />
               </strong>
             </p>
-            <CopyOrderIdButton orderId={order.id} />
+            <CopyButton
+              value={order.id}
+              label={t('copyId')}
+              copied={t('copied')}
+              copyFailed={t('copyFailed')}
+            />
           </div>
           <p className="text-caption text-muted-foreground">
             <OrderDate date={order.createdAt} />
           </p>
         </header>
 
+        <div className="mb-6 empty:hidden">
+          <TransferPanel order={order} locale={locale} t={transfer} />
+        </div>
         <div className={purchaseGrid}>
           <div className="min-w-0 space-y-8">
             <section aria-labelledby="order-items">
@@ -346,7 +357,7 @@ export default async function OrderDetailPage({ params }: OrderPageProps) {
                   )}
                 </dl>
               )}
-              {shipping?.method !== 'PICKUP' && (
+              {!isPickup(shipping?.method) && (
                 <div
                   className={shipping ? 'space-y-1 border-t pt-4' : 'space-y-1'}
                 >

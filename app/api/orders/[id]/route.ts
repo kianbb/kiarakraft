@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pendingTransfer } from '@/lib/payments/methods';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { publicProductSelect } from '@/lib/public-product';
@@ -32,13 +33,34 @@ export async function GET(
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
+    const where = { id: params.id, userId: user.id };
+    const headers = { 'Cache-Control': 'private, no-store' };
+    if (new URL(request.url).searchParams.get('view') === 'transfer') {
+      const order = await prisma.order.findFirst({
+        where,
+        select: {
+          status: true,
+          totalToman: true,
+          payment: {
+            select: { gateway: true, status: true, amountToman: true },
+          },
+        },
+      });
+      if (!order)
+        return NextResponse.json(
+          { error: 'Not found' },
+          { status: 404, headers }
+        );
+      return NextResponse.json(
+        { pending: pendingTransfer(order) },
+        { headers }
+      );
+    }
+
     const order = await prisma.$transaction(
       tx =>
         tx.order.findFirst({
-          where: {
-            id: params.id,
-            userId: user.id,
-          },
+          where,
           select: {
             ...orderReceiptSelect,
             address: true,
@@ -81,7 +103,7 @@ export async function GET(
           returnEligible: returnEligible && !returnRequest,
         })),
       },
-      { headers: { 'Cache-Control': 'private, no-store' } }
+      { headers }
     );
   } catch (error) {
     console.error('Error fetching order:', error);

@@ -30,15 +30,9 @@ import { ChevronRight, Store } from 'lucide-react';
 import { WishlistButton } from '@/components/wishlist/WishlistButton';
 import { ProductViewTracker } from '@/components/analytics/ProductViewTracker';
 import { FirstPartyProductView } from '@/components/analytics/FirstPartyProductView';
-import { SHIPPING_METHODS, SHIPPING_PRICES } from '@/lib/shipping';
+import { ShippingOptions } from '@/components/checkout/ShippingOptions';
 import { RETURN_WINDOW_DAYS } from '@/lib/return-eligibility';
 import type { Metadata } from 'next';
-
-const deliveryFrom = Math.min(
-  ...SHIPPING_METHODS.filter(method => method !== 'PICKUP').map(
-    method => SHIPPING_PRICES[method]
-  )
-);
 
 // Revalidate pages periodically to pick up product changes
 export const revalidate = 60;
@@ -286,12 +280,12 @@ export default async function Page({ params }: { params: Params }) {
   );
   if (!product) notFound();
 
-  const [t, tCategories, tHome, tNav, tCommon, reviews] = await Promise.all([
+  const [t, tCategories, tHome, tNav, checkout, reviews] = await Promise.all([
     getTranslations({ locale, namespace: 'product' }),
     getTranslations({ locale, namespace: 'categories' }),
     getTranslations({ locale, namespace: 'home' }),
     getTranslations({ locale, namespace: 'navigation' }),
-    getTranslations({ locale, namespace: 'common' }),
+    getTranslations({ locale, namespace: 'checkout' }),
     db.review.findMany({
       where: { productId: product.id, status: 'APPROVED' },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -568,12 +562,7 @@ export default async function Page({ params }: { params: Params }) {
             )}
 
             <div className="space-y-1 rounded-panel bg-muted px-4.5 py-3.5 text-caption wrap-anywhere">
-              <p>
-                {t('shippingFrom', {
-                  price: deliveryFrom,
-                  currency: tCommon('currency'),
-                })}
-              </p>
+              <ShippingOptions locale={locale} t={checkout} />
               <p>{t('returnTerms', { days: RETURN_WINDOW_DAYS })}</p>
             </div>
           </div>
