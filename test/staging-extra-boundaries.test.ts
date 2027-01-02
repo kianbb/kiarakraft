@@ -151,23 +151,6 @@ function captcha(env: Env) {
   return { module: loadedModule, requestCount: () => requests };
 }
 
-function seed(env: Env) {
-  return load<{ POST(): Promise<Response>; GET(): Promise<Response> }>(
-    'app/api/admin/seed/route.ts',
-    env,
-    {
-      'next/server': {
-        NextResponse: {
-          json: (data: Response['data'], options?: { status: number }) => ({
-            data,
-            status: options?.status ?? 200,
-          }),
-        },
-      },
-    }
-  );
-}
-
 function images(env: Env) {
   const calls = { dns: 0, fetch: 0, sharp: 0 };
   const loadedModule = load<{
@@ -213,8 +196,6 @@ async function run() {
     VAPID_PRIVATE_KEY: 'synthetic-private-key',
     TURNSTILE_SECRET_KEY: 'synthetic-captcha-key',
     NODE_ENV: 'production',
-    ENABLE_SEED_ENDPOINT: 'true',
-    SEED_TOKEN: 'test-seed-token-with-at-least-32-characters',
   };
   const human = {
     headers: new Headers({
@@ -264,10 +245,6 @@ async function run() {
     );
     assert.equal(c.requestCount(), 0);
 
-    const s = seed(env);
-    assert.equal((await s.POST()).status, 404);
-    assert.equal((await s.GET()).status, 405);
-
     const i = images(env);
     assert.equal(
       await i.module.resizeImageTo1024('https://images.example.invalid/a.png'),
@@ -298,12 +275,6 @@ async function run() {
   assert.equal((await c.module.verifyHumanUser(human)).isHuman, true);
   assert.equal(c.requestCount(), 1);
 
-  // Legacy settings cannot restore the unsafe application seed entry point.
-  for (const env of [standard, { ...liveKeys, NODE_ENV: 'development' }]) {
-    const s = seed(env);
-    assert.equal((await s.POST()).status, 404);
-  }
-
   const i = images(standard);
   assert.ok(
     await i.module.resizeImageTo1024('https://images.example.invalid/a.png')
@@ -313,7 +284,7 @@ async function run() {
   );
   assert.deepEqual(i.calls, { dns: 4, fetch: 2, sharp: 2 });
   console.log(
-    '✓ Staging denies push, seed imports and remote image work; CAPTCHA keeps local checks without external requests'
+    '✓ Staging denies push and remote image work; CAPTCHA keeps local checks without external requests'
   );
 }
 

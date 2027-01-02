@@ -199,7 +199,7 @@ export const test = base.extend<{ scenario: Scenario }>({
                     : 'httpx://example.invalid/studio',
                   populated ? '/categories/woodwork.webp' : null,
                   populated ? '/categories/ceramics.webp' : null,
-                  populated,
+                  true,
                 ]
               );
               if (populated) {

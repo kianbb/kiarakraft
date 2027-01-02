@@ -88,7 +88,7 @@ export function validateCSRF(request: NextRequest): boolean {
   const originOk = originHost ? allowed.has(originHost) : false;
   const refererOk = refererHost ? allowed.has(refererHost) : false;
 
-  if (!originOk && !refererOk) {
+  if ((origin && !originOk) || (referer && !refererOk)) {
     console.warn(
       `CSRF: Host mismatch - Origin: ${originHost ?? 'n/a'}, Referer: ${refererHost ?? 'n/a'}, Allowed: ${Array.from(allowed).join(', ')}`
     );

@@ -43,9 +43,6 @@ export async function GET(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const Sentry = await getSentry();
-    Sentry.setUser({ email: session.user.email });
-
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
       include: { sellerProfile: true },
@@ -71,7 +68,9 @@ export async function GET(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    return NextResponse.json(sellerProductWithFacts(product));
+    return NextResponse.json(sellerProductWithFacts(product), {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     console.error('❌ [API GET] Error fetching product:', error);
     const Sentry = await getSentry();
@@ -136,9 +135,6 @@ async function handlePUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const Sentry = await getSentry();
-    Sentry.setUser({ email: session.user.email });
-
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
       include: { sellerProfile: true },
@@ -159,6 +155,11 @@ async function handlePUT(
     const sellerProfile = user.sellerProfile;
     const nextActive =
       typeof data.active === 'boolean' ? data.active : undefined;
+    if (nextActive && !sellerProfile.verified)
+      return NextResponse.json(
+        { error: 'VERIFICATION_REQUIRED' },
+        { status: 403 }
+      );
     const allowActive = user.sellerProfile.verified ? nextActive : undefined;
 
     const result = await prisma.$transaction(async tx => {
@@ -317,9 +318,6 @@ async function handleDELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const Sentry = await getSentry();
-    Sentry.setUser({ email: session.user.email });
-
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
       include: { sellerProfile: true },
@@ -327,28 +325,6 @@ async function handleDELETE(
 
     if (!user || !user.sellerProfile) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-
-    const product = await prisma.product.findFirst({
-      where: {
-        id: productId,
-        sellerId: user.sellerProfile.id,
-      },
-    });
-
-    if (!product) {
-      const productExists = await prisma.product.findUnique({
-        where: { id: productId },
-        select: { id: true, sellerId: true },
-      });
-
-      if (productExists) {
-        return NextResponse.json(
-          { error: 'You do not have permission to delete this product' },
-          { status: 403 }
-        );
-      }
-      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
     const sellerId = user.sellerProfile.id;

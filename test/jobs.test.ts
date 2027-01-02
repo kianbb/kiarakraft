@@ -465,48 +465,8 @@ async function run() {
     { level: 'error', tags },
   ]);
 
-  let role = 'SELLER';
-  const admin = loadRoute<typeof import('../app/api/admin/jobs/route')>(
-    'app/api/admin/jobs/route.ts',
-    {
-      'next/server': { NextResponse },
-      '@/lib/jobs/schedule': { scheduleDueJobs },
-      '@/lib/auth': { auth: async () => ({ user: { id: 'fixture', role } }) },
-      '@/lib/prisma': {
-        prisma: {
-          job: {
-            findMany: async (query: {
-              where: { status: string };
-              take: number;
-              select: object;
-            }) => {
-              assert.equal(role, 'ADMIN');
-              assert.equal(query.where.status, 'FAILED');
-              assert.equal(query.take, 50);
-              assert.deepEqual(Object.keys(query.select).sort(), [
-                'attempts',
-                'completedAt',
-                'createdAt',
-                'lastError',
-                'type',
-                'updatedAt',
-              ]);
-              return [];
-            },
-          },
-        },
-      },
-    }
-  );
-  assert.equal((await admin.GET()).status, 403);
-  assert.equal(callbacks.length, 3);
-  role = 'ADMIN';
-  const response = await admin.GET();
-  assert.equal(response.status, 200);
-  assert.equal(callbacks.length, 4);
-  assert.match(response.headers.get('cache-control') ?? '', /no-store/);
   console.log(
-    'Job backoff, registry, payload validation, authorization, scheduling, failure isolation, reporting and admin projection passed'
+    'Job backoff, registry, payload validation, authorization, scheduling, failure isolation, and reporting passed'
   );
 }
 run().catch(error => {

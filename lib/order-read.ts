@@ -1,5 +1,9 @@
 import type { Prisma } from '@prisma/client';
-import { listingTitleTranslations, orderItemTitle } from './listing-title';
+import {
+  listingTitleTranslations,
+  orderItemTitle,
+  recordedTitle,
+} from './listing-title';
 import { isPublicProduct } from './public-product';
 
 export const orderReceiptSelect = {
@@ -24,11 +28,12 @@ export const buyerOrderListingSelect = {
     take: 1,
     select: { url: true, alt: true },
   },
-  seller: { select: { displayName: true } },
+  seller: { select: { displayName: true, verified: true } },
 } satisfies Prisma.ProductSelect;
 
 type OrderListing = Parameters<typeof orderItemTitle>[0]['product'] & {
   images: { url: string; alt: string | null }[];
+  seller: { verified: boolean };
 };
 
 export function toBuyerOrderListing<Product extends OrderListing>(
@@ -39,13 +44,12 @@ export function toBuyerOrderListing<Product extends OrderListing>(
   },
   locale: string
 ) {
-  const title = orderItemTitle(item, locale) ?? '—';
   if (isPublicProduct(item.product)) {
-    return { ...item.product, title };
+    return { ...item.product, title: orderItemTitle(item, locale) ?? '—' };
   }
   return {
     id: item.productId,
-    title,
+    title: recordedTitle(item, locale) ?? '—',
     images: item.snapshotImageUrl
       ? [{ url: item.snapshotImageUrl, alt: null }]
       : [],
@@ -159,6 +163,7 @@ export function buyerShippingTimeline(
 }
 
 export const sellerOrderSelect = {
+  shipping: { select: { method: true, status: true } },
   id: true,
   status: true,
   createdAt: true,
@@ -204,11 +209,18 @@ const sellerDeliveryStatuses = new Set([
 ]);
 
 export function toSellerOrder(order: SellerOrderRecord) {
+  const { address, shipping } = order;
+  const contact =
+    !sellerDeliveryStatuses.has(order.status) || shipping?.status === 'RETURNED'
+      ? null
+      : shipping?.method === 'PICKUP'
+        ? { fullName: address.fullName, phone: address.phone }
+        : address;
   return {
     id: order.id,
     status: order.status,
     createdAt: order.createdAt,
-    address: sellerDeliveryStatuses.has(order.status) ? order.address : null,
+    address: contact,
     items: order.items,
   };
 }

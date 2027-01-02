@@ -5,23 +5,19 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { lockListingSnapshot } from '@/lib/orderStock';
 import { cartItemSelect, cartLine } from '@/lib/cart';
-import { validateCSRF } from '@/lib/csrf';
+import { withCSRF } from '@/lib/csrf';
 import { cartChangeRateLimit, withRateLimit } from '@/lib/rateLimit';
 
-export const PUT = withRateLimit(cartChangeRateLimit, updateCartItem);
-export const DELETE = withRateLimit(cartChangeRateLimit, removeCartItem);
+export const PUT = withRateLimit(cartChangeRateLimit, withCSRF(updateCartItem));
+export const DELETE = withRateLimit(
+  cartChangeRateLimit,
+  withCSRF(removeCartItem)
+);
 
 async function updateCartItem(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // CSRF validation
-  if (!validateCSRF(request)) {
-    return NextResponse.json(
-      { error: 'CSRF validation failed' },
-      { status: 403 }
-    );
-  }
   try {
     const { id } = await params;
     if (typeof id !== 'string' || !id.trim()) {
@@ -112,13 +108,6 @@ async function removeCartItem(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // CSRF validation
-  if (!validateCSRF(request)) {
-    return NextResponse.json(
-      { error: 'CSRF validation failed' },
-      { status: 403 }
-    );
-  }
   try {
     const { id } = await params;
     if (typeof id !== 'string' || !id.trim()) {

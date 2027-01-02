@@ -8,6 +8,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
   createProductSchema,
+  ownsListingImages,
   changedFacts,
   sellerProductWithFacts,
   resolveCategory,
@@ -100,6 +101,17 @@ export const POST = withRateLimit(
           data.expectedUserId !== user.id)
       )
         return NextResponse.json({ error: 'ACCOUNT_CHANGED' }, { status: 403 });
+      if (
+        !ownsListingImages(
+          data.images,
+          user.id,
+          process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+        )
+      )
+        return NextResponse.json(
+          { error: 'PHOTO_UNAVAILABLE' },
+          { status: 403 }
+        );
       scheduleDueJobs();
       const manualReview = isStagingDeployment();
       const sellerProfile = user.sellerProfile;

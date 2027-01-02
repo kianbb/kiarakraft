@@ -23,8 +23,6 @@ export const GET = withRateLimit(
       if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
-      // Attach user context for observability
-      Sentry.setUser({ email: session.user.email });
 
       const user = await prisma.user.findUnique({
         where: { email: session.user.email },
@@ -60,6 +58,8 @@ export const GET = withRateLimit(
   }
 );
 
+class ListingUnavailable extends Error {}
+
 export const POST = withRateLimit(
   cartChangeRateLimit,
   withCSRF(async function (request: NextRequest) {
@@ -69,8 +69,6 @@ export const POST = withRateLimit(
       if (!session?.user?.email) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
-      // Attach user context for observability
-      Sentry.setUser({ email: session.user.email });
 
       const user = await prisma.user.findUnique({
         where: { email: session.user.email },
@@ -83,16 +81,6 @@ export const POST = withRateLimit(
       const json = await readJsonObject(request);
       if (!json.ok) return json.response;
       const { productId, quantity } = json.data;
-
-      // Two first requests can arrive together, so an existing cart is no error.
-      await prisma.cart.createMany({
-        data: { userId: user.id },
-        skipDuplicates: true,
-      });
-      const cart = await prisma.cart.findUniqueOrThrow({
-        where: { userId: user.id },
-        select: { id: true },
-      });
 
       // Input validation and bounds checking
       if (
@@ -121,6 +109,16 @@ export const POST = withRateLimit(
       // Use transaction to prevent race conditions
       try {
         const cartItem = await prisma.$transaction(async tx => {
+          // Two first requests can arrive together, so an existing cart is no error.
+          await tx.cart.createMany({
+            data: { userId: user.id },
+            skipDuplicates: true,
+          });
+          const cart = await tx.cart.findUniqueOrThrow({
+            where: { userId: user.id },
+            select: { id: true },
+          });
+
           // One addition at a time per cart, so none is lost and the limit holds.
           // Always before the product lock. Checkout never locks the cart row.
           await tx.$queryRaw`SELECT id FROM "Cart" WHERE id = ${cart.id} FOR NO KEY UPDATE`;
@@ -138,7 +136,7 @@ export const POST = withRateLimit(
           }
 
           const currentProduct = await lockListingSnapshot(tx, productId);
-          if (!currentProduct) return null;
+          if (!currentProduct) throw new ListingUnavailable();
 
           if (currentProduct.stock < quantity) {
             throw new Error('Insufficient stock');
@@ -171,12 +169,12 @@ export const POST = withRateLimit(
                 select: cartItemSelect,
               });
         });
-        if (!cartItem)
-          return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json(
           cartLine(cartItem, listingLocale(request.url))
         );
       } catch (error) {
+        if (error instanceof ListingUnavailable)
+          return NextResponse.json({ error: 'Not found' }, { status: 404 });
         if (error instanceof Error && error.message.includes('stock')) {
           return NextResponse.json({ error: error.message }, { status: 400 });
         }

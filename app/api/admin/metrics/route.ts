@@ -1,12 +1,11 @@
-import { auth } from '@/lib/auth';
+import { currentOperator } from '@/lib/operator';
 import { getEventMetrics, metricsRangeSchema } from '@/lib/events';
 import { prisma } from '@/lib/prisma';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: Request) {
-  const session = await auth();
-  if (!session?.user?.id || session.user.role !== 'ADMIN') {
+  if (!(await currentOperator())) {
     return Response.json({ error: 'Forbidden' }, { status: 403, headers });
   }
 

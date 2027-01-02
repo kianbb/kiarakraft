@@ -1,3 +1,4 @@
+import { productPhotoOwnerPrefix } from '../lib/product-image-id';
 import * as events from '../lib/events';
 import assert from 'node:assert/strict';
 import {
@@ -34,7 +35,10 @@ const createBody = {
   tags: 'ceramic, handmade',
   images: [
     {
-      url: 'https://res.cloudinary.com/synthetic/image/upload/bowl.jpg',
+      url:
+        'https://res.cloudinary.com/synthetic/image/upload/' +
+        productPhotoOwnerPrefix('synthetic-user') +
+        'bowl.jpg',
       alt: 'Bowl',
       sortOrder: 0,
     },
@@ -245,7 +249,8 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     mode === 'create'
       ? 'app/api/seller/products/route.ts'
       : 'app/api/seller/products/[id]/route.ts',
-    dependencies
+    dependencies,
+    { env: { NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: 'synthetic' } }
   );
   return {
     state,
@@ -499,6 +504,21 @@ async function run() {
   await rejected(
     'create',
     { ...createBody, expectedUserId: 'another-user' },
+    403
+  );
+  await rejected(
+    'create',
+    {
+      ...createBody,
+      images: [
+        {
+          url: createBody.images[0].url.replace(
+            productPhotoOwnerPrefix('synthetic-user'),
+            productPhotoOwnerPrefix('other')
+          ),
+        },
+      ],
+    },
     403
   );
   const sameUser = harness('create');

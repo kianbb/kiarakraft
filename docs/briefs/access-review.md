@@ -17,7 +17,7 @@ Visitor, buyer A, buyer B, seller A (verified shop), seller B (another shop), a 
    - a waiting or refused seller cannot publish, and nothing of theirs is public;
    - only the operator reaches operator pages and actions. A role taken away works at once, not when the session ends;
    - a deleted account's session gives nothing.
-   For refused changes, check the database as well as the status: nothing may have changed. An answer for someone else's item must look the same as for an item that does not exist, where that is already the rule.
+     For refused changes, check the database as well as the status: nothing may have changed. An answer for someone else's item must look the same as for an item that does not exist, where that is already the rule.
 3. **Nothing forgotten.** The test lists the route files and exported methods from the source and fails when one is missing in the table. New routes must be added on purpose. Do the same for server actions and for pages under `seller`, `admin` and `account`.
 4. **Other doors.** Check by reading, and add a test where a rule can break: fields a client may not set (role, price, owner, status, verification), ids in the body instead of the address, requests from another site (`withCSRF`), private answers stored by a shared cache, private data inside the page payload (RSC) and in error answers, and links in emails.
 5. **Fix what is wrong.** Small and local fixes go in this change, each with a test that fails first. If a fix needs a schema change or a product decision, do not build it. Describe it in the answer.

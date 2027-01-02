@@ -16,16 +16,17 @@ type Product = Awaited<ReturnType<typeof readProducts>>['products'][number];
 function guidance(product: Product, verified: boolean) {
   if (product.eligibilityStatus === 'REJECTED') return 'rejectedNextSteps';
   if (product.isTest) return 'testProduct';
-  if (!product.active)
+  if (!product.active || !verified)
     return verified ? 'inactiveProduct' : 'unverifiedProduct';
   if (product.eligibilityStatus === 'REVIEW') {
-    if (!verified) return 'unverifiedProduct';
     return product.eligibilityReasons === GALLERY_REVIEW_REASON
       ? 'galleryReviewDescription'
       : 'manualReviewDescription';
   }
   if (product.eligibilityStatus === 'PENDING') return 'pendingDescription';
-  return isPublicProduct(product) ? 'approvedNextSteps' : 'reviewUnavailable';
+  return isPublicProduct({ ...product, seller: { verified } })
+    ? 'approvedNextSteps'
+    : 'reviewUnavailable';
 }
 
 export function ProductRow({
@@ -88,7 +89,7 @@ export function ProductRow({
             <Button asChild variant="outline">
               <Link href={edit}>{t('edit')}</Link>
             </Button>
-            {isPublicProduct(product) && (
+            {isPublicProduct({ ...product, seller: { verified } }) && (
               <Button asChild variant="outline">
                 <Link
                   href={`/${locale}/product/${encodeURIComponent(product.slug)}`}

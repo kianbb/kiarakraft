@@ -88,6 +88,7 @@ async function main() {
         'checkout.shipping',
         'cron-auth',
         'auth-session',
+        'access',
         'auth-redirect',
         'cart-login',
         'quantity',

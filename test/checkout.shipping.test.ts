@@ -78,7 +78,7 @@ async function placeOrder(
             ...product,
             images: [],
             translations: [],
-            seller: { displayName: 'Synthetic' },
+            seller: { displayName: 'Synthetic', verified: true },
           },
         },
       ],

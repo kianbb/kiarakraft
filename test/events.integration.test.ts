@@ -428,8 +428,9 @@ async function run() {
     const metrics = loadRoute<typeof import('../app/api/admin/metrics/route')>(
       'app/api/admin/metrics/route.ts',
       {
-        '@/lib/auth': {
-          auth: async () => ({ user: { id: 'synthetic-metrics-user', role } }),
+        '@/lib/operator': {
+          currentOperator: async () =>
+            role === 'ADMIN' ? { id: 'synthetic-metrics-user', role } : null,
         },
         '@/lib/events': events,
         '@/lib/prisma': { prisma },

@@ -102,6 +102,7 @@ async function run() {
       active: true,
       isTest: false,
       translations: [],
+      seller: { verified: true },
       slug: 'ceramic-bowl',
     },
   };

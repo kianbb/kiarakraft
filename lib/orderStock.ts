@@ -17,7 +17,9 @@ export async function lockListingSnapshot(
     >[]
   >`
     SELECT stock, active, "isTest", "eligibilityStatus", title
-    FROM "Product" WHERE id = ${productId} FOR SHARE
+    FROM "Product" WHERE id = ${productId}
+    AND EXISTS (SELECT 1 FROM "SellerProfile" s WHERE s.id = "Product"."sellerId" AND s.verified)
+    FOR SHARE
   `;
   if (!product || !canPurchase(product)) return null;
   // Read the image after the lock, in case the gallery changed while waiting.

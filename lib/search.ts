@@ -132,7 +132,6 @@ export function catalogQueries(filters: SearchFilters) {
     sellerId,
     minPrice,
     maxPrice,
-    verifiedOnly,
     sortBy = 'relevance',
   } = filters;
   const words = searchWords(filters.query ?? '');
@@ -144,7 +143,7 @@ export function catalogQueries(filters: SearchFilters) {
       ${sellerId ? Prisma.sql`AND p."sellerId" = ${sellerId}` : Prisma.empty}
       ${minPrice !== undefined ? Prisma.sql`AND p."priceToman" >= ${minPrice}` : Prisma.empty}
       ${maxPrice !== undefined ? Prisma.sql`AND p."priceToman" <= ${maxPrice}` : Prisma.empty}
-      ${verifiedOnly ? Prisma.sql`AND s.verified` : Prisma.empty}
+      AND s.verified
   `;
   const from = Prisma.sql`FROM "Product" p JOIN "SellerProfile" s ON s.id = p."sellerId"`;
   const order = {

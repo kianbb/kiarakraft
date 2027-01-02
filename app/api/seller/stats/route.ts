@@ -56,7 +56,9 @@ export async function GET() {
       throw new Error('Seller revenue exceeds the safe integer range');
     }
 
-    return NextResponse.json(stats);
+    return NextResponse.json(stats, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   } catch (error) {
     console.error('Error fetching seller stats:', error);
     return NextResponse.json(

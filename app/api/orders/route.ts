@@ -200,6 +200,7 @@ export const POST = withRateLimit(
               SELECT id, "priceToman", stock, active, "isTest", "eligibilityStatus", title
               FROM "Product"
               WHERE id = ${item.productId}
+                AND EXISTS (SELECT 1 FROM "SellerProfile" s WHERE s.id = "Product"."sellerId" AND s.verified)
               FOR UPDATE
             `;
 

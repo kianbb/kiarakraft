@@ -265,6 +265,11 @@ async function main() {
     // The English shop handle is shown only for a Persian maker name.
     const persianSeller = await makeSeller('مینا', false);
     const pendant = await create('آویز', { sellerId: persianSeller });
+    await check('clay starry', [], false, { sellerId: persianSeller });
+    await prisma.sellerProfile.update({
+      where: { id: persianSeller },
+      data: { verified: true },
+    });
     await check('clay starry', [pendant], false, { sellerId: persianSeller });
     await check('starry clay', [pendant], false, {
       sellerId: persianSeller,
@@ -288,10 +293,11 @@ async function main() {
       createdAt: date(4),
     });
     const maker = await create('maker', {
-      sellerId: await makeSeller(key, false),
+      sellerId: await makeSeller(key, true),
       createdAt: date(7),
     });
     const body = await create('body', { description: key, createdAt: date(8) });
+    await create(key, { sellerId: await makeSeller('Waiting', false) });
     const ranked = [
       ...[b.id, c.id].sort(),
       a.id,
@@ -316,7 +322,16 @@ async function main() {
       pages.push(...result.products.map(p => p.id));
     }
     assert.deepEqual(pages, ranked);
-    assert.equal((await read({ verifiedOnly: true })).pagination.total, 7);
+    assert.equal(
+      (await read({ verifiedOnly: true })).pagination.total,
+      ranked.length
+    );
+    await prisma.sellerProfile.update({
+      where: { id: maker.sellerId },
+      data: { verified: false, refusedAt: new Date() },
+    });
+    for (const verifiedOnly of [false, true])
+      assert.equal((await read({ verifiedOnly })).pagination.total, 7);
     assert.equal((await read({ sortBy: 'oldest' })).products[0].id, a.id);
     assert.equal((await read({ sortBy: 'newest' })).products[0].id, out.id);
     assert.equal((await read({ sortBy: 'price_asc' })).products[0].id, out.id);

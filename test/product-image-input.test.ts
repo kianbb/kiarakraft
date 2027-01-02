@@ -298,7 +298,6 @@ function entryPoints(
       },
     },
     '@/lib/csrf': {
-      validateCSRF: () => true,
       withCSRF: (handler: unknown) => handler,
     },
     '@/lib/rateLimit': {
