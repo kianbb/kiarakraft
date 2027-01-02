@@ -64,6 +64,10 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 - Reuse one verified session for rate limiting and authorization so the two checks cannot disagree.
 - A blocked request can be told to wait for the next window if another request renews the counter at that moment. Return the deadline from the same statement.
 
+## Dialogs
+
+- On phones the shared dialog runs edge to edge with square corners. The photo editor has a margin and rounded corners. Change the shared style once. Source: walk-through of the small-faults batch.
+
 ## Seller forms
 
 - The browser Back button can discard unsaved seller form changes. The App Router has no safe way to block it. Source: Phase 3 finish brief.
