@@ -98,7 +98,7 @@ export function ProductForm({
 
   const shortFactError = t('factError', { max: limits.fact });
   const invalid = {
-    images: photos.failures.length ? t('resolveUploads') : t('photoRequired'),
+    images: photos.waiting.length ? t('resolveUploads') : t('photoRequired'),
     title: t('nameError', { max: limits.title }),
     description: t('descriptionError', {
       min: limits.descriptionMin,
@@ -144,7 +144,7 @@ export function ProductForm({
     const keepCommaTags = commaTags.filter(
       (_, index) => !removed.includes(index)
     );
-    if (!photos.items.length || photos.failures.length)
+    if (!photos.items.length || photos.waiting.length)
       next.images = invalid.images;
     if (!values.title.trim() || values.title.length > limits.title)
       next.title = invalid.title;

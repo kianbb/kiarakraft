@@ -4,6 +4,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
+import {
+  turnPhoto,
+  turnedSize,
+  fitSquare,
+  originalPhoto,
+  type PhotoAdjustment,
+} from '../lib/photo-adjustment';
 import * as fields from '../lib/product-fields';
 import * as imageInput from '../lib/product-image-input';
 import * as deploymentPolicy from '../lib/deployment-policy';
@@ -155,6 +162,7 @@ function entryPoints(
     blockedRate?: boolean;
     photoCount?: number;
     committedDuringUpload?: string;
+    saved?: string;
   } = {}
 ) {
   const calls = {
@@ -352,9 +360,11 @@ function entryPoints(
         listingImage: {
           count: async () => options.photoCount ?? 0,
           findMany: async () =>
-            calls.sent.length && options.committedDuringUpload
-              ? [{ id: 'winner', url: options.committedDuringUpload }]
-              : [],
+            options.saved
+              ? [{ id: 'prior', url: options.saved }]
+              : calls.sent.length && options.committedDuringUpload
+                ? [{ id: 'winner', url: options.committedDuringUpload }]
+                : [],
           findFirst: async () => null,
           async create({ data }: { data: Record<string, unknown> }) {
             assert.equal(data.productId, 'product-test');
@@ -587,9 +597,11 @@ async function checkEntryPoints(jpeg: File, badJpeg: File) {
   const late = entryPoints({ photoCount: 8, committedDuringUpload: winner });
   const repeated = await late.batch(request(single));
   assert.equal(repeated.status, 200);
-  assert.deepEqual((await repeated.json()).images, [
-    { id: 'winner', url: winner },
-  ]);
+  assert.deepEqual(await repeated.json(), {
+    success: true,
+    alreadySaved: true,
+    images: [{ id: 'winner', url: winner }],
+  });
   assert.equal(late.calls.persist, 0);
   assert.notEqual(late.calls.sent[0].publicId, originalId);
   assert.equal(late.calls.deleted.length, 2);
@@ -752,6 +764,198 @@ async function checkPublicCopies() {
   }
 }
 
+async function checkAdjustments() {
+  const dimensions = { width: 1000, height: 800 };
+  const square = { left: 40, top: 60, size: 400 };
+  const positions = [
+    [40, 60],
+    [340, 40],
+    [560, 340],
+    [60, 560],
+  ];
+  let value: PhotoAdjustment = { ...originalPhoto, crop: square };
+  for (const [turns, [left, top]] of positions.entries()) {
+    assert.equal(value.turns, turns);
+    assert.deepEqual(value.crop, { left, top, size: 400 });
+    assert.deepEqual(
+      turnedSize(dimensions, turns),
+      turns % 2 ? { width: 800, height: 1000 } : dimensions
+    );
+    const next = turnPhoto(dimensions, value, 1);
+    assert.deepEqual(turnPhoto(dimensions, next, -1), value);
+    value = next;
+  }
+  assert.deepEqual(value.crop, square);
+  assert.deepEqual(fitSquare(dimensions, { left: 999, top: -1, size: 210 }), {
+    left: 600,
+    top: 0,
+    size: 400,
+  });
+
+  const colours = [
+    [180, 20, 30],
+    [30, 160, 40],
+    [40, 50, 150],
+    [140, 120, 60],
+  ];
+  const picture = sharp({
+    create: { ...dimensions, channels: 4, background: 'transparent' },
+  }).composite(
+    colours.map(([r, g, b], i) => ({
+      input: {
+        create: {
+          width: 500,
+          height: 400,
+          channels: 4 as const,
+          background: { r, g, b, alpha: 0.5 },
+        },
+      },
+      left: (i % 2) * 500,
+      top: Math.floor(i / 2) * 400,
+    }))
+  );
+  const original = await picture.clone().png().toBuffer();
+  const file = image(original, pngType);
+  const invalid = entryPoints();
+  for (const raw of [
+    'bad',
+    'null',
+    '{}',
+    '[]',
+    file,
+    ...[
+      { other: 1 },
+      { turns: -1 },
+      { turns: 4 },
+      { turns: 0.5 },
+      { brightness: 60 },
+      { brightness: 110 },
+      { brightness: 180 },
+      { brightness: '100' },
+      { crop: {} },
+      { crop: { ...square, other: 1 } },
+      { crop: { ...square, size: 399 } },
+      { crop: { ...square, size: 401.5 } },
+      { crop: { ...square, left: -1 } },
+      { crop: { ...square, top: 0.5 } },
+      { crop: { ...square, top: 401 } },
+      { turns: 1, crop: { ...square, left: 401 } },
+    ].map(change => JSON.stringify({ ...value, ...change })),
+  ]) {
+    const body = multipart('file', [file]);
+    body.append('adjustment', raw);
+    assert.equal((await invalid.create(request(body))).status, 400);
+  }
+  const multiple = multipart('files', [file, file]);
+  multiple.append('adjustment', JSON.stringify(value));
+  assert.equal((await invalid.batch(request(multiple))).status, 400);
+  multiple.set('files', file);
+  multiple.append('adjustment', JSON.stringify(value));
+  assert.equal((await invalid.batch(request(multiple))).status, 400);
+  assert.equal(invalid.calls.sent.length, 0);
+  assert.equal(invalid.calls.persist, 0);
+
+  async function render(adjustment: PhotoAdjustment, bytes = original) {
+    const entry = entryPoints();
+    const body = multipart('files', [image(bytes, pngType)]);
+    body.append('uploadId', randomUUID());
+    body.append('adjustment', JSON.stringify(adjustment));
+    assert.equal((await entry.batch(request(body))).status, 200);
+    assert.equal(entry.calls.persist, 1);
+    const [privateImage, displayed] = entry.calls.sent;
+    assert.equal(privateImage.type, 'authenticated');
+    assert.deepEqual(privateImage.bytes, bytes);
+    const copy = sharp(displayed.bytes);
+    assert.equal((await copy.metadata()).orientation, undefined);
+    const {
+      data,
+      info: { width, height, channels },
+    } = await copy.raw().toBuffer({ resolveWithObject: true });
+    assert.equal(channels, 4);
+    function pixel(x: number, y: number, colour: number) {
+      const offset = (width * y + x) * 4;
+      assert.equal(data[offset + 3], 128);
+      colours[colour].forEach((channel, i) => {
+        const expected = (channel * adjustment.brightness) / 100;
+        assert.ok(
+          Math.abs(data[offset + i] - expected) <= 2,
+          'unexpected colour at ' + x + ', ' + y
+        );
+      });
+    }
+    return { width, height, pixel };
+  }
+  const corners = [
+    [0, 1, 2, 3],
+    [2, 0, 3, 1],
+    [3, 2, 1, 0],
+    [1, 3, 0, 2],
+  ];
+  for (const [turns, order] of corners.entries()) {
+    const { width, height, pixel } = await render({ ...originalPhoto, turns });
+    assert.deepEqual({ width, height }, turnedSize(dimensions, turns));
+    pixel(0, 0, order[0]);
+    pixel(width - 1, 0, order[1]);
+    pixel(0, height - 1, order[2]);
+    pixel(width - 1, height - 1, order[3]);
+    const cropped = await render({
+      turns,
+      brightness: turns % 2 ? 160 : 80,
+      crop: { left: width - 400, top: height - 400, size: 400 },
+    });
+    assert.equal(cropped.width, 400);
+    assert.equal(cropped.height, 400);
+    cropped.pixel(0, 0, order[3]);
+    cropped.pixel(399, 399, order[3]);
+  }
+  const camera = await picture
+    .clone()
+    .withMetadata({ orientation: 6 })
+    .png()
+    .toBuffer();
+  assert.equal((await sharp(camera).metadata()).orientation, 6);
+  const upright = await render(
+    { turns: 3, brightness: 100, crop: { left: 600, top: 0, size: 400 } },
+    camera
+  );
+  upright.pixel(0, 0, 1);
+  upright.pixel(399, 399, 1);
+
+  const body = multipart('file', [file]);
+  body.append('adjustment', JSON.stringify(value));
+  const draft = entryPoints();
+  const first = await draft.create(request(body));
+  assert.equal(first.status, 200);
+  assert.equal(draft.stored.size, 2);
+  assert.deepEqual(draft.calls.deleted, []);
+  assert.deepEqual(draft.calls.sent[0].bytes, original);
+  assert.equal((await sharp(draft.calls.sent[1].bytes).metadata()).width, 400);
+  for (const failAt of [1, 2]) {
+    const failed = entryPoints({ failAt });
+    assert.equal((await failed.create(request(body))).status, 500);
+    assert.equal(failed.stored.size, 0);
+  }
+  const key = randomUUID();
+  const saved = url + key + '-' + randomUUID() + '.png';
+  const edit = entryPoints({ saved });
+  body.delete('file');
+  body.append('files', file);
+  body.append('uploadId', key);
+  body.set('adjustment', JSON.stringify({ ...value, brightness: 120 }));
+  assert.deepEqual(await (await edit.batch(request(body))).json(), {
+    success: true,
+    alreadySaved: true,
+    images: [{ id: 'prior', url: saved }],
+  });
+  body.set(
+    'adjustment',
+    JSON.stringify({ ...value, crop: { ...square, left: 601 } })
+  );
+  assert.equal((await edit.batch(request(body))).status, 400);
+  assert.equal(edit.calls.sent.length, 0);
+  assert.equal(edit.calls.persist, 0);
+}
+
 async function main() {
   const fixture = sharp({
     create: { width: 4, height: 4, channels: 3, background: '#1b4a34' },
@@ -827,6 +1031,7 @@ async function main() {
     inputStatus(400)
   );
 
+  await checkAdjustments();
   await checkPublicCopies();
   await checkMultipart(image(jpeg, jpegType));
   await checkEntryPoints(image(jpeg, jpegType), image(png, jpegType));

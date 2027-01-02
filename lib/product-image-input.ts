@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { PRODUCT_INPUT_LIMITS } from './product-fields';
 import { photoUploadId } from './product-photo';
 import sharp from 'sharp';
+import {
+  brightness,
+  minCrop,
+  turnedSize,
+  type PhotoAdjustment,
+} from './photo-adjustment';
 import { performSecurityChecks } from './file-validation';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -29,6 +35,44 @@ export function checkUploadAccount(data: FormData, userId?: string) {
   const expected = data.getAll('expectedUserId');
   if (expected.length && (expected.length !== 1 || expected[0] !== userId))
     throw new ProductImageInputError('ACCOUNT_CHANGED', 403);
+}
+
+const adjustmentSchema = z.strictObject({
+  turns: z.int().min(0).max(3),
+  crop: z
+    .strictObject({
+      left: z.int().nonnegative(),
+      top: z.int().nonnegative(),
+      size: z.int().min(minCrop),
+    })
+    .nullable(),
+  brightness: z
+    .int()
+    .min(brightness.min)
+    .max(brightness.max)
+    .multipleOf(brightness.step),
+});
+
+export function readAdjustment(
+  data: FormData,
+  files: FormDataEntryValue[]
+): PhotoAdjustment | undefined {
+  const entries = data.getAll('adjustment');
+  if (!entries.length) return;
+  const invalid = new ProductImageInputError('Invalid photo adjustment', 400);
+  const [value] = entries;
+  if (
+    files.length !== 1 ||
+    entries.length !== 1 ||
+    typeof value !== 'string' ||
+    value.length > 512
+  )
+    throw invalid;
+  try {
+    return adjustmentSchema.parse(JSON.parse(value));
+  } catch {
+    throw invalid;
+  }
 }
 
 export function readUploadId(data: FormData) {
@@ -160,7 +204,8 @@ function isStaticPng(buffer: Buffer): boolean {
 }
 
 export async function readProductImage(
-  value: FormDataEntryValue | null
+  value: FormDataEntryValue | null,
+  adjustment?: PhotoAdjustment
 ): Promise<Buffer> {
   if (!(value instanceof File) || value.size === 0) {
     throw new ProductImageInputError('A non-empty image file is required', 400);
@@ -204,6 +249,7 @@ export async function readProductImage(
     });
     const {
       format: detectedFormat,
+      autoOrient,
       width,
       height,
       pages = 1,
@@ -216,6 +262,12 @@ export async function readProductImage(
       pages !== 1
     ) {
       throw invalidImage();
+    }
+    if (adjustment?.crop) {
+      const frame = turnedSize(autoOrient, adjustment.turns);
+      const { left, top, size } = adjustment.crop;
+      if (left + size > frame.width || top + size > frame.height)
+        throw invalidImage();
     }
     // Decode all pixels without retaining full-color output. Return the
     // original bytes so validation never replaces or transforms the photo.

@@ -136,7 +136,7 @@ for (const locale of locales) {
         .png({ compressionLevel: 0 })
         .toBuffer();
       expect(large.length).toBeGreaterThan(5 * 1024 * 1024);
-      const small = await sharp(large).resize(100).png().toBuffer();
+      const small = await sharp(large).resize(800).png().toBuffer();
       const uploaded = await page.evaluateHandle(() => {
         const files: File[] = [];
         const send = window.fetch.bind(window);
@@ -246,6 +246,582 @@ for (const locale of locales) {
   );
 
   test(
+    locale + ' photo focus survives frames that run before the React commit',
+    async ({ scenario }) => {
+      const page = await scenario.newPage();
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/new'
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('button', { name: t.createProduct, exact: true })
+      ).toBeEnabled();
+      await main.getByRole('checkbox', { name: t.reviewBeforeUpload }).check();
+      let attempts = 0;
+      await page.route('**/api/upload/image', route =>
+        ++attempts === 1
+          ? route.fulfill({ status: 500 })
+          : route.fulfill({ json: { success: true, url: imageUrl } })
+      );
+      const buffer = await sharp({
+        create: { width: 800, height: 600, channels: 3, background: 'white' },
+      })
+        .png()
+        .toBuffer();
+
+      // Run frame callbacks on the requesting stack. In particular the old
+      // focusChoice ran before setWaiting could mount Adjust and even before
+      // run's finally could clear busy. Keep nested frame loops asynchronous.
+      const frames = await page.evaluateHandle(() => {
+        const native = window.requestAnimationFrame;
+        function early(callback: FrameRequestCallback) {
+          window.requestAnimationFrame = native;
+          try {
+            callback(performance.now());
+            return 0;
+          } finally {
+            window.requestAnimationFrame = early;
+          }
+        }
+        window.requestAnimationFrame = early;
+        return () => {
+          window.requestAnimationFrame = native;
+        };
+      });
+      try {
+        await main.locator('input[type=file]').setInputFiles(
+          ['first.png', 'second.png'].map(name => ({
+            name,
+            mimeType: 'image/png',
+            buffer,
+          }))
+        );
+        const first = main.getByRole('group', { name: 'first.png' });
+        const adjust = first.getByRole('button', { name: t.adjustPhoto });
+        await expect(adjust).toBeFocused();
+        await page.keyboard.press('Enter');
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('button', { name: t.cancel }).press('Enter');
+        await expect(adjust).toBeFocused();
+        await page.keyboard.press('Enter');
+        await dialog.getByRole('button', { name: t.usePhoto }).press('Enter');
+        await expect(first.getByRole('alert')).toContainText(t.uploadFailed);
+        await expect(adjust).toBeFocused();
+        await first.getByRole('button', { name: cart.retry }).press('Enter');
+        await expect(
+          main.getByRole('listitem').getByRole('heading')
+        ).toBeFocused();
+        await main.getByRole('button', { name: t.skipPhoto }).press('Enter');
+        await expect(
+          main.getByRole('group', { name: 'second.png' })
+        ).toHaveCount(0);
+        await expect(main.locator('#photo-title')).toBeFocused();
+        expect(attempts).toBe(2);
+      } finally {
+        await frames.evaluate(restore => restore());
+      }
+    }
+  );
+
+  test(
+    locale + ' maker adjusts and retries a four-corner photo with the keyboard',
+    async ({ scenario, isMobile }) => {
+      const page = await scenario.newPage();
+      const id = await scenario.addBowlListing(3);
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/' + id + '/edit'
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('button', { name: t.updateProduct, exact: true })
+      ).toBeEnabled();
+      const dialog = page.getByRole('dialog');
+      const button = (name: string) =>
+        dialog.getByRole('button', { name, exact: true });
+      const slider = (name: string) =>
+        dialog.getByRole('slider', { name, exact: true });
+      const square = dialog.getByRole('radio', { name: t.squareCrop });
+      const bytes = await sharp({
+        create: { width: 1000, height: 800, channels: 3, background: 'white' },
+      })
+        .composite(
+          ['red', 'lime', 'blue', 'yellow'].map((background, i) => ({
+            input: {
+              create: {
+                width: 500,
+                height: 400,
+                channels: 3 as const,
+                background,
+              },
+            },
+            left: (i % 2) * 500,
+            top: Math.floor(i / 2) * 400,
+          }))
+        )
+        .png()
+        .toBuffer();
+      const sent = await page.evaluateHandle(() => {
+        const bodies: FormData[] = [];
+        const send = window.fetch.bind(window);
+        window.fetch = (url, init) => {
+          if (init?.body instanceof FormData) bodies.push(init.body);
+          return send(url, init);
+        };
+        return bodies;
+      });
+      let attempts = 0;
+      await page.route(
+        '**/api/seller/products/' + id + '/images',
+        async route => {
+          if (++attempts === 1) return route.abort('failed');
+          const key = await sent.evaluate(bodies =>
+            String(bodies[0].get('uploadId'))
+          );
+          return route.fulfill({
+            json: {
+              success: true,
+              images: [
+                {
+                  id: 'adjusted',
+                  url: imageUrl.replace(
+                    'synthetic-bowl',
+                    key + '-' + crypto.randomUUID()
+                  ),
+                  alt: null,
+                },
+              ],
+            },
+          });
+        }
+      );
+      const review = main.getByRole('checkbox', { name: t.reviewBeforeUpload });
+      await review.press('Space');
+      await expect(review).toBeChecked();
+      const picker = page.waitForEvent('filechooser');
+      await main.getByRole('button', { name: t.chooseImages }).press('Enter');
+      await (
+        await picker
+      ).setFiles({ name: 'corners.png', mimeType: 'image/png', buffer: bytes });
+      const adjust = main.getByRole('button', {
+        name: t.adjustPhoto,
+        exact: true,
+      });
+      await expect(adjust).toBeFocused();
+      await page.keyboard.press('Enter');
+      await button(t.turnRight).press('Enter');
+      await button(t.cancel).press('Enter');
+      await expect(adjust).toBeFocused();
+      expect(attempts).toBe(0);
+      await page.keyboard.press('Enter');
+      const preview = dialog.locator('canvas');
+      const corner = () =>
+        preview.evaluate(canvas => {
+          const context = (canvas as HTMLCanvasElement).getContext('2d')!;
+          return Array.from(context.getImageData(10, 10, 1, 1).data);
+        });
+      await expect.poll(corner).toEqual([255, 0, 0, 255]);
+      await button(t.turnRight).press('Enter');
+      await expect.poll(corner).toEqual([0, 0, 255, 255]);
+      await slider(t.brightness).press('End');
+      await square.press('Space');
+      await button(t.showOriginal).press('Enter');
+      await expect.poll(corner).toEqual([255, 0, 0, 255]);
+      await expect(button(t.usePhoto)).toBeDisabled();
+      await button(t.showChanges).press('Enter');
+      await expect.poll(corner).toEqual([0, 0, 255, 255]);
+      await dialog.getByRole('radio', { name: t.wholePhoto }).press('Space');
+      await expect(slider(t.cropSize)).toHaveCount(0);
+      await button(t.resetPhoto).press('Enter');
+      await expect(slider(t.brightness)).toHaveValue('100');
+      await expect.poll(corner).toEqual([255, 0, 0, 255]);
+      await button(t.turnLeft).press('Enter');
+      await expect.poll(corner).toEqual([0, 255, 0, 255]);
+      await slider(t.brightness).press('ArrowRight');
+      await square.press('Space');
+      await slider(t.cropSize).press('Home');
+      await slider(t.cropLeft).press('End');
+      await slider(t.cropTop).press('End');
+      await expect(slider(t.cropSize)).toHaveValue('400');
+      await expect(slider(t.cropLeft)).toHaveValue('400');
+      await expect(slider(t.cropTop)).toHaveValue('600');
+      await checkLayout(page, isMobile, '[role="dialog"]');
+      await button(t.usePhoto).press('Enter');
+      await expect(main.getByRole('alert')).toContainText(t.uploadFailed);
+      await expect(adjust).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(slider(t.brightness)).toHaveValue('120');
+      await expect(slider(t.cropTop)).toHaveValue('600');
+      await button(t.resetPhoto).press('Enter');
+      await button(t.cancel).press('Enter');
+      await expect(adjust).toBeFocused();
+      await main.getByRole('button', { name: cart.retry }).press('Enter');
+      await expect(main.locator('#photo-adjusted')).toBeFocused();
+      expect(attempts).toBe(2);
+      const uploads = await sent.evaluate(bodies =>
+        Promise.all(
+          bodies.map(async body => ({
+            key: body.get('uploadId'),
+            adjustment: JSON.parse(String(body.get('adjustment'))),
+            bytes: Array.from(
+              new Uint8Array(await (body.get('files') as File).arrayBuffer())
+            ),
+          }))
+        )
+      );
+      expect(uploads).toHaveLength(2);
+      expect(uploads[0]).toEqual(uploads[1]);
+      expect(uploads[0].key).toBeTruthy();
+      expect(uploads[0].adjustment).toEqual({
+        turns: 3,
+        brightness: 120,
+        crop: { left: 400, top: 600, size: 400 },
+      });
+      expect(Buffer.from(uploads[0].bytes)).toEqual(bytes);
+    }
+  );
+
+  test(
+    locale +
+      ' small and dark photos wait for approval while good photos upload',
+    async ({ scenario, isMobile }) => {
+      const page = await scenario.newPage();
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/new'
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('button', { name: t.createProduct, exact: true })
+      ).toBeEnabled();
+      const file = async (name: string, width: number, background: string) => ({
+        name,
+        mimeType: 'image/png',
+        buffer: await sharp({
+          create: { width, height: 300, channels: 3, background },
+        })
+          .png()
+          .toBuffer(),
+      });
+      let uploads = 0;
+      await page.route('**/api/upload/image', route => {
+        uploads++;
+        return route.fulfill({ json: { success: true, url: imageUrl } });
+      });
+      await main
+        .locator('input[type=file]')
+        .setInputFiles([
+          await file('small.png', 799, 'white'),
+          await file('ok.png', 800, 'white'),
+          await file('dark.png', 800, '#141414'),
+        ]);
+      const small = main.getByRole('group', { name: 'small.png' });
+      const dark = main.getByRole('group', { name: 'dark.png' });
+      await expect(small).toContainText(t.smallPhoto);
+      await expect(small).not.toContainText(t.darkPhoto);
+      await expect(dark).toContainText(t.darkPhoto);
+      await expect(dark).not.toContainText(t.smallPhoto);
+      expect(uploads).toBe(1);
+      await checkLayout(page, isMobile);
+      await small.getByRole('button', { name: t.adjustPhoto }).press('Enter');
+      const dialog = page.getByRole('dialog');
+      await expect(
+        dialog.getByRole('radio', { name: t.squareCrop })
+      ).toBeDisabled();
+      await dialog.getByRole('button', { name: t.cancel }).press('Enter');
+      for (const group of [small, dark]) {
+        await group.getByRole('button', { name: t.useAnyway }).press('Enter');
+        await expect(group).toHaveCount(0);
+      }
+      await expect(main.getByRole('listitem')).toHaveCount(3);
+      expect(uploads).toBe(3);
+      await main.getByRole('checkbox', { name: t.reviewBeforeUpload }).check();
+      await main
+        .locator('input[type=file]')
+        .setInputFiles(await file('optional.png', 800, 'white'));
+      const optional = main.getByRole('group', { name: 'optional.png' });
+      await expect(optional).toBeVisible();
+      expect(uploads).toBe(3);
+      await optional.getByRole('button', { name: t.usePhoto }).click();
+      await expect(main.getByRole('listitem')).toHaveCount(4);
+      expect(uploads).toBe(4);
+    }
+  );
+
+  test(
+    locale +
+      ' a dragged crop cannot replace an earlier upload with a lost answer',
+    async ({ scenario, isMobile }) => {
+      const page = await scenario.newPage();
+      const id = await scenario.addBowlListing(3);
+      const api = '/api/seller/products/' + id;
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/' + id + '/edit'
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('button', { name: t.updateProduct, exact: true })
+      ).toBeEnabled();
+      const rows = main.getByRole('listitem');
+      await expect(rows).toHaveCount(3);
+      const dialog = page.getByRole('dialog');
+      const adjust = main.getByRole('button', {
+        name: t.adjustPhoto,
+        exact: true,
+      });
+      const use = dialog.getByRole('button', { name: t.usePhoto });
+      const uploads = await page.evaluateHandle(() => {
+        const sent: { key: string; adjustment: { turns: number } }[] = [];
+        const send = window.fetch.bind(window);
+        window.fetch = (url, init) => {
+          if (init?.body instanceof FormData)
+            sent.push({
+              key: String(init.body.get('uploadId')),
+              adjustment: JSON.parse(String(init.body.get('adjustment'))),
+            });
+          return send(url, init);
+        };
+        return sent;
+      });
+      let saved: { id: string; url: string; alt: null } | undefined;
+      const original = await sharp({
+        create: { width: 1000, height: 800, channels: 3, background: 'white' },
+      })
+        .png()
+        .toBuffer();
+      const earlier = await sharp(original).rotate(90).png().toBuffer();
+      await page.route(
+        url =>
+          !!saved &&
+          (url.href === saved.url || url.searchParams.get('url') === saved.url),
+        route => route.fulfill({ contentType: 'image/png', body: earlier })
+      );
+      let reads = 0;
+      await page.route('**' + api + '/images', async route => {
+        const [first] = await uploads.jsonValue();
+        if (!saved) {
+          saved = {
+            id: 'prior',
+            url: imageUrl.replace(
+              'synthetic-bowl',
+              first.key + '-' + crypto.randomUUID()
+            ),
+            alt: null,
+          };
+          return route.abort('failed');
+        }
+        return route.fulfill({
+          json: { success: true, alreadySaved: true, images: [saved] },
+        });
+      });
+      await page.route('**' + api + '/get', route => {
+        reads++;
+        return route.abort('failed');
+      });
+      await main.getByRole('checkbox', { name: t.reviewBeforeUpload }).check();
+      await main.locator('input[type=file]').setInputFiles({
+        name: 'side.png',
+        mimeType: 'image/png',
+        buffer: original,
+      });
+      await adjust.click();
+      const left = dialog.getByRole('button', { name: t.turnLeft });
+      const right = dialog.getByRole('button', { name: t.turnRight });
+      await expect(left).toBeVisible();
+      expect((await left.boundingBox())!.x).toBeLessThan(
+        (await right.boundingBox())!.x
+      );
+      await right.click();
+      await use.click();
+      await expect(main.getByRole('alert')).toContainText(t.photoSaveFailed);
+      expect(reads).toBe(1);
+      await adjust.click();
+      await dialog.getByRole('button', { name: t.resetPhoto }).click();
+      await dialog.getByRole('radio', { name: t.squareCrop }).check();
+      const canvas = dialog.locator('canvas');
+      await canvas.scrollIntoViewIfNeeded();
+      await expect(canvas).toBeInViewport({ ratio: 0.99 });
+      const bounds = (await canvas.boundingBox())!;
+      const point = (x: number, y: number) => ({
+        x: bounds.x + x * bounds.width,
+        y: bounds.y + y * bounds.height,
+      });
+      const start = point(0.5, 0.5);
+      // Overshoot both limits: the square must stop at the bottom left.
+      const end = point(0.08, 0.92);
+      if (isMobile) {
+        // Playwright's touchscreen helper supports taps only. Dispatch real
+        // Chromium touches so the browser performs hit testing and capture.
+        const client = await page.context().newCDPSession(page);
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [start],
+        });
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [point(0.4, 0.6)],
+        });
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [end],
+        });
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchEnd',
+          touchPoints: [],
+        });
+        await client.detach();
+      } else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 5 });
+        await page.mouse.up();
+      }
+      await expect(
+        dialog.getByRole('slider', { name: t.cropLeft })
+      ).toHaveValue('0');
+      await expect(dialog.getByRole('slider', { name: t.cropTop })).toHaveValue(
+        '160'
+      );
+      await use.click();
+      await expect(rows).toHaveCount(4);
+      await expect(rows.last().getByRole('alert')).toHaveText(t.earlierPhoto);
+      await expect(rows.last().getByRole('img')).toHaveAttribute(
+        'src',
+        new RegExp(saved!.url.split('/').pop()!)
+      );
+      // Next's responsive srcset can change naturalWidth. Check the decoded
+      // pixels to distinguish the saved portrait from the attempted square.
+      const shown = rows.last().getByRole('img');
+      await shown.scrollIntoViewIfNeeded();
+      expect(
+        await shown.evaluate(async node => {
+          const image = node as HTMLImageElement;
+          await image.decode();
+          const bitmap = await createImageBitmap(image);
+          const dimensions = [bitmap.width, bitmap.height];
+          bitmap.close();
+          return dimensions;
+        })
+      ).toEqual([800, 1000]);
+      await expect(adjust).toHaveCount(0);
+      const sent = await uploads.jsonValue();
+      expect(sent).toHaveLength(2);
+      expect(sent[0].key).toMatch(/^[a-f0-9-]{36}$/);
+      expect(sent[0].adjustment).toEqual({
+        turns: 1,
+        crop: null,
+        brightness: 100,
+      });
+      expect(sent[1]).toEqual({
+        key: sent[0].key,
+        adjustment: {
+          turns: 0,
+          crop: { left: 0, top: 160, size: 640 },
+          brightness: 100,
+        },
+      });
+    }
+  );
+
+  test(
+    locale + ' a readable retry gets review and a slow upload preserves typing',
+    async ({ scenario }) => {
+      const page = await scenario.newPage();
+      await signIn(
+        page,
+        locale,
+        'seller',
+        '/' + locale + '/seller/products/new'
+      );
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('button', { name: t.createProduct, exact: true })
+      ).toBeEnabled();
+      await page.evaluate(() => {
+        const tried = new Set<string>();
+        window.createImageBitmap = new Proxy(window.createImageBitmap, {
+          apply(target, receiver, args) {
+            const file = args[0];
+            if (file instanceof File && !tried.has(file.name)) {
+              tried.add(file.name);
+              return Promise.reject(new Error('First read failed'));
+            }
+            return Reflect.apply(target, receiver, args);
+          },
+        });
+      });
+      const release = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      let uploads = 0;
+      await page.route('**/api/upload/image', async route => {
+        uploads++;
+        started.resolve();
+        await release.promise;
+        return route.fulfill({ json: { success: true, url: imageUrl } });
+      });
+      const choose = async (
+        name: string,
+        width: number,
+        background: string
+      ) => {
+        await main.locator('input[type=file]').setInputFiles({
+          name,
+          mimeType: 'image/png',
+          buffer: await sharp({
+            create: { width, height: 600, channels: 3, background },
+          })
+            .png()
+            .toBuffer(),
+        });
+        await expect(main.getByRole('alert')).toContainText(t.unreadablePhoto);
+        await main.getByRole('button', { name: cart.retry }).click();
+        await expect(main.getByRole('alert')).toHaveCount(0);
+      };
+      await choose('tiny.png', 600, 'black');
+      await expect(main).toContainText(t.smallPhoto);
+      await expect(main).toContainText(t.darkPhoto);
+      await expect(
+        main.getByRole('button', { name: t.useAnyway })
+      ).toBeEnabled();
+      await main.getByRole('button', { name: t.skipPhoto }).click();
+      await main.getByRole('checkbox', { name: t.reviewBeforeUpload }).check();
+      await choose('review.png', 900, 'white');
+      const use = main.getByRole('button', { name: t.usePhoto });
+      await expect(use).toBeEnabled();
+      expect(uploads).toBe(0);
+      await use.press('Enter');
+      await started.promise;
+      const title = main.getByLabel(t.productTitle, { exact: true });
+      await title.focus();
+      await page.keyboard.type('Handmade ');
+      release.resolve();
+      await expect(main.getByRole('listitem')).toHaveCount(1);
+      await expect(use).toHaveCount(0);
+      // Continue typing without refocusing, including after the next paint.
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+      await page.keyboard.type('ceramic bowl');
+      await expect(title).toBeFocused();
+      await expect(title).toHaveValue('Handmade ceramic bowl');
+      expect(uploads).toBe(1);
+    }
+  );
+
+  test(
     locale + ' maker uses the keyboard to edit and persist an approved gallery',
     async ({ scenario, isMobile }) => {
       const page = await scenario.newPage();
@@ -286,7 +862,6 @@ for (const locale of locales) {
       await action(0, t.moveLater).press('Enter');
       await expect(rows.nth(1).getByRole('heading')).toBeFocused();
       await expect(rows.nth(1)).toContainText('Synthetic cover');
-      // Focus moves to the photo a frame later; a key pressed before is lost.
       await action(1, t.moveEarlier).press('Space');
       await expect(rows.first()).toContainText('Synthetic cover');
       await expect(rows.first().getByRole('heading')).toBeFocused();
@@ -356,7 +931,12 @@ for (const locale of locales) {
         name: 'test.png',
         mimeType: 'image/png',
         buffer: await sharp({
-          create: { width: 10, height: 10, channels: 3, background: '#286153' },
+          create: {
+            width: 800,
+            height: 600,
+            channels: 3,
+            background: '#286153',
+          },
         })
           .png()
           .toBuffer(),
@@ -437,6 +1017,80 @@ for (const locale of locales) {
   );
 }
 
+test('waiting thumbnails share the inspection pass and editor turns reuse a bounded bitmap', async ({
+  scenario,
+}) => {
+  const page = await scenario.newPage();
+  const t = messages.fa.seller;
+  await signIn(page, 'fa', 'seller', '/fa/seller/products/new');
+  const main = page.getByRole('main');
+  await expect(
+    main.getByRole('button', { name: t.createProduct, exact: true })
+  ).toBeEnabled();
+  await main.getByRole('checkbox', { name: t.reviewBeforeUpload }).check();
+  const decodes = await page.evaluateHandle(() => {
+    const bitmaps: ImageBitmap[] = [];
+    window.createImageBitmap = new Proxy(window.createImageBitmap, {
+      async apply(target, receiver, args) {
+        const bitmap = await Reflect.apply(target, receiver, args);
+        if (args[0] instanceof File) bitmaps.push(bitmap);
+        return bitmap;
+      },
+    });
+    return bitmaps;
+  });
+  const buffer = await sharp({
+    create: { width: 1600, height: 1200, channels: 3, background: 'white' },
+  })
+    .png()
+    .toBuffer();
+  await main.locator('input[type=file]').setInputFiles(
+    Array.from({ length: 8 }, (_, i) => ({
+      name: 'angle-' + i + '.png',
+      mimeType: 'image/png',
+      buffer,
+    }))
+  );
+  const previews = main.locator('canvas');
+  await expect(previews).toHaveCount(8);
+  await expect
+    .poll(() =>
+      previews.evaluateAll(nodes =>
+        nodes.map(node => (node as HTMLCanvasElement).width)
+      )
+    )
+    .toEqual(Array(8).fill(160));
+  const before = await decodes.evaluate(bitmaps => bitmaps.length);
+  // At most the dimension check and inspection per input, all released.
+  expect(before).toBeLessThanOrEqual(16);
+  const openSizes = () =>
+    decodes.evaluate(bitmaps =>
+      bitmaps
+        .filter(bitmap => bitmap.width > 0)
+        .map(({ width, height }) => [width, height])
+    );
+  expect(await openSizes()).toEqual([]);
+  const adjust = main
+    .getByRole('button', { name: t.adjustPhoto, exact: true })
+    .first();
+  await adjust.click();
+  const dialog = page.getByRole('dialog');
+  await expect.poll(openSizes).toEqual([[1000, 750]]);
+  for (const name of [
+    t.turnRight,
+    t.turnLeft,
+    t.turnLeft,
+    t.showOriginal,
+    t.showChanges,
+  ])
+    await dialog.getByRole('button', { name, exact: true }).click();
+  await expect(dialog.locator('canvas')).toHaveAttribute('width', '750');
+  await dialog.getByRole('button', { name: t.cancel }).click();
+  await expect(adjust).toBeFocused();
+  await expect.poll(openSizes).toEqual([]);
+  expect(await decodes.evaluate(bitmaps => bitmaps.length)).toBe(before + 1);
+});
+
 test('signing out aborts the active upload and stops the rest of the queue', async ({
   scenario,
 }) => {
@@ -467,7 +1121,7 @@ test('signing out aborts the active upload and stops the rest of the queue', asy
     };
   });
   const buffer = await sharp({
-    create: { width: 8, height: 8, channels: 3, background: '#286153' },
+    create: { width: 800, height: 600, channels: 3, background: '#286153' },
   })
     .png()
     .toBuffer();

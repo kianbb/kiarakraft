@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
+import type { PhotoAdjustment } from './photo-adjustment';
 import {
   cloudinary,
   deleteImageFromCloudinary,
@@ -13,9 +14,22 @@ type Delivery = 'authenticated' | 'upload';
 
 // Keep the decoded image in its source format, including any alpha channel.
 // Sharp converts to sRGB and strips metadata by default.
-function makePublicCopy(original: Buffer) {
-  return sharp(original, { failOn: 'warning' })
-    .autoOrient()
+function makePublicCopy(original: Buffer, adjustment?: PhotoAdjustment) {
+  const image = sharp(original, { failOn: 'warning' }).autoOrient();
+  if (adjustment) {
+    const { turns, crop, brightness } = adjustment;
+    if (turns) image.rotate(turns * 90);
+    if (crop)
+      image.extract({
+        left: crop.left,
+        top: crop.top,
+        width: crop.size,
+        height: crop.size,
+      });
+    // A single multiplier affects the colour channels equally and skips alpha.
+    if (brightness !== 100) image.linear(brightness / 100, 0);
+  }
+  return image
     .resize(2400, 2400, { fit: 'inside', withoutEnlargement: true })
     .toColourspace('srgb')
     .jpeg({ quality: 95, chromaSubsampling: '4:4:4', force: false })
@@ -28,11 +42,15 @@ export async function publishProductImages<T>(
   files: FormDataEntryValue[],
   userId: string,
   publish: (images: UploadResult[]) => T | Promise<T>,
-  uploadId?: string
+  {
+    uploadId,
+    adjustment,
+  }: { uploadId?: string; adjustment?: PhotoAdjustment } = {}
 ): Promise<T> {
   // Validate the whole batch before any provider calls.
   const originals: Buffer[] = [];
-  for (const file of files) originals.push(await readProductImage(file));
+  for (const file of files)
+    originals.push(await readProductImage(file, adjustment));
 
   const attempted: { publicId: string; type: Delivery; existing: boolean }[] =
     [];
@@ -81,7 +99,7 @@ export async function publishProductImages<T>(
     const images: UploadResult[] = [];
     const prefix = productPhotoOwnerPrefix(userId);
     for (const original of originals) {
-      const publicCopy = await makePublicCopy(original);
+      const publicCopy = await makePublicCopy(original, adjustment);
       const publicId = prefix + (uploadId ? uploadId + '-' : '') + randomUUID();
       await upload(publicId, 'authenticated', original);
       const image = await upload(publicId, 'upload', publicCopy);

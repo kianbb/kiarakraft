@@ -189,6 +189,25 @@ Changes:
 - **Never stop a browser run halfway,** and the full run starts the database itself.
 - **Look for two pages doing one job** before redesigning either of them.
 
+### Workflow review (2 January 2027, third)
+
+Fifth regular review, after five more merged PRs (#387 to #391).
+
+What works: the operator pages and search each went from brief to merge without a failed run on GitHub. The code review and the first full test run now go side by side, so one fix round answers both. Trying real Persian searches before choosing the next task changed the order of work: most of them found nothing. What does not:
+
+- Codex tested only the approval of makers. A refused maker stayed in the waiting list forever, and no test said so.
+- A fix round made search four times slower. Only measuring again showed it.
+- A small change to fix one Back fault caused another, and a guess about its cause would have missed it.
+- One test read a page while it was still being put together. It had passed twice before.
+
+Changes:
+
+- **Compare the tests with the brief, not only the code.** Every outcome a person can choose needs its own test.
+- **Measure again after the last fix** when speed was a requirement.
+- **Try the feature as a user before planning it,** and let the result decide the order.
+- **Fix a test fault in the shared helper** when other tests can have the same fault.
+- **After a small late change, rerun only what it touches** and let GitHub run the whole suite. A merge still needs every check green.
+
 ### Status
 
 - `STATUS.md` at the repo root, at most one page: current phase, done, in progress, blocked, next.

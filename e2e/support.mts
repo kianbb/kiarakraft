@@ -1044,7 +1044,15 @@ export async function createListing(
       uploads.push(response);
       return uploads.length === files.length;
     }),
-    input.setInputFiles(files),
+    (async () => {
+      await input.setInputFiles(files);
+      // The shared fixture is only 48 pixels wide.
+      for (const { name } of files) {
+        const choice = page.getByRole('group', { name, exact: true });
+        await choice.getByRole('button', { name: t.seller.useAnyway }).click();
+        await expect(choice).toHaveCount(0);
+      }
+    })(),
   ]);
   for (const uploaded of uploads) {
     expectResponse(uploaded);
