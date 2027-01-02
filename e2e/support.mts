@@ -8,6 +8,7 @@ import {
   type BrowserContext,
   type Frame,
   type Page,
+  type Request,
   type Response,
 } from '@playwright/test';
 import type { Cart, CartItem } from '@prisma/client';
@@ -98,6 +99,7 @@ export const test = base.extend<{ scenario: Scenario }>({
     const sellerEmail = `seller-${search}@kiarakraft.invalid`;
     const shops = [search + '-one', search + '-two'];
     const contexts: BrowserContext[] = [];
+    const cartRequests = new Set<Request>();
     const photos = new Set([imageUrl]);
     let usesSeededCart = false;
     const cartRates = cartRateIdentifiers(ip, userIds);
@@ -551,6 +553,16 @@ export const test = base.extend<{ scenario: Scenario }>({
               serviceWorkers: 'block',
             });
             contexts.push(context);
+            context.on('request', request => {
+              if (new URL(request.url()).pathname.startsWith('/api/cart'))
+                cartRequests.add(request);
+            });
+            context.on('requestfinished', request =>
+              cartRequests.delete(request)
+            );
+            context.on('requestfailed', request =>
+              cartRequests.delete(request)
+            );
             await context.route('**/*', async route => {
               const url = new URL(route.request().url());
               const source =
@@ -593,6 +605,11 @@ export const test = base.extend<{ scenario: Scenario }>({
           },
         });
       } finally {
+        // The server finishes a cart request even after its page is closed, and
+        // would record it after the cleanup. A test may hold one back for good.
+        const deadline = Date.now() + 3_000;
+        while (cartRequests.size && Date.now() < deadline)
+          await new Promise(done => setTimeout(done, 25));
         await Promise.all(contexts.map(context => context.close()));
         await db.query('BEGIN');
         try {
@@ -789,9 +806,18 @@ export async function openPage(page: Page, locale: Locale, route = '') {
       name: new RegExp(messages[locale].navigation.cart),
     })
   ).toBeVisible();
-  // React streams late content into hidden containers before moving it into
-  // place. Until then a field can be in the document twice.
+  await expectStreamed(page);
+}
+
+// React streams late content into hidden containers before moving it into
+// place. Until then a field can be in the document twice.
+async function expectStreamed(page: Page) {
   await expect(page.locator('div[hidden][id^="S:"]')).toHaveCount(0);
+}
+
+export async function reloadPage(page: Page) {
+  expectResponse(await page.reload(), 200);
+  await expectStreamed(page);
 }
 
 export async function signIn(
@@ -988,7 +1014,7 @@ export async function openPendingMaker(
       .click(),
   ]);
   expectResponse(saved);
-  expectResponse(await page.reload(), 200);
+  await reloadPage(page);
   await expect(page.getByLabel(t.seller.fullName, { exact: true })).toHaveValue(
     fullName
   );
@@ -1046,7 +1072,7 @@ export async function onboardSeller(
   await expect(
     operator.getByText(t.admin.makerStatus.APPROVED, { exact: true })
   ).toBeVisible();
-  expectResponse(await page.reload(), 200);
+  await reloadPage(page);
   await expect(page.locator(`a[href="${address}"]`)).toBeVisible();
   await expect(page.getByText(t.seller.shopAddressPending)).toHaveCount(0);
   return { ...shop, fullName, shopName };

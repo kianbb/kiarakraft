@@ -11,6 +11,7 @@ import {
   test,
   updateListing,
   type Locale,
+  reloadPage,
 } from './support.mjs';
 
 for (const locale of locales) {
@@ -349,7 +350,7 @@ for (const locale of locales) {
           })
         ).toBeVisible();
 
-        await operator.reload();
+        await reloadPage(operator);
         const queueLink = operator
           .getByRole('article')
           .getByRole('link', { name: t.admin.waitingProducts.split(' · ')[0] });

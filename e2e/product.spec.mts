@@ -10,6 +10,7 @@ import {
   seededBowl,
   signIn,
   test,
+  reloadPage,
 } from './support.mjs';
 
 async function expectProductToFit(page: Page, isMobile: boolean) {
@@ -338,7 +339,7 @@ for (const locale of locales) {
     expect(saved.status()).toBe(200);
     expect((await saved.json()).quantity).toBe(3);
     await expect(cartQuantity).toHaveValue(number.format(3));
-    await page.reload();
+    await reloadPage(page);
     await expect(cartQuantity).toHaveValue(number.format(3));
   });
 }

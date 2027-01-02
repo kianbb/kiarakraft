@@ -8,6 +8,7 @@ import {
   openPage,
   seededBowl,
   test,
+  reloadPage,
 } from './support.mjs';
 
 for (const locale of locales) {
@@ -188,10 +189,10 @@ test('reset survives a reload, failed check and language change in this tab', as
   await expect(main.getByLabel(t.newPassword, { exact: true })).toBeVisible();
   await expect(page).toHaveURL('/fa/reset-password');
   unavailable = true;
-  await page.reload();
+  await reloadPage(page);
   await expect(main.getByRole('alert')).toHaveText(t.checkFailed);
   unavailable = false;
-  await page.reload();
+  await reloadPage(page);
   await expect(main.getByLabel(t.newPassword, { exact: true })).toBeVisible();
   const nav = page.locator('[data-site-navbar]');
   if (isMobile)
@@ -212,14 +213,14 @@ test('reset survives a reload, failed check and language change in this tab', as
     route.fulfill({ json: { valid: true, email: 'second@example.invalid' } })
   );
   await openPage(page, 'fa', '/reset-password?token=second');
-  await page.reload();
+  await reloadPage(page);
   await expect(main.getByText('second@example.invalid')).toBeVisible();
   await page.route('**/api/auth/reset-password', route =>
     route.fulfill({ json: { success: true } })
   );
   await (await fillReset(page)).click();
   await expect(main.getByRole('status')).toHaveText(t.passwordResetSuccess);
-  await page.reload();
+  await reloadPage(page);
   await expect(main.getByRole('alert')).toHaveText(t.invalidTokenDescription);
 });
 
@@ -253,7 +254,7 @@ for (const loss of ['disconnect', 'server error']) {
     await expect(
       main.getByRole('link', { name: t.requestNewResetLink })
     ).toHaveAttribute('href', '/fa/forgot-password');
-    await page.reload();
+    await reloadPage(page);
     await expect(main.getByRole('alert')).toHaveText(t.invalidTokenDescription);
   });
 }
