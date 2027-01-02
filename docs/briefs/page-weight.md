@@ -5,7 +5,7 @@ Public pages should send less to the phone. Nothing a visitor sees or can do may
 ## Measured on b5b4f29 (local build, gzip)
 
 - First-load JavaScript: 246 KB shared by every page, 246 to 260 KB on public pages, 299 KB on login.
-- React and Next.js are about 170 KB of that, so the old target of 150 KB is out of reach on this stack. The target is now 200 KB.
+- The target is now 200 KB instead of 150. The first estimate of 170 KB for React and Next.js was wrong, because it included parts of Sentry. Measured afterwards, their three main files take about 125 KB.
 - HTML is 36 to 41 KB, because every page carries all texts of the site (20 to 23 KB), including seller, operator and legal texts.
 
 ## Work

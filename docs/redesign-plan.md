@@ -221,7 +221,7 @@ What works: each of the three was ready after one or two fix rounds. Running new
 Changes:
 
 - **A target needs a check.** Page weight gets one in the application tests. Load time is measured by hand before the presentation, on pages with real photos.
-- **The JavaScript target is now 200 KB.** React and Next.js alone are about 170 KB, so 150 was never possible with this stack. The load time target stays at 2.5 seconds.
+- **The JavaScript target is now 200 KB.** The three main framework files take about 125 KB, which leaves too little for the header, forms and texts under 150. Most public pages now meet 200; product, contact and login are slightly above. The load time target stays at 2.5 seconds.
 - **Open the PR as a draft when the last full local run starts,** so the quick GitHub scans report while it runs.
 
 ### Status
