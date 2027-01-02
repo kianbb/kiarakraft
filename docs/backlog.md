@@ -56,7 +56,7 @@ Findings that did not block a merge under the review stopping rule (see `docs/re
 
 ## Browse and search
 
-- Search reads the filtered catalog on every request and matches words in the app. On 2 January 2027, a search across 5,000 products took 18 ms in the database and about 0.1 s overall. Move matching into the database when the catalog passes about 1,000 products or data transfer on the free plan becomes noticeable.
+- Search reads the filtered catalog on every request and matches words in the app. Measured on 2 January 2027 on a laptop: with 1,000 products, comparing takes about 0.1 s for the first search and 4 ms afterwards, because prepared texts are kept in memory. With 5,000 products they no longer fit and a search takes about 0.5 s. Move matching into the database before the catalog passes 1,000 products, or earlier if data transfer on the free plan becomes noticeable.
 
 ## Rate limits (from the cart limits audit)
 

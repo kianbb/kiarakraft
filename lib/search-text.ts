@@ -39,7 +39,7 @@ function forms(word: string) {
   return [word];
 }
 
-function catalogGroup(fields: string[]) {
+function prepareGroup(fields: string[]) {
   const text = fields.map(normalizeSearchText).join('\n');
   // Retain literal tokens such as 20% alongside their component words.
   const words = new Set(text.split(/\s+/u));
@@ -64,7 +64,24 @@ function catalogGroup(fields: string[]) {
   return { text, words };
 }
 
-type Group = ReturnType<typeof catalogGroup>;
+type Group = ReturnType<typeof prepareGroup>;
+
+// Preparing text is most of the work of a search and depends on nothing but
+// the text, so an edited product simply has another key. Start again when
+// full: about 1,000 products with four groups each.
+const prepared = new Map<string, Group>();
+const PREPARED_LIMIT = 4000;
+
+function catalogGroup(fields: string[]) {
+  const key = JSON.stringify(fields);
+  let group = prepared.get(key);
+  if (!group) {
+    group = prepareGroup(fields);
+    if (prepared.size >= PREPARED_LIMIT) prepared.clear();
+    prepared.set(key, group);
+  }
+  return group;
+}
 
 function matchesWord(group: Group, variants: string[]) {
   const original = variants[0];
