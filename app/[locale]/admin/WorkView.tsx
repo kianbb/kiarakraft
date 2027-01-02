@@ -201,12 +201,12 @@ function Maker({
           <Original text={maker.verificationNotes} />
         </section>
       )}
-      {maker._count.products > 0 ? (
+      {maker.hasQueuedProducts ? (
         <Link href={`/${locale}/admin/moderation`} className={link}>
           {t('waitingProducts', { count: maker._count.products })}
         </Link>
       ) : (
-        <p>{t('waitingProducts', { count: 0 })}</p>
+        <p>{t('waitingProducts', { count: maker._count.products })}</p>
       )}
       {children(documents.ready)}
     </>

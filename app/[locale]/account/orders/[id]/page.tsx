@@ -23,6 +23,7 @@ import {
   OrderCode,
   OrderDate,
   OrderStatus,
+  paymentStatusKey,
 } from '@/components/order/OrderMeta';
 import { Badge } from '@/components/ui/badge';
 import { SameUser } from '@/components/SameUser';
@@ -302,7 +303,7 @@ export default async function OrderDetailPage({ params }: OrderPageProps) {
                   <dd className="min-w-0">
                     <Badge variant={paymentVariant} className="max-w-full">
                       {paymentStatus
-                        ? t(paymentStatus.toLowerCase())
+                        ? t(paymentStatusKey(order.status, paymentStatus))
                         : t('noPaymentRecord')}
                     </Badge>
                   </dd>

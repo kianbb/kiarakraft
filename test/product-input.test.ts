@@ -73,7 +73,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     committed: false,
     providers: 0,
     operations: [] as string[],
-    refreshed: [] as string[],
+    refreshed: 0,
     invalidations: 0,
     needsTranslation: undefined as boolean | undefined,
     wakes: 0,
@@ -147,7 +147,7 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
     product: {
       delete: async () => {
         state.operations.push('delete');
-        return { slug: product.slug };
+        return { id: product.id };
       },
       create: async ({ data }: { data: Record<string, unknown> }) => {
         state.writes.push(data);
@@ -220,9 +220,9 @@ function harness(mode: 'create' | 'update', env: DeploymentEnvironment = {}) {
       withRateLimit: (_config: unknown, handler: Handler) => handler,
     },
     '@/lib/cache': {
-      revalidateProductPublication: async ({ slug }: { slug: string }) => {
+      revalidateProductPublication: async () => {
         assert.ok(state.committed);
-        state.refreshed.push(slug);
+        state.refreshed++;
       },
     },
     '@sentry/nextjs': {
@@ -664,7 +664,7 @@ async function run() {
   for (const patch of [{ stock: 4 }, { ...updateBody, priceToman: 1 }]) {
     const edit = harness('update');
     assert.equal((await edit.invoke(patch)).status, 200);
-    assert.deepEqual(edit.state.refreshed, ['synthetic-bowl']);
+    assert.equal(edit.state.refreshed, 1);
     assert.equal(edit.state.invalidations, 0);
     if ('category' in patch) {
       assert.equal(edit.state.needsTranslation, false);
@@ -682,13 +682,13 @@ async function run() {
   ]) {
     const edit = harness('update');
     assert.equal((await edit.invoke(patch)).status, 200);
-    assert.deepEqual(edit.state.refreshed, ['synthetic-bowl']);
+    assert.equal(edit.state.refreshed, 1);
     assert.equal(edit.state.invalidations, 1);
     assert.equal(edit.state.needsTranslation, false);
   }
   const deletion = harness('update');
   assert.equal((await deletion.remove()).status, 200);
-  assert.deepEqual(deletion.state.refreshed, ['synthetic-bowl']);
+  assert.equal(deletion.state.refreshed, 1);
   assert.deepEqual(deletion.state.operations, [
     'lock',
     'cart',

@@ -92,7 +92,6 @@ export const POST = withRateLimit(
             select: {
               productId: true,
               quantity: true,
-              product: { select: { slug: true } },
             },
             orderBy: { productId: 'asc' },
           });
@@ -102,13 +101,13 @@ export const POST = withRateLimit(
             { event: 'order_paid', orderId },
             `order_paid:${orderId}`
           );
-          return items.map(item => item.product);
+          return 'PAID';
         },
         { isolationLevel: 'Serializable' }
       );
       if (result === 'AMOUNT_MISMATCH')
         return NextResponse.json({ error: result }, { status: 400 });
-      await revalidateProductPublication(...result);
+      await revalidateProductPublication();
       scheduleJobs();
       return NextResponse.json({ ok: true });
     } catch (error) {

@@ -262,7 +262,7 @@ async function handlePUT(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     if (result.submitted && !manualReview) scheduleJobs();
 
-    await revalidateProductPublication(result.product);
+    await revalidateProductPublication();
 
     return NextResponse.json(result.product);
   } catch (error) {
@@ -331,13 +331,13 @@ async function handleDELETE(
       await tx.listingImage.deleteMany({ where: { productId } });
       return tx.product.delete({
         where: { id: productId, sellerId },
-        select: { slug: true },
+        select: { id: true },
       });
     });
     if (!deleted)
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
 
-    await revalidateProductPublication(deleted);
+    await revalidateProductPublication();
 
     return NextResponse.json({ message: 'Product deleted successfully' });
   } catch (error) {

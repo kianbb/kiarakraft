@@ -34,7 +34,7 @@ async function run() {
   const reviewIds = [prefix + '-first', prefix + '-second'];
   let session = { id: 'kk_local_admin', role: 'ADMIN' };
   let emails = 0;
-  const refreshed: string[] = [];
+  let refreshed = 0;
   const dependencies = {
     'next/server': { NextResponse },
     zod: { z },
@@ -59,8 +59,8 @@ async function run() {
     '@/lib/public-product': await import('../lib/public-product'),
     '@/lib/cache': {
       revalidateSellerPublication() {},
-      revalidateProductPublication({ slug }: { slug: string }) {
-        refreshed.push(slug);
+      revalidateProductPublication() {
+        refreshed++;
       },
     },
     '@/lib/jobs/notification-enqueue': { enqueueNotification },
@@ -412,18 +412,18 @@ async function run() {
         updatedAt: new Date(first.updatedAt.getTime() + 1),
       },
     });
-    refreshed.length = 0;
+    refreshed = 0;
     assert.equal((await change(first, 'APPROVED')).status, 409);
-    assert.deepEqual(refreshed, []);
+    assert.equal(refreshed, 0);
     assert.equal((await read()).status, 'PENDING');
     await rating(0, 0);
     const edited = await read();
     assert.equal((await change(edited, 'APPROVED')).status, 200);
     await rating(5, 1);
-    assert.deepEqual(refreshed, [productId]);
+    assert.equal(refreshed, 1);
     assert.equal((await change(await read(), 'REJECTED')).status, 200);
     await rating(0, 0);
-    assert.deepEqual(refreshed, [productId, productId]);
+    assert.equal(refreshed, 2);
     const pair = await Promise.all([
       change(await read(), 'APPROVED'),
       change(second, 'APPROVED'),

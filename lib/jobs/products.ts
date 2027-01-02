@@ -120,7 +120,7 @@ export const translateProduct: JobHandlers['PRODUCT_TRANSLATION'] = async (
           });
       if (!written.count) return 'superseded';
     },
-    { afterCommit: () => revalidateProductPublication(product) }
+    { afterCommit: revalidateProductPublication }
   );
 };
 
@@ -233,6 +233,6 @@ export const assessProduct: JobHandlers['PRODUCT_ASSESSMENT'] = async (
         });
       }
     },
-    { ...result, afterCommit: () => revalidateProductPublication(product) }
+    { ...result, afterCommit: revalidateProductPublication }
   );
 };

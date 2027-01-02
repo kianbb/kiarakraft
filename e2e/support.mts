@@ -899,7 +899,7 @@ export async function fillSeededCart(
   await addToCart(page, locale);
 }
 
-export async function onboardSeller(
+export async function openPendingMaker(
   page: Page,
   operator: Page,
   scenario: Scenario,
@@ -1014,6 +1014,22 @@ export async function onboardSeller(
     operator.getByRole('heading', { name: shopName, exact: true })
   ).toBeVisible();
   await operator.getByRole('link').filter({ hasText: shopName }).click();
+  return { shop, address, fullName, shopName };
+}
+
+export async function onboardSeller(
+  page: Page,
+  operator: Page,
+  scenario: Scenario,
+  locale: Locale
+) {
+  const t = messages[locale];
+  const { shop, address, fullName, shopName } = await openPendingMaker(
+    page,
+    operator,
+    scenario,
+    locale
+  );
   await operator
     .getByLabel(t.admin.makerMessage)
     .fill('Verified synthetic artisan for browser tests.');

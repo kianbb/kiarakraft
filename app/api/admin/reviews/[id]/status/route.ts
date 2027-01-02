@@ -40,8 +40,8 @@ export const PATCH = withRateLimit(
       const result = await prisma.$transaction(async tx => {
         // Lock only the parent first, matching seller deletion. The review
         // can disappear while that lock is pending, so read it again below.
-        const [product] = await tx.$queryRaw<{ id: string; slug: string }[]>`
-          SELECT p."id", p."slug" FROM "Product" p JOIN "Review" r ON r."productId" = p."id"
+        const [product] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT p."id" FROM "Product" p JOIN "Review" r ON r."productId" = p."id"
           WHERE r."id" = ${id} FOR UPDATE OF p
         `;
         if (!product) return { kind: 'missing' as const };
@@ -88,7 +88,7 @@ export const PATCH = withRateLimit(
           });
         }
 
-        return { kind: 'updated' as const, updated, product };
+        return { kind: 'updated' as const, updated };
       });
 
       if (result.kind === 'missing') {
@@ -100,7 +100,7 @@ export const PATCH = withRateLimit(
       if (result.kind === 'changed')
         return NextResponse.json({ error: 'CHANGED' }, { status: 409 });
       if (status === 'APPROVED') scheduleJobs();
-      await revalidateProductPublication(result.product);
+      await revalidateProductPublication();
       return NextResponse.json({
         id: result.updated.id,
         status: result.updated.status,

@@ -44,7 +44,13 @@ export function AddressForm({
     const isDefault = form.has('isDefault');
     const defaultOnly =
       address &&
-      fields.every(([name]) => form.get(name) === (address[name] ?? ''));
+      fields.every(([name]) => {
+        const saved = address[name] ?? '';
+        return (
+          form.get(name) ===
+          (name === 'phone' || name === 'postal' ? latinDigits(saved) : saved)
+        );
+      });
     setSaving(true);
     setError('');
     try {

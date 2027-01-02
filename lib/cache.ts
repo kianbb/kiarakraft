@@ -1,15 +1,11 @@
 import { revalidatePath } from 'next/cache';
 
-// Call only after commit. An order may contain several listings.
-export async function revalidateProductPublication(
-  ...products: { slug: string }[]
-) {
-  if (!products.length) return;
-  const slugs = new Set(products.map(product => product.slug));
+// Call after commit. Any product page may show the changed listing as a related card.
+export async function revalidateProductPublication() {
   try {
+    revalidatePath('/[locale]/(public)/product/[slug]', 'page');
     for (const locale of ['fa', 'en']) {
       revalidatePath(`/${locale}`);
-      for (const slug of slugs) revalidatePath(`/${locale}/product/${slug}`);
       revalidatePath(`/${locale}/admin/moderation`);
     }
   } catch {

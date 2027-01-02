@@ -8,7 +8,11 @@ import {
   shippingLabels,
   Thumbnail,
 } from '@/components/checkout/PurchaseSummary';
-import { OrderDate, OrderStatus } from '@/components/order/OrderMeta';
+import {
+  OrderDate,
+  OrderStatus,
+  paymentStatusKey,
+} from '@/components/order/OrderMeta';
 import { displayCountry } from '@/lib/country';
 import { displayDigits, displayOrderNumber, latinDigits } from '@/lib/digits';
 import type { OperatorOrder } from '@/lib/operator-orders';
@@ -201,7 +205,7 @@ export function OrderDetails({ initial }: { initial: OperatorOrder }) {
                   {orders(
                     payment.status === 'REFUNDED'
                       ? 'unknownStatus'
-                      : payment.status.toLowerCase()
+                      : paymentStatusKey(order.status, payment.status)
                   )}
                 </p>
                 <p>

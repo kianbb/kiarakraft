@@ -24,7 +24,7 @@ const product = {
       return [];
     status = data.eligibilityStatus;
     reason = data.eligibilityReasons;
-    return [{ id, slug: 'synthetic-listing', sellerId: 'synthetic-seller' }];
+    return [{ id, sellerId: 'synthetic-seller' }];
   },
 };
 const audited: unknown[] = [];

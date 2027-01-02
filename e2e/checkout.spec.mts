@@ -456,6 +456,29 @@ for (const locale of locales) {
     ).toBeChecked();
   });
 
+  test(`${locale} changing only the default on an address stored with Persian digits`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    await fillSeededCart(page, scenario, locale);
+    const address = { ...office, phone: '۰۹۱۲۳۴۵۶۷۸۹', postal: '۰۱۲۳۴۵۶۷۸۹' };
+    await page.route('**/api/addresses', route =>
+      route.fulfill({ json: [address] })
+    );
+    await page.route('**/api/addresses/office', route =>
+      route.fulfill({ json: { ...address, isDefault: true } })
+    );
+    await openPage(page, locale, '/checkout');
+    await page.getByRole('button', { name: new RegExp(t.editAddress) }).click();
+    await page.getByLabel(t.setAsDefault).check();
+    const [request] = await Promise.all([
+      page.waitForRequest('**/api/addresses/office'),
+      page.getByRole('button', { name: t.updateAddress, exact: true }).click(),
+    ]);
+    expect(request.method()).toBe('PUT');
+    expect(request.postDataJSON()).toEqual({ isDefault: true });
+  });
+
   test(`${locale} a changed price requires a fresh review before placing exactly one order`, async ({
     scenario,
     isMobile,

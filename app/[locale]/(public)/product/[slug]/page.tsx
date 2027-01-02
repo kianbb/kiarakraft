@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import type { Prisma } from '@prisma/client';
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
@@ -10,6 +9,7 @@ import {
   contentLang,
   englishProductTitle,
   mainlyPersian,
+  makerName,
   untranslatedEnglish,
 } from '@/lib/persian-text';
 import {
@@ -310,13 +310,17 @@ export default async function Page({ params }: { params: Params }) {
   const rating = ratings.get(product.id);
   const { title, description } = localized;
   const { category, seller } = product;
-  const shop = seller.shopName.trim() || seller.displayName;
+  const shop = makerName(
+    seller,
+    locale,
+    seller.shopName.trim() || seller.displayName.trim() || seller.handle || ''
+  );
   const region =
     locale === 'en' && seller.region === 'تهران' ? 'Tehran' : seller.region;
   // A maker may use one name for the shop and themselves. Show it once.
-  const shopFacts = [...new Set([seller.displayName.trim(), region])].filter(
-    (fact): fact is string => !!fact && fact !== shop
-  );
+  const [firstFact, secondFact] = [
+    ...new Set([seller.displayName.trim(), region]),
+  ].filter((fact): fact is string => !!fact && fact !== shop);
   const categoryName =
     category &&
     (tCategories.has(category.slug)
@@ -485,14 +489,18 @@ export default async function Page({ params }: { params: Params }) {
                     {shop}
                   </p>
                 )}
-                {shopFacts.length > 0 && (
+                {firstFact && (
                   <p className="text-caption text-muted-foreground">
-                    {shopFacts.map((fact, index) => (
-                      <Fragment key={fact}>
-                        {index > 0 && ' · '}
-                        <bdi lang={contentLang(fact, locale)}>{fact}</bdi>
-                      </Fragment>
-                    ))}
+                    <bdi lang={contentLang(firstFact, locale)}>{firstFact}</bdi>
+                    {secondFact && (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <bdi lang={contentLang(secondFact, locale)}>
+                          {secondFact}
+                        </bdi>
+                      </>
+                    )}
                   </p>
                 )}
                 {seller.verified && (

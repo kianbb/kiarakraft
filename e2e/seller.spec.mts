@@ -5,6 +5,7 @@ import {
   locales,
   messages,
   onboardSeller,
+  openPendingMaker,
   openPage,
   signIn,
   test,
@@ -334,6 +335,40 @@ for (const locale of locales) {
     await expect(picture).toHaveCount(0);
     await expect(bio).toHaveValue('New handmade work');
     expect(uploads).toBe(3);
+  });
+
+  test(`${locale} saving a refused shop shows the new review status without reloading`, async ({
+    scenario,
+  }) => {
+    const page = await scenario.newPage();
+    const operator = await scenario.newPage();
+    const admin = messages[locale].admin;
+    await openPendingMaker(page, operator, scenario, locale);
+    await operator
+      .getByLabel(admin.makerMessage)
+      .fill('Please revise the shop description.');
+    await operator
+      .getByRole('button', { name: admin.reject, exact: true })
+      .click();
+    await expect(
+      operator
+        .getByRole('article')
+        .getByText(admin.makerStatus.REFUSED, { exact: true })
+    ).toBeVisible();
+
+    await openPage(page, locale, '/seller/profile');
+    const main = page.getByRole('main');
+    const refused = main.getByText(t.refusedVerificationDescription);
+    await expect(refused).toBeVisible();
+    const bio = main.getByLabel(t.bio, { exact: true });
+    await bio.fill('Handmade ceramics');
+    await main
+      .getByRole('button', { name: t.updateProfile, exact: true })
+      .click();
+    await expect(main.getByText(t.manualVerificationDescription)).toBeVisible();
+    await expect(refused).toHaveCount(0);
+    await expect(bio).toHaveValue('Handmade ceramics');
+    await expect(main.getByText(t.profileUpdated)).toBeVisible();
   });
 
   test(`${locale} a lost shop save can be checked and the address restored`, async ({

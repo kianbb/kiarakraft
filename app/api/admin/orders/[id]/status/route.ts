@@ -77,7 +77,7 @@ export const PATCH = withRateLimit(
         },
         options
       );
-      if (restocked.length) await revalidateProductPublication(...restocked);
+      if (restocked) await revalidateProductPublication();
       return NextResponse.json({ ok: true });
     } catch (error) {
       if (error instanceof JsonInputError) {
